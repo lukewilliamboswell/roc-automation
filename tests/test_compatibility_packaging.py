@@ -63,8 +63,14 @@ class CompatibilityPackagingTests(unittest.TestCase):
                       ("test_release_compatibility", "test_compatibility_archive", "test_release_package_examples")}
             self.assertIn(f"Ran {sum(counts.values())} tests", ran.stderr)
             release_package = bool(os.environ.get("ROC_RELEASE_PACKAGE_BINARY"))
-            # Building a release needs zip, which Windows runners lack.
-            skipped = (0 if shutil.which("zip") else 2) if release_package else counts["test_release_package_examples"]
+            # Building a release needs zip. The profile suite and the two
+            # legacy archive-building cases declare this prerequisite.
+            if not release_package:
+                skipped = counts["test_release_package_examples"]
+            elif shutil.which("zip"):
+                skipped = 0
+            else:
+                skipped = 2 + loader.loadTestsFromName("test_release_package_examples.PrebuiltProfileTests").countTestCases()
             if os.name == "nt":
                 skipped += 2
                 self.assertIn("POSIX executable permission admission", ran.stderr)

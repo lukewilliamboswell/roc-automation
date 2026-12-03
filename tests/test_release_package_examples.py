@@ -204,6 +204,187 @@ sys.exit(subprocess.run([sys.argv[2]]).returncode)
         self.assertIn("hello", (self.root / "evidence/3-stdout.log").read_text())
 
 
+@unittest.skipUnless(os.environ.get("ROC_RELEASE_PACKAGE_BINARY") and shutil.which("zip"), "set the release utility and install zip")
+class PrebuiltProfileTests(unittest.TestCase):
+    setUp = ReleasePlatformTests.setUp
+    run_tool = ReleasePlatformTests.run_tool
+
+    def prepare(self):
+        self.default = self.root / "build/default-DefaultHash.tar.zst"
+        self.wayland = self.root / "build/wayland-WaylandHash.tar.zst"
+        self.alternate = self.root / "platform/main-wayland.roc"
+        self.alternate.write_text((self.root / "platform/main.roc").read_text() + "\n# Distinct Wayland platform header\n")
+        subprocess.run(["git", "add", "platform/main-wayland.roc"], cwd=self.root, check=True)
+        self.bundle(self.default, self.root / "platform/main.roc")
+        self.bundle(self.wayland, self.alternate)
+        self.manifest = self.root / "profiles.json"
+        self.profiles = [
+            {"source": "platform/main-wayland.roc", "archive": str(self.wayland), "prefix": "wayland"},
+            {"source": "platform/main.roc", "archive": str(self.default), "prefix": "default"},
+        ]
+        self.write_manifest()
+        self.output = self.root / "dist"
+        self.github_output = self.root / "github-output"
+        self.env.update(RP_OUTPUT=str(self.output), GITHUB_OUTPUT=str(self.github_output))
+        notes = self.root / "docs/releases/0.0.1.adoc"
+        notes.write_text(notes.read_text() + "\n[source,roc]\n----\nplatform \"{wayland-url}\"\n----\n")
+
+    def bundle(self, path, root, modules=("Host.roc", "Stdout.roc"), extras=()):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(path, "w") as archive:
+            archive.add(root, arcname="main.roc")
+            for name in modules:
+                archive.add(self.root / "platform" / name, arcname=name)
+            for name in (*extras, "targets/x64musl/libhost.a"):
+                entry = tarfile.TarInfo(name)
+                entry.size = 9
+                archive.addfile(entry, io.BytesIO(b"host-data"))
+
+    def write_manifest(self):
+        self.manifest.write_text(json.dumps({"schema_version": 1, "profiles": self.profiles}))
+
+    def build_profiles(self, *options):
+        return self.run_tool("build", "0.0.1", "--platform-profiles", str(self.manifest), *options)
+
+    def test_builds_only_profiles_and_examples_for_a_project_owned_manual(self):
+        self.prepare()
+        (self.root / "docs/releases/0.0.1.adoc").unlink()
+        self.env["FAKE_COMPILER_FAIL"] = "docs"
+        ran = self.build_profiles("--bundles-and-examples-only")
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual(
+            {path.name for path in self.output.iterdir()},
+            {self.default.name, self.wayland.name, "pf-examples-0.0.1.zip"},
+        )
+        for source in (self.default, self.wayland):
+            self.assertEqual((self.output / source.name).read_bytes(), source.read_bytes())
+        with zipfile.ZipFile(self.output / "pf-examples-0.0.1.zip") as archive:
+            suite = json.loads(archive.read("pf-examples-0.0.1/spec.json"))
+        self.assertEqual(suite["dependencies"], ["https://github.com/o/pf/releases/download/0.0.1/" + self.default.name])
+        outputs = self.github_output.read_text()
+        self.assertNotRegex(outputs, r"(?m)^(docs|notes)(=|<<)")
+        self.assertIn(f"example-bundles={self.output / self.default.name}\n", outputs)
+
+    def test_preserves_both_assets_and_tests_only_archive_dependencies(self):
+        self.prepare()
+        self.output.mkdir()
+        ran = self.build_profiles()
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        primary = self.output / self.default.name
+        secondary = self.output / self.wayland.name
+        self.assertEqual(primary.read_bytes(), self.default.read_bytes())
+        self.assertEqual(secondary.read_bytes(), self.wayland.read_bytes())
+        default_url = "https://github.com/o/pf/releases/download/0.0.1/" + self.default.name
+        wayland_url = "https://github.com/o/pf/releases/download/0.0.1/" + self.wayland.name
+        examples = self.output / "pf-examples-0.0.1.zip"
+        with zipfile.ZipFile(examples) as archive:
+            text = archive.read("pf-examples-0.0.1/examples/hello/main.roc").decode()
+            suite = json.loads(archive.read("pf-examples-0.0.1/spec.json"))
+        self.assertEqual(suite["dependencies"], [default_url])
+        self.assertIn(default_url, text)
+        self.assertNotIn(wayland_url, text)
+        notes = (self.output / "release-notes.md").read_text()
+        self.assertIn(default_url, notes)
+        self.assertIn(wayland_url, notes)
+        outputs = self.github_output.read_text()
+        self.assertIn(f"bundle={primary}\n", outputs)
+        self.assertIn(f"bundles<<RELEASE_PACKAGE_EOF\n{primary}\n{secondary}\n", outputs)
+        self.assertIn(f"example-bundles={primary}\n", outputs)
+        self.assertIn(f"example-urls={default_url}\n", outputs)
+        refused = self.run_tool("test-archive")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("not on the bundles", refused.stderr)
+        self.assertFalse(list((self.root / "evidence").glob("*-command.json")))
+        isolated = self.root / "examples-test"
+        isolated.mkdir()
+        for file in [primary, examples]:
+            shutil.copyfile(file, isolated / file.name)
+        self.env["RP_OUTPUT"] = str(isolated)
+        passed = self.run_tool("test-archive")
+        self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
+        self.assertIn("1 tested, 0 failed", passed.stdout)
+
+    def test_refuses_crossed_roots_incomplete_modules_and_duplicate_members(self):
+        self.prepare()
+        observations = [
+            (self.root / "platform/main.roc", ("Host.roc", "Stdout.roc"), (), "archive main.roc differs"),
+            (self.alternate, ("Host.roc",), (), 'missing ["Stdout.roc"]'),
+            (self.alternate, ("Host.roc", "Stdout.roc"), ("main-wayland.roc",), 'unexpected ["main-wayland.roc"]'),
+            (self.alternate, ("Host.roc", "Stdout.roc"), ("./main.roc",), "duplicate platform archive members"),
+            (self.alternate, ("Host.roc", "Stdout.roc"), ("../out-of-root",), "unexpected archive member"),
+        ]
+        for root, modules, extras, expected in observations:
+            with self.subTest(expected=expected):
+                self.bundle(self.wayland, root, modules, extras)
+                ran = self.build_profiles()
+                self.assertNotEqual(ran.returncode, 0, ran.stdout)
+                self.assertIn(expected, ran.stderr)
+                self.assertFalse(self.output.exists())
+                self.assertFalse(self.github_output.exists())
+
+    def test_refuses_colliding_profiles_and_existing_output(self):
+        self.prepare()
+        self.profiles[0]["prefix"] = self.profiles[1]["prefix"]
+        self.write_manifest()
+        duplicate = self.build_profiles()
+        self.assertNotEqual(duplicate.returncode, 0)
+        self.assertIn("asset prefixes must be distinct", duplicate.stderr)
+        self.profiles[0]["prefix"] = "wayland"
+        self.write_manifest()
+        self.output.mkdir()
+        retained = self.output / "retained.txt"
+        retained.write_text("do not replace")
+        existing = self.build_profiles()
+        self.assertNotEqual(existing.returncode, 0)
+        self.assertIn("must be empty", existing.stderr)
+        self.assertEqual(list(self.output.iterdir()), [retained])
+        self.assertEqual(retained.read_text(), "do not replace")
+
+    def test_late_docs_failure_leaves_no_profile_outputs(self):
+        self.prepare()
+        self.output.mkdir()
+        self.env["FAKE_COMPILER_FAIL"] = "docs"
+        self.github_output.write_text("existing=retained\n")
+        failed = self.build_profiles()
+        self.assertNotEqual(failed.returncode, 0, failed.stdout)
+        self.assertIn("roc docs failed", failed.stderr)
+        self.assertEqual(list(self.output.iterdir()), [])
+        self.assertEqual(self.github_output.read_text(), "existing=retained\n")
+        self.assertFalse(list(self.root.glob(".release-platforms-*")))
+
+    def test_rejects_changed_prebuilt_bytes_and_undeclared_output_files(self):
+        self.prepare()
+        compiler = fixtures.CompatibilityRunnerTests
+        self.bin = self.root / "bin"
+        self.launcher = compiler.launcher
+        compiler.write_program(self, "roc", """
+import os, sys
+from pathlib import Path
+if sys.argv[1] == 'version':
+    print('Roc compiler version fixture')
+elif sys.argv[1] == 'docs':
+    output=Path(next(arg.split('=',1)[1] for arg in sys.argv if arg.startswith('--output=')))
+    output.mkdir(parents=True)
+    (output/'index.html').write_text('<html></html>')
+    stage, = Path.cwd().glob('.release-platforms-*')
+    if os.environ['FAULT'] == 'bytes':
+        bundle, = stage.glob('wayland-*.tar.zst')
+        with bundle.open('ab') as candidate:
+            candidate.write(b'changed after admission')
+    elif os.environ['FAULT'] == 'extra':
+        (stage/'unexpected.zip').write_text('outside declared release outputs')
+""")
+        for fault, expected in [("bytes", "changed after validation"), ("extra", "staged release files differ")]:
+            with self.subTest(fault=fault):
+                self.env["FAULT"] = fault
+                refused = self.build_profiles()
+                self.assertNotEqual(refused.returncode, 0, refused.stdout)
+                self.assertIn(expected, refused.stderr)
+                self.assertFalse(self.output.exists())
+                self.assertFalse(self.github_output.exists())
+                self.assertFalse(list(self.root.glob(".release-platforms-*")))
+
+
 @unittest.skipUnless(os.environ.get("ROC_RELEASE_PACKAGE_BINARY"), "set ROC_RELEASE_PACKAGE_BINARY to test version validation")
 class ReleaseVersionTests(unittest.TestCase):
     setUp = ReleasePlatformTests.setUp
@@ -222,6 +403,12 @@ if args[:2] == ['release', 'download']:
     assert args == ['release', 'download', os.environ['FAKE_OLD_TAG'], '--repo', 'o/pf', '--pattern', os.environ['FAKE_OLD_NAME'], '--output', '-', '--allow-escape-sequences'], args
     if os.environ.get('FAKE_DOWNLOAD_FAIL'): sys.exit(1)
     sys.stdout.buffer.write(Path(os.environ['FAKE_OLD_BYTES']).read_bytes())
+    sys.exit(0)
+if args[0] == 'api':
+    page = int(args[1].rsplit('=', 1)[1])
+    assert args[1] == f'repos/o/pf/releases?per_page=100&page={page}', args
+    assert args[2] == '--jq' and 'browser_download_url' in args[3], args
+    print(os.environ.get(f'FAKE_RELEASE_PAGE_{page}', '[]'))
     sys.exit(0)
 assert args[:2] == ['release', 'view']
 if os.environ.get('FAKE_NO_RELEASE'):
@@ -262,6 +449,98 @@ else: sys.exit(int(os.environ.get('FAKE_COMPILER_FAIL','0')))
 
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+
+    def profile_release(self, tag, when="2026-11-24T00:00:00Z", names=None, draft=False):
+        if names is None:
+            names = [
+                "default-8QntQnkNftNUXPXxWjhxrzjqcvZ22MeLRbjFbDSfQzqT.tar.zst",
+                "wayland-Alternate.tar.zst",
+            ]
+        return dict(tag_name=tag, published_at=when, draft=draft, assets=[
+            dict(name=name, url=f"https://github.com/o/pf/releases/download/{tag}/{name}")
+            for name in names
+        ])
+
+    def check_profile(self, *options):
+        return self.run_tool("check-version", self.version, "--platform-prefix", "default", *options)
+
+    def test_profile_selects_latest_published_platform_across_pages(self):
+        self.prepare("0.13.2")
+        prior = self.profile_release("0.13.1")
+        self.env.update(
+            FAKE_BUMP_FAIL="0",
+            FAKE_RELEASE_PAGE_1=json.dumps([
+                self.profile_release("types-2.4.0", "2026-12-01T00:00:00Z"),
+                self.profile_release("0.14.0", "2026-12-02T00:00:00Z", draft=True),
+            ] * 50),
+            FAKE_RELEASE_PAGE_2=json.dumps([prior, self.profile_release("0.13.0", "2026-11-01T00:00:00Z")]),
+        )
+        ran = self.check_profile()
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual(self.calls(), [[
+            "bump", "--old", prior["assets"][0]["url"], "--expect", "0.13.2", "platform/main.roc",
+        ]])
+
+    def test_profile_prerelease_participates_in_discovery_and_boundary_proof(self):
+        self.prepare("0.14.0")
+        prior = self.profile_release("0.13.2-rc.1")
+        self.env["FAKE_RELEASE_PAGE_1"] = json.dumps([prior, self.profile_release("0.13.1", "2026-11-01T00:00:00Z")])
+        ran = self.check_profile()
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertIn(prior["assets"][0]["url"], ran.stdout)
+        self.assertIn("no API comparison is required", ran.stdout)
+        self.assertEqual(self.calls(), [])
+
+    def test_profile_refuses_missing_and_ambiguous_primary_assets(self):
+        self.prepare("0.13.2")
+        for names, problem in (
+            (["wayland-Alternate.tar.zst"], "no default- platform bundle"),
+            (["default-A.tar.zst", "default-B.tar.zst"], "several default- platform bundles"),
+        ):
+            with self.subTest(names=names):
+                self.env["FAKE_RELEASE_PAGE_1"] = json.dumps([self.profile_release("0.13.1", names=names)])
+                ran = self.check_profile()
+                self.assertNotEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+                self.assertIn(problem, ran.stderr)
+                self.assertEqual(self.calls(), [])
+
+    def test_explicit_previous_url_bypasses_lookup_and_enforces_the_bump(self):
+        self.prepare("0.14.0-rc.1")
+        baseline = "https://example.org/old/approved.tar.zst"
+        ran = self.check_profile("--previous-url", f"  {baseline}  ")
+        self.assertNotEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertEqual(self.calls(), [[
+            "bump", "--old", baseline, "--expect", "0.14.0", "platform/main.roc",
+        ]])
+        self.assertFalse((self.root / "gh.jsonl").exists())
+
+    def test_explicit_previous_url_dry_run_is_advisory(self):
+        self.prepare("0.0.1-dryrun")
+        baseline = "https://example.org/old/approved.tar.zst"
+        ran = self.check_profile("--previous-url", baseline)
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertIn("a release would stop here", ran.stdout)
+        self.assertEqual(self.calls(), [["bump", "--old", baseline, "platform/main.roc"]])
+        self.assertFalse((self.root / "gh.jsonl").exists())
+
+    def test_explicit_previous_url_rejects_invalid_values_before_lookup(self):
+        self.prepare("0.14.0")
+        for url in ["http://example.org/valid.tar.zst", "https:///missing-host.tar.zst",
+                    "https://example.org/one\ntwo.tar.zst", "https://example.org/version.zip"]:
+            with self.subTest(url=url):
+                ran = self.check_profile("--previous-url", url)
+                self.assertNotEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+                self.assertIn("a single HTTPS .tar.zst URL", ran.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse((self.root / "gh.jsonl").exists())
+
+    def test_empty_previous_url_uses_published_primary_profile(self):
+        self.prepare("0.14.0")
+        prior = self.profile_release("0.13.1")
+        self.env["FAKE_RELEASE_PAGE_1"] = json.dumps([prior])
+        ran = self.check_profile("--previous-url", "")
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+        self.assertIn(prior["assets"][0]["url"], ran.stdout)
 
     def test_new_major_proves_sufficiency_without_api_extraction(self):
         self.prepare()
