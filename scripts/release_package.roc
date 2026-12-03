@@ -14,6 +14,7 @@ import src/AppHeader
 import src/Compatibility
 import src/Examples
 import src/GitHub
+import src/PlatformProfiles
 import src/ReleasePackage
 
 ## Build and test what a Roc package or platform release publishes. The shared
@@ -22,7 +23,13 @@ import src/ReleasePackage
 ##     release-package build VERSION          the bundles, examples archive, API docs archive and notes, into dist/
 ##     release-package build VERSION --platform-bundle DIR
 ##                                            the same, with the platform bundle the repository built into DIR
+##     release-package build VERSION --platform-profiles MANIFEST
+##                                            assemble separate prebuilt profiles in an empty release directory
+##     release-package build VERSION --platform-profiles MANIFEST --bundles-and-examples-only
+##                                            assemble the profiles and examples while the project builds its own docs and notes
 ##     release-package check-version VERSION  roc bump against the latest release's bundles
+##     release-package check-version VERSION --platform-prefix PREFIX [--previous-url URL]
+##                                            compare the canonical platform with its published profile or explicit URL
 ##     release-package test-examples          the working tree's examples against tests/spec.json
 ##     release-package test-examples --update record what the examples print; writes tests/spec.json if it is missing
 ##     release-package test-archive           the examples archive in dist/, unchanged, against the bundles in dist/
@@ -44,13 +51,17 @@ import src/ReleasePackage
 ## to 1–300000 milliseconds and defaults to 10000.
 main! = |args| {
 	result = match args.map(OsStr.display) {
-		["build", version] => build!(version, Err(Missing))
-		["build", version, "--platform-bundle", directory] => build!(version, Ok(directory))
+		["build", version] => build!(version, NoPlatform)
+		["build", version, "--platform-bundle", directory] => build!(version, SinglePlatform(directory))
+		["build", version, "--platform-profiles", manifest] => build!(version, PrebuiltProfiles(manifest, CompleteRelease))
+		["build", version, "--platform-profiles", manifest, "--bundles-and-examples-only"] => build!(version, PrebuiltProfiles(manifest, BundlesAndExamples))
 		["check-version", version] => check_version!(version)
+		["check-version", version, "--platform-prefix", prefix] => check_platform_version!(version, prefix, "")
+		["check-version", version, "--platform-prefix", prefix, "--previous-url", url] => check_platform_version!(version, prefix, url)
 		["test-examples"] => test_examples!(Compare)
 		["test-examples", "--update"] => test_examples!(Update)
 		["test-archive"] => test_archive!()
-		_ => Err("usage: release-package build VERSION [--platform-bundle DIR] | check-version VERSION | test-examples [--update] | test-archive")
+		_ => Err("usage: release-package build VERSION [--platform-bundle DIR | --platform-profiles MANIFEST [--bundles-and-examples-only]] | check-version VERSION [--platform-prefix PREFIX [--previous-url URL]] | test-examples [--update] | test-archive")
 	}
 	match result {
 		Ok({}) => Ok({})
@@ -150,6 +161,30 @@ parent = |path|
 		Ok({ before, .. }) => before
 		Err(_) => "."
 	}
+
+## Keep the native parent path and its last separator, including at a drive root.
+## A sibling stage allows the release to be installed with a single rename.
+profile_output_parent : Path -> Try(Path, Str)
+profile_output_parent = |path| {
+	problem = "cannot find the parent of ${Path.display(path)}"
+	match Path.to_raw(path) {
+		UnixBytes(bytes) => parent_units(bytes, |byte| byte == '/').map_ok(Path.unix_bytes).map_err(|_| problem)
+		WindowsU16s(units) => parent_units(units, |unit| unit == '/' or unit == '\\').map_ok(Path.windows_u16s).map_err(|_| problem)
+		Utf8(text) => parent_units(Str.to_utf8(text), |byte| byte == '/').map_ok(Path.unix_bytes).map_err(|_| problem)
+	}
+}
+
+parent_units = |units, is_separator| {
+	last_name_unit = List.find_last_index(units, |unit| !is_separator(unit))?
+	last_separator = List.find_last_index(units.take_first(last_name_unit), is_separator)?
+	Ok(units.take_first(last_separator + 1))
+}
+
+expect profile_output_parent(Path.windows("D:\\release files\\dist")) == Ok(Path.windows("D:\\release files\\"))
+expect profile_output_parent(Path.windows("D:\\dist\\")) == Ok(Path.windows("D:\\"))
+expect profile_output_parent(Path.windows("\\\\?\\UNC\\share host\\share\\dist")) == Ok(Path.windows("\\\\?\\UNC\\share host\\share\\"))
+expect profile_output_parent(Path.windows("D:/dist")) == Ok(Path.windows("D:/"))
+expect profile_output_parent(Path.unix_bytes([47, 255, 47, 100])) == Ok(Path.unix_bytes([47, 255, 47]))
 
 ## Run a program with captured output, returning its standard output as text.
 ## Its standard error is shown only when it fails.
@@ -447,64 +482,226 @@ verdict! = |ran, what| {
 	}
 }
 
-build! = |version, platform_bundle| {
+BuildScope : [CompleteRelease, BundlesAndExamples]
+
+PlatformInput : [NoPlatform, SinglePlatform(Str), PrebuiltProfiles(Str, BuildScope)]
+
+PreparedProfile : { profile : PlatformProfiles.Profile, file : Str, count : U64, digest : Str }
+
+BuiltBundle : { bundle : ReleasePackage.Bundle, file : Str, url : Str, placeholder : Str }
+
+build! : Str, PlatformInput => Try({}, Str)
+build! = |version, platform_input| {
 	settings = settings!()?
-	pkg = settings.pkg
 	if !ReleasePackage.publishable_version(version) {
 		return Err("${version} is not a version that can be released")
 	}
+	match platform_input {
+		PrebuiltProfiles(manifest, scope) => {
+			plan = PlatformProfiles.parse(read!(Path.utf8(manifest))?)?
+			destination = Path.absolute!(settings.output).map_err(|_| "cannot resolve ${Path.display(settings.output)}")?
+			if Path.display(destination).contains("\n") or Path.display(destination).contains("\r") {
+				return Err("profile release output must be a single-line path")
+			}
+			require_empty_output!(destination)?
+			container = profile_output_parent(destination)?
+			mkdir!(container)?
+			stage = Env.create_temp_dir_in!(container, ".release-platforms-").map_err(|_| "cannot create a temporary release directory beside ${Path.display(destination)}")?
+			result = build_profiles!({ settings, version, plan, stage, destination, scope })
+			match result {
+				Ok({}) => Ok({})
+				Err(reason) =>
+					match Path.delete_all!(stage) {
+						Ok({}) | Err(PathErr(NotFound, _)) => Err(reason)
+						Err(_) => Err("${reason}; cannot remove ${Path.display(stage)}")
+					}
+			}
+		}
+		_ => {
+			mkdir!(settings.output)?
+			existing = direct_names!(settings.output)?
+			if existing.any(|name| name.ends_with(".tar.zst") or name.ends_with(".zip") or name == "release-notes.md") {
+				return Err("${Path.display(settings.output)} already holds release files; start from an empty directory")
+			}
+			assembly_input = match platform_input {
+				SinglePlatform(path) => LegacyPlatform(path)
+				_ => PackageOnly
+			}
+			assembly = assemble!({ settings, version, prebuilt: assembly_input, directory: settings.output, scope: CompleteRelease })?
+			write_build_outputs!(settings, version, assembly, CompleteRelease, Bool.False)
+		}
+	}
+}
+
+require_empty_output! : Path => Try({}, Str)
+require_empty_output! = |path|
+	match Path.type!(path) {
+		Err(PathErr(NotFound, _)) => Ok({})
+		Ok(IsDir) => {
+			names = direct_names!(path)?
+			if names.is_empty() {
+				Ok({})
+			} else {
+				Err("${Path.display(path)} must be empty for a profile build")
+			}
+		}
+		_ => Err("${Path.display(path)} must be a directory for a profile build")
+	}
+
+build_profiles! : { settings : Settings, version : Str, plan : PlatformProfiles.Plan, stage : Path, destination : Path, scope : BuildScope } => Try({}, Str)
+build_profiles! = |{ settings, version, plan, stage, destination, scope }| {
+	profiles = prepare_profiles!(plan, stage)?
+	assembly = assemble!({ settings, version, prebuilt: Profiles(profiles), directory: stage, scope })?
+	confirm_profile_outputs!({ settings, version, stage, profiles, assembly, scope })?
+	require_empty_output!(destination)?
+	Path.rename!(stage, destination).map_err(|_| "cannot install the staged release at ${Path.display(destination)}")?
+	say!("RELEASE ${Path.display(destination)}")?
+	write_build_outputs!(settings, version, assembly, scope, Bool.True)
+}
+
+prepare_profiles! : PlatformProfiles.Plan, Path => Try(List(PreparedProfile), Str)
+prepare_profiles! = |plan, stage| {
+	tracked = tracked!("platform")?
+	expected = PlatformProfiles.expected_members(plan, tracked)
+	var $profiles = []
+	var $files = Set.empty()
+	for profile in PlatformProfiles.profiles(plan) {
+		if !tracked.contains(profile.source) {
+			return Err("${profile.source} is not tracked by Git")
+		}
+		source = Path.utf8(profile.archive)
+		file = file_name(source)?
+		if !PlatformProfiles.has_asset_name(profile.prefix, file) {
+			return Err("${file} must be a .tar.zst asset beginning with ${profile.prefix}-")
+		}
+		if $files.contains(file) {
+			return Err("platform profiles would publish ${file} twice")
+		}
+		match Path.type!(source) {
+			Ok(IsFile) => {}
+			_ => return Err("${profile.archive} is not a regular platform archive")
+		}
+		# Inspect the private copy that will be shipped. Never extract the
+		# candidate filesystem; only read the selected root to stdout.
+		digest = profile_digest!(source)?
+		snapshot = Path.join(stage, file)
+		Path.copy!(source, snapshot).map_err(|_| "cannot copy platform profile ${file}")?
+		if profile_digest!(snapshot)? != digest {
+			return Err("platform profile ${file} changed while staging it")
+		}
+		members = bundle_members!(snapshot)?
+		root = PlatformProfiles.root_member({ expected, members }).map_err(|problem| "platform profile ${profile.prefix}: ${problem}")?
+		content = capture!(["tar", "-xOf", Path.display(snapshot), root], Path.utf8("."), "cannot read the root of ${file}")?
+		if content != read!(Path.utf8(profile.source))? {
+			return Err("platform profile ${profile.prefix}: archive main.roc differs from ${profile.source}")
+		}
+		$files = $files.insert(file)
+		$profiles = $profiles.append({ profile, file, count: members.len(), digest })
+	}
+	Ok($profiles)
+}
+
+profile_digest! : Path => Try(Str, Str)
+profile_digest! = |path| {
+	result = capture!(["sha256sum", "--", Path.display(path)], Path.utf8("."), "cannot hash ${Path.display(path)}")?
+	digest = result.split_on(" ").first() ?? ""
+	if digest.count_utf8_bytes() == 64 and digest.to_utf8().all(|byte| (byte >= '0' and byte <= '9') or (byte >= 'a' and byte <= 'f')) {
+		Ok(digest)
+	} else {
+		Err("sha256sum printed no digest for ${Path.display(path)}")
+	}
+}
+
+confirm_profile_outputs! : { settings : Settings, version : Str, stage : Path, profiles : List(PreparedProfile), assembly : Assembly, scope : BuildScope } => Try({}, Str)
+confirm_profile_outputs! = |{ settings, version, stage, profiles, assembly, scope }| {
+	expected = assembly.bundled.map(|entry| entry.file)
+		.append(ReleasePackage.examples_archive(settings.pkg, version))
+		.concat(document_assets(settings.pkg, version, scope).map(|(_, file)| file))
+	actual = direct_names!(stage)?
+	if GitHub.sort(actual) != GitHub.sort(expected) {
+		return Err("staged release files differ: expected ${Str.inspect(expected)}, found ${Str.inspect(actual)}")
+	}
+	for file in actual {
+		path = Path.join(stage, file)
+		match Path.type!(path) {
+			Ok(IsFile) => {}
+			_ => return Err("staged release asset ${file} is not a regular file")
+		}
+	}
+	for profile in profiles {
+		if profile_digest!(Path.join(stage, profile.file))? != profile.digest {
+			return Err("staged platform profile ${profile.file} changed after validation")
+		}
+	}
+	Ok({})
+}
+
+Assembly : { bundled : List(BuiltBundle), example_bundles : List(BuiltBundle) }
+
+AssemblyInput : [PackageOnly, LegacyPlatform(Str), Profiles(List(PreparedProfile))]
+
+assemble! : { settings : Settings, version : Str, prebuilt : AssemblyInput, directory : Path, scope : BuildScope } => Try(Assembly, Str)
+assemble! = |{ settings, version, prebuilt: assembly_input, directory: output, scope }| {
+	pkg = settings.pkg
 	dry_run = version == ReleasePackage.dry_run_version
 	compiler = settings.compiler
-	output = settings.output
-	mkdir!(output)?
 	absolute_output = Path.absolute!(output).map_err(|_| "cannot resolve ${Path.display(output)}")?
-	existing = direct_names!(output)?
-	if existing.any(|name| name.ends_with(".tar.zst") or name.ends_with(".zip") or name == "release-notes.md") {
-		return Err("${Path.display(output)} already holds release files; start from an empty directory")
-	}
 	suite = working_suite!()?
 	bundles = bundles!(suite)?
-	single = bundles.len() == 1
-	match (bundles.any(|bundle| bundle.kind == Platform), platform_bundle) {
-		(Bool.True, Err(Missing)) => return Err("the examples depend on ${ReleasePackage.platform_root}, whose bundle this repository builds: run its bundle command with --output-dir DIR, then build ${version} --platform-bundle DIR")
-		(Bool.False, Ok(_)) => return Err("--platform-bundle is given, but no example depends on ${ReleasePackage.platform_root}")
+	profiles = match assembly_input {
+		Profiles(sealed) => sealed
+		_ => []
+	}
+	single = bundles.len() == 1 and profiles.len() <= 1
+	match (bundles.any(|bundle| bundle.kind == Platform), assembly_input) {
+		(Bool.True, PackageOnly) => return Err("the examples depend on ${ReleasePackage.platform_root}, whose bundle this repository builds: run its bundle command with --output-dir DIR, then build ${version} --platform-bundle DIR")
+		(Bool.False, LegacyPlatform(_)) => return Err("--platform-bundle is given, but no example depends on ${ReleasePackage.platform_root}")
+		(Bool.False, Profiles(_)) => return Err("--platform-profiles is given, but no example depends on ${ReleasePackage.platform_root}")
 		_ => {}
 	}
 
-	# The bundles. roc bundle takes a package root first, then every other
-	# tracked file in its directory, modules and data alike, and what it
-	# writes must hold exactly those. The repository's bundle command writes
-	# the platform's, which must hold at least every tracked module beside its
-	# host outputs. Each comes from a directory holding only it.
 	say!("\n== ${if single "Bundle" else "Bundles"}")?
-	built = bundles.map_try!(
+	example_bundles = bundles.map_try!(
 		|bundle| {
-			made = match (bundle.kind, platform_bundle) {
-				(Platform, Ok(given)) => {
-					tracked_files = tracked!(parent(bundle.root))?
-					if !tracked_files.contains(bundle.root) {
-						return Err("${bundle.root} is not tracked by Git")
+			match (bundle.kind, profiles.first()) {
+				(Platform, Ok(primary)) => profile_bundle!(pkg, version, output, primary, "{platform-url}")
+				_ => {
+					made = match (bundle.kind, assembly_input) {
+						(Platform, LegacyPlatform(given)) => {
+							tracked_files = tracked!(parent(bundle.root))?
+							if !tracked_files.contains(bundle.root) {
+								return Err("${bundle.root} is not tracked by Git")
+							}
+							from = Path.utf8(given)
+							created = single_bundle!(from, "--platform-bundle ${given}")?
+							members = bundle_members!(Path.join(from, created))?
+							match ReleasePackage.missing_platform_members(tracked_files, members) {
+								[] => {}
+								missing => return Err("the platform bundle ${created} does not hold the tracked modules ${Str.inspect(missing)}")
+							}
+							{ from, created, count: members.len() }
+						}
+						_ => package_bundle!(settings, bundle)?
 					}
-					from = Path.utf8(given)
-					created = single_bundle!(from, "--platform-bundle ${given}")?
-					members = bundle_members!(Path.join(from, created))?
-					match ReleasePackage.missing_platform_members(tracked_files, members) {
-						[] => {}
-						missing => return Err("the platform bundle ${created} does not hold the tracked modules ${Str.inspect(missing)}")
+					name = ReleasePackage.bundle_file(pkg, bundle, made.created, single)
+					destination = Path.join(output, name)
+					if !profiles.is_empty() and destination.exists!().map_err(|_| "cannot inspect ${Path.display(destination)}")? {
+						return Err("release assets would publish ${name} twice")
 					}
-					{ from, created, count: members.len() }
+					Path.copy!(Path.join(made.from, made.created), destination).map_err(|_| "cannot copy ${made.created} to ${Path.display(destination)}")?
+					describe_bundle!(pkg, { bundle, version, output, file: name, count: made.count, placeholder: ReleasePackage.placeholder(bundle) })
 				}
-				_ => package_bundle!(settings, bundle)?
 			}
-			name = ReleasePackage.bundle_file(pkg, bundle, made.created, single)
-			Path.copy!(Path.join(made.from, made.created), Path.join(output, name)).map_err(|_| "cannot copy ${made.created} to ${Path.display(Path.join(output, name))}")?
-			url = ReleasePackage.bundle_url(pkg, version, name).map_err(|_| "cannot form the bundle URL for ${name}")?
-			say!("BUNDLE ${Path.display(Path.join(output, name))} from ${bundle.root} with ${made.count.to_str()} files\nURL    ${url}")?
-			Ok({ bundle, file: Path.display(Path.join(output, name)), url })
 		},
 	)?
-	url_of = |bundle| (built.keep_if(|b| b.bundle.root == bundle.root).first().map_ok(|b| b.url)) ?? ""
-	urls = built.map(|b| b.url)
+	extra_profiles = profiles.drop_first(1).map_try!(|profile| profile_bundle!(pkg, version, output, profile, "{${profile.profile.prefix}-url}"))?
+	built = example_bundles.concat(extra_profiles)
+	placeholders = built.map(|entry| entry.placeholder)
+	if !profiles.is_empty() and Set.from_list(placeholders).len() != placeholders.len() {
+		return Err("release bundles use the same notes placeholder")
+	}
+	url_of = |bundle| (example_bundles.keep_if(|b| b.bundle.root == bundle.root).first().map_ok(|b| b.url)) ?? ""
+	urls = example_bundles.map(|b| b.url)
 	primary_root = (bundles.first().map_ok(|bundle| bundle.root)) ?? ReleasePackage.package_root
 
 	# The examples archive: every tracked file under examples/, with each
@@ -551,6 +748,10 @@ build! = |version, platform_bundle| {
 	zip!(staging, $entries, examples_archive)?
 	say!("ARCHIVE ${Path.display(examples_archive)} with ${apps.len().to_str()} applications in ${tracked_examples.len().to_str()} files")?
 
+	if scope == BundlesAndExamples {
+		return Ok({ bundled: built, example_bundles })
+	}
+
 	# The API documentation archive, under a directory named after the version.
 	say!("\n== API documentation archive")?
 	docs_archive = Path.join(absolute_output, ReleasePackage.docs_archive(pkg, version))
@@ -571,8 +772,8 @@ build! = |version, platform_bundle| {
 	if !(Path.is_file!(notes_path) ?? Bool.False) {
 		return Err("${Path.display(notes_path)} does not exist: write the notes for ${version} and merge them before releasing it")
 	}
-	placeholders = built.map(|b| { placeholder: ReleasePackage.placeholder(b.bundle), url: b.url })
-	body = match ReleasePackage.render_notes(read!(notes_path)?, { title: ReleasePackage.notes_title(pkg, noted), urls: placeholders }) {
+	notes_urls = built.map(|b| { placeholder: b.placeholder, url: b.url })
+	body = match ReleasePackage.render_notes(read!(notes_path)?, { title: ReleasePackage.notes_title(pkg, noted), urls: notes_urls }) {
 		Ok(rendered) => rendered
 		Err(WrongTitle(found)) => return Err("${Path.display(notes_path)} must open with \"${ReleasePackage.notes_title(pkg, noted)}\", not \"${found}\"")
 		Err(UnusedPlaceholder(name)) => return Err("${Path.display(notes_path)} never uses ${name}, so it does not say how to install that package")
@@ -582,16 +783,52 @@ build! = |version, platform_bundle| {
 	notes = Path.join(output, "release-notes.md")
 	write!(notes, "${body}\n${ReleasePackage.built_with({ compiler: compiler_version!(compiler)?, automation: settings.automation })}")?
 	say!("NOTES ${Path.display(notes)} from ${Path.display(notes_path)}")?
-	primary = built.first().map_ok(|b| { file: b.file, url: b.url }) ?? { file: "", url: "" }
-	output!([
+	Ok({ bundled: built, example_bundles })
+}
+
+profile_bundle! : ReleasePackage.Package, Str, Path, PreparedProfile, Str => Try(BuiltBundle, Str)
+profile_bundle! = |pkg, version, output, prepared, placeholder| {
+	bundle : ReleasePackage.Bundle
+	bundle = { root: prepared.profile.source, kind: Platform, infix: prepared.profile.prefix }
+	describe_bundle!(pkg, { bundle, version, output, file: prepared.file, count: prepared.count, placeholder })
+}
+
+describe_bundle! : ReleasePackage.Package, { bundle : ReleasePackage.Bundle, version : Str, output : Path, file : Str, count : U64, placeholder : Str } => Try(BuiltBundle, Str)
+describe_bundle! = |pkg, { bundle, version, output, file, count, placeholder }| {
+	url = ReleasePackage.bundle_url(pkg, version, file).map_err(|_| "cannot form the bundle URL for ${file}")?
+	say!("BUNDLE ${Path.display(Path.join(output, file))} from ${bundle.root} with ${count.to_str()} files\nURL    ${url}")?
+	Ok({ bundle, file, url, placeholder })
+}
+
+document_assets : ReleasePackage.Package, Str, BuildScope -> List((Str, Str))
+document_assets = |pkg, version, scope|
+	match scope {
+		CompleteRelease => [("docs", ReleasePackage.docs_archive(pkg, version)), ("notes", "release-notes.md")]
+		BundlesAndExamples => []
+	}
+
+write_build_outputs! : Settings, Str, Assembly, BuildScope, Bool => Try({}, Str)
+write_build_outputs! = |settings, version, assembly, scope, include_examples| {
+	pkg = settings.pkg
+	output = settings.output
+	path_of = |file| Path.display(Path.join(output, file))
+	primary = assembly.bundled.first().map_ok(|b| { file: path_of(b.file), url: b.url }) ?? { file: "", url: "" }
+	pairs = [
 		("bundle", primary.file),
 		("url", primary.url),
-		("bundles", Str.join_with(built.map(|b| b.file), "\n")),
-		("urls", Str.join_with(urls, "\n")),
-		("examples", Path.display(Path.join(output, ReleasePackage.examples_archive(pkg, version)))),
-		("docs", Path.display(Path.join(output, ReleasePackage.docs_archive(pkg, version)))),
-		("notes", Path.display(notes)),
-	])
+		("bundles", Str.join_with(assembly.bundled.map(|b| path_of(b.file)), "\n")),
+		("urls", Str.join_with(assembly.bundled.map(|b| b.url), "\n")),
+		("examples", path_of(ReleasePackage.examples_archive(pkg, version))),
+	].concat(document_assets(pkg, version, scope).map(|(key, file)| (key, path_of(file))))
+	dependencies = if include_examples {
+		[
+			("example-bundles", Str.join_with(assembly.example_bundles.map(|b| path_of(b.file)), "\n")),
+			("example-urls", Str.join_with(assembly.example_bundles.map(|b| b.url), "\n")),
+		]
+	} else {
+		[]
+	}
+	output!(pairs.concat(dependencies))
 }
 
 # The newest version that has authored notes, for a dry run to render.
@@ -604,13 +841,8 @@ newest_notes! = || {
 	}
 }
 
-## A breaking-version boundary proves sufficiency before API extraction. Other
-## requests require `roc bump` or exact fresh-package byte equality against each
-## latest-release bundle, so a breaking change cannot go out as a patch. A dry
-## run reports the required bump; an unavailable comparison does not fail it.
-check_version! = |version| {
-	settings = settings!()?
-	pkg = settings.pkg
+validate_version_check! : Str => Try(Bool, Str)
+validate_version_check! = |version| {
 	if !ReleasePackage.publishable_version(version) {
 		return Err("${version} is not a version that can be released")
 	}
@@ -618,6 +850,87 @@ check_version! = |version| {
 	if !dry_run and !(Path.is_file!(Path.utf8(ReleasePackage.notes_file(version))) ?? Bool.False) {
 		return Err("${ReleasePackage.notes_file(version)} does not exist: write the notes for ${version} and merge them before releasing it")
 	}
+	Ok(dry_run)
+}
+
+## Choose the published platform profile independently of the package name.
+## A supplied URL has no trusted version, so only the compiler can prove
+## sufficiency against it.
+check_platform_version! : Str, Str, Str => Try({}, Str)
+check_platform_version! = |version, prefix, supplied_url| {
+	settings = settings!()?
+	dry_run = validate_version_check!(version)?
+	if !dry_run {
+		# Validate the requested semver even when the baseline is an explicit URL.
+		_ = ReleasePackage.breaking_suffices(version, "0.0.0")?
+	}
+	if !ReleasePackage.valid_name(prefix) {
+		return Err("invalid platform profile asset prefix ${prefix}")
+	}
+	if !(Path.is_file!(Path.utf8(ReleasePackage.platform_root)) ?? Bool.False) {
+		return Err("${ReleasePackage.platform_root} does not exist")
+	}
+	if supplied_url.trim() != "" {
+		url = PlatformProfiles.require_url(supplied_url)?
+		say!("PREVIOUS ${url}")?
+		return compare_platform_version!(settings, version, url, "the explicit previous bundle")
+	}
+	releases = platform_releases!(settings.pkg.repository)?
+	match PlatformProfiles.latest_release(releases) {
+		Err(NoRelease) => say!("NOTE ${settings.pkg.repository} has no published platform release yet, so ${version} is its first; roc bump has nothing to compare with")
+		Ok(release) => {
+			url = PlatformProfiles.previous_url(prefix, release)?
+			say!("PREVIOUS ${url}")?
+			if !dry_run and ReleasePackage.breaking_suffices(version, ReleasePackage.base_version(release.tag_name))? {
+				say!("VERSION ${version} crosses a breaking-version boundary from ${release.tag_name}; every API change is permitted, so no API comparison is required for ${ReleasePackage.platform_root}")
+			} else {
+				compare_platform_version!(settings, version, url, release.tag_name)
+			}
+		}
+	}
+}
+
+platform_releases! : Str => Try(List(PlatformProfiles.PublishedRelease), Str)
+platform_releases! = |repository| {
+	var $releases = []
+	pages : List(U64)
+	pages = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+	for page in pages {
+		endpoint = "repos/${repository}/releases?per_page=100&page=${U64.to_str(page)}"
+		filter = "[.[] | {tag_name, draft, published_at: (.published_at // \"\"), assets: [.assets[] | {name, url: .browser_download_url}]}]"
+		raw = capture!(["gh", "api", endpoint, "--jq", filter], Path.utf8("."), "cannot read releases of ${repository}")?
+		found : List(PlatformProfiles.PublishedRelease)
+		found = Json.parse(raw).map_err(|_| "unreadable release listing")?
+		$releases = $releases.concat(found)
+		if found.len() < 100 {
+			return Ok($releases)
+		}
+	}
+	Err("release listing exceeds 2000 entries; platform selection is incomplete")
+}
+
+compare_platform_version! : Settings, Str, Str, Str => Try({}, Str)
+compare_platform_version! = |settings, version, url, baseline| {
+	root = ReleasePackage.platform_root
+	compare = [settings.compiler, "bump", "--old", url]
+	if version == ReleasePackage.dry_run_version {
+		match run!(compare.append(root), Path.utf8("."), "roc bump") {
+			Ok({}) => Ok({})
+			Err(_) => say!("NOTE roc bump could not compare ${root} with ${baseline}; a release would stop here")
+		}
+	} else {
+		run!(compare.concat(["--expect", ReleasePackage.base_version(version), root]), Path.utf8("."), "the version understates the change to ${root} since ${baseline}, or roc bump could not compare")
+	}
+}
+
+## A breaking-version boundary proves sufficiency before API extraction. Other
+## requests require `roc bump` or exact fresh-package byte equality against each
+## latest-release bundle, so a breaking change cannot go out as a patch. A dry
+## run reports the required bump; an unavailable comparison does not fail it.
+check_version! = |version| {
+	settings = settings!()?
+	pkg = settings.pkg
+	dry_run = validate_version_check!(version)?
 	# Without a tag, gh selects the latest published release that is not a
 	# draft or a prerelease. A repository without one is making its first release.
 	listing = Cmd.new("gh").args(["release", "view", "--repo", pkg.repository, "--json", "tagName,assets", "--jq", "{tag: .tagName, assets: [.assets[].name]}"].map(OsStr.from_str)).stdout(Capture).stderr(Capture).timeout_ms(60_000).output_limit(2_000_000).run!().map_err(|_| "gh did not complete")?

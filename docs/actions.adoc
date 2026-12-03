@@ -361,6 +361,76 @@ rejected paths through the release utility itself.
 The tools release names the compiler used to build the utility. The lock fixes
 its bytes.
 
+
+==== Prebuilt platform profiles
+
+Use `--platform-profiles MANIFEST` when the same repository produces several
+archives with different targets. Prepare the archives with the repository's
+bundle commands. Add `sha256sum` to the release build environment.
+
+[source,json]
+----
+{
+  "schema_version": 1,
+  "profiles": [
+    {
+      "source": "platform/main.roc",
+      "prefix": "default",
+      "archive": "build/default-Abc123.tar.zst"
+    },
+    {
+      "source": "platform/main-wayland.roc",
+      "prefix": "wayland",
+      "archive": "build/wayland-Xyz456.tar.zst"
+    }
+  ]
+}
+----
+
+[source,sh]
+----
+blueprint run release-package -- build "$VERSION" --platform-profiles prebuilt.json
+----
+
+Supply a distinct tracked source and asset prefix for each profile.
+Archive paths are relative to the checkout or absolute. Each archive uses its
+own source header at `main.roc` and carries every other tracked Roc module
+under `platform/` except the declared profile headers. The build checks the
+module names and header bytes, keeps the archive's original basename, and
+checks the copied archive's SHA-256 again before installing the complete
+release into an empty output directory.
+
+The profile from `platform/main.roc` provides `{platform-url}` in release
+notes and the platform dependency in the examples archive. API documents
+also describe that source. Reference each additional profile in the notes
+with `{<prefix>-url}`, such as `{wayland-url}`.
+
+If your release workflow builds its own documentation and renders its own
+notes, append `--bundles-and-examples-only` to the profile build. The output
+directory holds the verified profile archives and the examples ZIP. The
+workflow supplies its documentation and notes separately to the publisher.
+
+The build outputs `bundles` and `urls` list every bundle. Use
+`example-bundles` to select the bundles that go beside the examples archive
+in its test directory. `test-archive` requires that directory's bundle set to
+exactly match the dependencies in the archive. Run separate checks on the
+other profiles on the systems and compilers they support before publication.
+Check the canonical platform's version against its published asset prefix:
+
+[source,shell]
+----
+blueprint run release-package -- check-version "$VERSION" --platform-prefix default
+----
+
+The prefix selects the previous platform asset independently of the package
+name. The comparison uses the most recently published version-tagged release,
+including prereleases, and requires exactly one asset with that prefix. For
+a dispatch input, append `--previous-url "$PREVIOUS_RELEASE_URL"`. An empty URL
+uses automatic selection. An explicit HTTPS `.tar.zst` URL goes straight to
+`roc bump`, since it carries no trusted version for the breaking-boundary
+proof. Dry-run comparisons are advisory. The two-argument command remains
+available for package and single-platform releases.
+
 == `actions/release-compatibility`
 
 The shared read-only runner owns selection, archive checks, compiler diagnostics

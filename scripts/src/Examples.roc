@@ -332,6 +332,6 @@ difference = |case, ran|
 
 # Escape sequences are what examples print, so show them instead of letting the
 # terminal act on them.
-visible = |text| Str.replace_each(Str.inspect(text), "\u(001b)", "\\e")
+visible = |text| Str.inspect(text).replace_each("\u(001b)", "\\e").replace_each("\n", "\\n")
 
 expect visible("a\u(001b)[0m\n") == "\"a\\e[0m\\n\""

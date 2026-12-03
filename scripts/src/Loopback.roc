@@ -83,6 +83,7 @@ requested = |line|
 	}
 
 # HTTP separates header lines with CRLF.
+response_headers : U64 -> Str
 response_headers = |content_length|
 	Str.join_with(
 		[
