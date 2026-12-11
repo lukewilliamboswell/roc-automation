@@ -459,6 +459,7 @@ def verify_bundle(
     require(0 < len(all_entries) <= MAX_BUNDLE_ENTRIES, "provenance bundle has an invalid entry count")
 
     expected_repo_url = f"{expected_source['server']}/{expected_source['repository']}"
+    expected_workflow_builder_id = f"{expected_source['server']}/{expected_producer['workflow']}"
     expected_dep_uri = f"git+{expected_repo_url}@{expected_source['ref']}"
     expected_invocation_id = (
         f"{expected_repo_url}/actions/runs/{expected_producer['run_id']}/attempts/{attesting_attempt}"
@@ -523,11 +524,18 @@ def verify_bundle(
                 f"bundle entry {index} source SHA differs from expected commit",
             )
 
+        internal_params = build_def.get("internalParameters")
+        github_params = internal_params.get("github") if isinstance(internal_params, dict) else None
+        runner_env = github_params.get("runner_environment") if isinstance(github_params, dict) else None
+
         run_details = predicate.get("runDetails")
         require(isinstance(run_details, dict), f"bundle entry {index} is missing runDetails")
         builder = run_details.get("builder")
+        builder_id = builder.get("id") if isinstance(builder, dict) else None
+        hosted_by_runner_id = builder_id == HOSTED_BUILDER_ID and (runner_env is None or runner_env == "github-hosted")
+        hosted_by_workflow_id = builder_id == expected_workflow_builder_id and runner_env == "github-hosted"
         require(
-            isinstance(builder, dict) and builder.get("id") == HOSTED_BUILDER_ID,
+            hosted_by_runner_id or hosted_by_workflow_id,
             f"bundle entry {index} builder violates hosted-runner policy",
         )
         metadata = run_details.get("metadata")
