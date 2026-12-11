@@ -313,6 +313,58 @@ class ToolsProvenanceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "cannot precede"):
                 v.main(["verify-bundle"], env={**env, "INPUT_PRODUCING_ATTEMPT": "2", "GITHUB_RUN_ATTEMPT": "1"})
 
+    def test_pull_request_ref_records_dry_run_inventory_but_refuses_bundle_publication(self):
+        pr_source = {**self.source, "ref": "refs/pull/183/merge"}
+        pr_producer = {
+            **self.producer,
+            "workflow": "lukewilliamboswell/roc-automation/.github/workflows/release-tools.yml@refs/pull/183/merge",
+        }
+        pr_dist = self.workspace / "pr/dist"
+        pr_dist.mkdir(parents=True)
+        (pr_dist / "release-package-x86_64-linux").write_bytes(b"pr-binary")
+        digests, sums_sha, asset_paths = v.record_inventory(
+            self.workspace,
+            "pr/dist",
+            "pr/build-evidence.json",
+            asset_prefix="pr/dist",
+            version="0.0.1-dryrun",
+            source=pr_source,
+            producer=pr_producer,
+        )
+        v.verify_transfer(
+            self.workspace,
+            "pr/dist",
+            "pr/build-evidence.json",
+            expected_version="0.0.1-dryrun",
+            expected_source=pr_source,
+            expected_producer=pr_producer,
+            expected_sha256sums_sha256=sums_sha,
+            expected_assets="\n".join(asset_paths),
+        )
+        bundle_path = self.workspace / "pr/bundle.json"
+        bundle_path.write_text(
+            json.dumps(
+                make_bundle(
+                    self.subjects_from_digests(digests),
+                    ref="refs/pull/183/merge",
+                )
+            )
+        )
+        with self.assertRaisesRegex(ValueError, "requires a branch ref"):
+            v.verify_bundle(
+                self.workspace,
+                "pr/dist",
+                "pr/build-evidence.json",
+                [str(bundle_path)],
+                "pr/provenance/tools-0.0.1-dryrun.provenance.jsonl",
+                expected_version="0.0.1-dryrun",
+                expected_source=pr_source,
+                expected_producer=pr_producer,
+                expected_sha256sums_sha256=sums_sha,
+                expected_assets="\n".join(asset_paths),
+                verify_sigstore=False,
+            )
+
 
 @unittest.skipUnless((ROOT / ".github/workflows/release-tools.yml").is_file(), "workflow source is not part of the standalone artifact")
 class ReleaseToolsWorkflowBoundaryTests(unittest.TestCase):

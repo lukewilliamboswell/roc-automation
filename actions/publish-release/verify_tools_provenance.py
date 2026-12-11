@@ -180,7 +180,17 @@ def validate_source(source: dict) -> dict:
     require(isinstance(source["repository"], str) and bool(REPO.fullmatch(source["repository"])), "invalid repository")
     require(isinstance(source["sha"], str) and bool(SHA1.fullmatch(source["sha"])), "invalid source SHA")
     ref = source["ref"]
-    require(isinstance(ref, str) and ref.startswith("refs/heads/") and len(ref) > len("refs/heads/") and not any(c.isspace() for c in ref), "invalid source ref")
+    valid_ref = (
+        isinstance(ref, str)
+        and ".." not in ref
+        and not any(ord(c) <= 32 or ord(c) == 127 for c in ref)
+        and (
+            (ref.startswith("refs/heads/") and len(ref) > len("refs/heads/"))
+            or (ref.startswith("refs/tags/") and len(ref) > len("refs/tags/"))
+            or bool(re.fullmatch(r"refs/pull/[1-9][0-9]*/merge", ref))
+        )
+    )
+    require(valid_ref, "invalid source ref")
     return source
 
 
@@ -430,6 +440,7 @@ def verify_bundle(
         expected_source["repository"],
     )
     require(workflow_git_ref == expected_source["ref"], "workflow ref differs from source ref")
+    require(expected_source["ref"].startswith("refs/heads/"), "provenance publication requires a branch ref")
 
     require(isinstance(bundle_paths, list) and 0 < len(bundle_paths) <= MAX_BUNDLE_ENTRIES, "missing provenance bundle path")
     seen_bundle_inodes: set[tuple[int, int]] = set()
