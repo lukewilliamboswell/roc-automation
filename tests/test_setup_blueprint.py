@@ -50,6 +50,30 @@ class SetupBlueprintTests(unittest.TestCase):
         )
         self.assertTrue(setup.asset_url("0.5.0-rc1", "aarch64-darwin").endswith("/0.5.0-rc1/blueprint-aarch64-darwin"))
         self.assertTrue(setup.asset_url("0.9.0", "x86_64-windows").endswith("/0.9.0/blueprint-x86_64-windows.exe"))
+        self.assertEqual(
+            setup.asset_url("0.15.0-rc.1", "x86_64-linux"),
+            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0-rc.1/blueprint-x86_64-linux",
+        )
+        self.assertEqual(
+            setup.asset_url("0.15.0-rc.1", "x86_64-windows"),
+            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0-rc.1/blueprint-x86_64-windows.exe",
+        )
+        self.assertEqual(
+            setup.asset_url("0.15.0", "x86_64-linux"),
+            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/blueprint-x86_64-linux-0.15.0",
+        )
+        self.assertEqual(
+            setup.asset_url("0.15.0", "x86_64-windows"),
+            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/blueprint-x86_64-windows-0.15.0.exe",
+        )
+        self.assertEqual(
+            setup.asset_url("0.15.1-rc.1", "aarch64-darwin"),
+            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.1-rc.1/blueprint-aarch64-darwin-0.15.1-rc.1",
+        )
+        self.assertEqual(
+            setup.asset_url("0.16.0", "x86_64-windows"),
+            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/blueprint-x86_64-windows-0.16.0.exe",
+        )
 
     def test_versions_that_could_redirect_the_download_are_rejected(self):
         for version in ("", "latest", "v0.4.0", "0.4", "0.4.0/../../evil", "0.4.0?x=1", "0.4.0 ", "0.4.0\n0.3.0", "main", "0.04.0"):
@@ -95,7 +119,7 @@ class SetupBlueprintTests(unittest.TestCase):
     def test_new_releases_select_all_native_assets_and_enforce_reviewed_checksums(self):
         runners = [("Linux", "X64"), ("Linux", "ARM64"),
                    ("macOS", "ARM64"), ("macOS", "X64"), ("Windows", "X64")]
-        for version in ("0.11.0", "0.12.0", "0.15.0-rc.1"):
+        for version in ("0.11.0", "0.12.0", "0.15.0-rc.1", "0.15.0"):
             self.check_native_release(version, runners)
 
     def check_native_release(self, version, runners):

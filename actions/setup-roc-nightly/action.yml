@@ -1,9 +1,9 @@
-name: Set up a Roc nightly
-description: Install a roc-lang/nightlies compiler whose archive matches the size and SHA-256 its release publishes, reusing verified archives from the Actions cache.
+name: Set up a Roc compiler
+description: Install a roc-lang/nightlies or roc-lang/roc compiler whose archive matches the size and SHA-256 its release publishes, reusing verified archives from the Actions cache.
 
 inputs:
   nightly-tag:
-    description: Exact roc-lang/nightlies release, such as nightly-2026-11-18-a520eed; empty installs the latest
+    description: Exact roc-lang/nightlies tag (such as nightly-2026-11-18-a520eed) or roc-lang/roc release version (such as 0.1.0); empty installs the latest nightly
     default: ''
   token:
     description: Token for the one release-metadata request; the archive download sends no credential
