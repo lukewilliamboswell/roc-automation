@@ -45,6 +45,8 @@ symlinks and special files. Sources, includes, decompression and assets have
 resource limits. A complete build is staged before replacing previous output;
 a failed render leaves the previous site intact. Stale `.roc-docs-stage` or
 `.roc-docs-backup` directories require inspection before retrying.
+AsciiDoc sources must use LF line endings; on Windows, check them out with
+`* text=auto eol=lf` in `.gitattributes` rather than relying on `core.autocrlf`.
 
 == Source formats and links
 
