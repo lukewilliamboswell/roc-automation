@@ -42,7 +42,7 @@ TypoData :: [].{
 				while $end < bytes.len() and (bytes.get($end) ?? 0) != '\n' {
 					$end = $end + 1
 				}
-				$low = if $end < bytes.len() $end + 1 else bytes.len()
+				$low = if ($end < bytes.len()) $end + 1 else bytes.len()
 			}
 		}
 		[]
@@ -63,5 +63,5 @@ compare_bytes = |left, right| {
 		}
 		$i = $i + 1
 	}
-	if left.len() < right.len() Lt else if left.len() > right.len() Gt else Eq
+	if (left.len() < right.len()) Lt else if (left.len() > right.len()) Gt else Eq
 }

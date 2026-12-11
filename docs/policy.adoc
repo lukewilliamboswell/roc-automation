@@ -182,12 +182,29 @@ mandatory. It checks applicability, not whether an exception suppressed a findin
 ----
 roc-policy check --root .
 roc-policy check --root . --format json
+roc-policy check-pins --root .
+roc-policy check-pins --root . --exclude 'tests/fixtures/**'
 roc-policy list-profiles
 roc-policy explain-config --root .
 roc-policy explain-config --root . --path package/Thing.roc
 roc-policy manifest --root . > expected-tests.json
 roc-policy run-tests --root . --compiler /absolute/path/to/roc
 ----
+
+`check-pins` validates repository compiler pins and script dependency headers
+as inert data without requiring a `repository_policy` block. It resolves the
+`roc-stable` tooling compiler from `--compiler TAG` or `--blueprint FILE`
+(default `Blueprint.roc`), supporting Nix `Command("roc-stable", ...)` and
+`Fetch`/`Program` declarations using `Recipes.roc_nightly`,
+`Recipes.roc_release` or official Roc release URLs. Missing, unsupported or
+ambiguous declarations fail with exit 2. It walks the repository root (ignoring
+`.git`, `.blueprint`, `.docs-out`, `.docs-test`, `dist`, `target`,
+`node_modules` and repeatable `--exclude GLOB` patterns), requires `app` files
+under `--scripts-dir` (default `scripts`) to carry the
+`#!/usr/bin/env roc-stable` shebang, the matching header `roc:` pin and
+declared `RocPackages` URLs, rejects header `roc:` pins in product `.roc`
+sources outside `--scripts-dir` without misreading body records, and rejects
+stale `.roc-version` and `.github/roc-nightly.json` files.
 
 `--config` selects a file relative to the root and `--definition` selects a
 binding; defaults are `Blueprint.roc` and `repository_policy`. All configured

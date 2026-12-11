@@ -96,7 +96,7 @@ PolicyConfig :: [].{
 					return Err("channels must not be empty")
 				}
 			}
-			allow = if contains_key(f, "allow") strings(required(f, "allow")?)? else []
+			allow = if (contains_key(f, "allow")) strings(required(f, "allow")?)? else []
 			if allow.any(Str.is_empty) {
 				return Err("allow entries must not be empty")
 			}
@@ -120,7 +120,7 @@ PolicyConfig :: [].{
 			}
 			$rules = $rules.append({ kind, scope, name, value: value_text, channels: $channels, allow, accepted_identifiers: allow, words: $words })
 		}
-		test_roots = if contains_key(fields, "test_roots") strings(required(fields, "test_roots")?)? else roots
+		test_roots = if (contains_key(fields, "test_roots")) strings(required(fields, "test_roots")?)? else roots
 		if test_roots.is_empty() or !test_roots.all(safe_path) {
 			return Err("test_roots must be nonempty safe paths")
 		}
@@ -169,8 +169,8 @@ strings = |value| {
 	Ok($out)
 }
 
-optional_string = |fields, name, default| if contains_key(fields, name) string(required(fields, name)?) else Ok(default)
+optional_string = |fields, name, default| if (contains_key(fields, name)) string(required(fields, name)?) else Ok(default)
 
 word_byte = |b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or b >= 128
 
-ascii_fold = |word| Str.from_utf8_lossy(word.to_utf8().map(|b| if b >= 'A' and b <= 'Z' b + 32 else b))
+ascii_fold = |word| Str.from_utf8_lossy(word.to_utf8().map(|b| if (b >= 'A' and b <= 'Z') b + 32 else b))
