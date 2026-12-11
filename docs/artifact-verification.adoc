@@ -1,100 +1,125 @@
 = Verify released artifacts
 
-Use an immutable content hash as the identity of every released compiler,
-package, platform, native library, tool, or other binary input consumed by
-builds and tests. Record that hash in reviewed source, a lock file, or another
-version-controlled manifest together with the artifact URL and release identity.
+Identify every released compiler, package, platform, native library, tool or
+other binary input by an immutable content hash. Record that hash in reviewed
+source, a lockfile or a version-controlled manifest alongside the artifact URL
+and release tag.
 
 [#risk-artifact-admission]
 == Risks and controls for artifact admission
 
-A download or cache can substitute bytes, and retrieving a fresh attestation
-can accidentally become a fallback for a failed reviewed hash. Separate trust
-admission from storage verification. Review producer evidence when adopting an
-input, record its identity, and compare every subsequent download/cache hit
-locally before extraction or execution. Negative tests include mismatched hashes
-and unsafe archive entries. A valid hash identifies admitted bytes; it does not
-prove those bytes are benign. Network provenance services have an explicit
-admission/audit role rather than becoming an ordinary build dependency.
+A download or cache can serve altered bytes, and querying an attestation API on
+the fly can accidentally turn into a fallback when a reviewed hash fails. Keep
+trust admission separate from storage verification: check producer evidence once
+when adopting an input, commit its identity, and verify every subsequent
+download or cache hit locally before extracting or running anything. Test
+mismatched hashes and unsafe archive entries explicitly. A matching hash proves
+you have the exact admitted bytes—not that those bytes are benign—and network
+provenance services belong in admission and audits, never in the ordinary build
+path.
 
 == Separate admission from routine use
 
-An attestation answers who or which workflow produced an artifact and from which
-source context. A content hash answers whether the bytes being consumed are the
-exact bytes that were reviewed. These checks belong at different stages:
+An attestation answers which workflow built an artifact and from what source
+commit. A content hash answers whether the bytes on disk match the exact bytes
+you reviewed. Each check belongs at its own stage:
 
 [arabic]
-. *Publish:* produce the artifact, checksum, provenance attestation, SBOM, and
-immutable release metadata.
+. *Publish:* build the artifact, checksums, provenance attestation, SBOM and
+  immutable release metadata.
 . *Adopt:* review the release, verify its attestation and source identity, test
-the artifact, admit its subject-bound SBOM, and commit its content hash and URL
-in a reviewed change.
-. *Consume:* download or load the artifact, calculate its hash locally, and
-compare it with the reviewed pin before extraction or execution.
-. *Reuse:* recheck cached bytes against the same pin. A cache is storage, not
-a source of trust.
-. *Update:* repeat admission only when intentionally adopting different bytes.
+  the artifact, admit its subject-bound SBOM and commit its content hash and URL
+  in a reviewed change.
+. *Consume:* download or load the artifact, hash it locally and match it against
+  the reviewed pin before extracting or running anything.
+. *Reuse:* re-verify cached bytes against the same pin—a cache is storage, never
+  a source of trust.
+. *Update:* repeat admission only when deliberately adopting new bytes.
 
-After adoption, the reviewed hash authorizes the bytes used in ordinary builds.
-Attestation does not replace that check, and repeating a remote lookup does not
-strengthen the identity of already pinned bytes. A changed URL or digest requires
-fresh dependency review.
+Once adopted, the committed hash authorizes the bytes used in routine builds.
+Attestations never replace that local check, and calling a remote API on every
+run adds no strength to already-pinned bytes. Any changed URL or digest requires
+a fresh review.
 
-The SBOM records component composition and relationships; provenance records
-the producer and build context. Neither replaces the other or the artifact's
-content hash. Follow
+SBOMs describe component composition and relationships; provenance describes who
+built the file and from what commit. Neither replaces the other or the content
+hash. See
 xref:software-bill-of-materials.adoc#publish-and-consume-software-bills-of-materials[Publish and consume software bills of materials]
-for generation, exact-artifact scope, validation, distribution and corrections.
-The shared publisher verifies the files it transfers, not the accuracy of an
-SBOM's component inventory.
+for generation, validation, distribution and corrections. The shared publisher
+verifies transferred files, not whether an SBOM's component list is accurate.
 
 == Routine CI policy
 
-Routine CI and local builds must not call a remote signing, transparency, or
-attestation service when a reviewed content hash is available. This avoids
-making builds depend on service availability, rate limits, authentication, or a
-network response for evidence already evaluated during adoption.
+Routine CI and local builds must not call remote signing, transparency or
+attestation services when a reviewed content hash exists. That keeps everyday
+builds independent of external service uptime, rate limits and extra tokens for
+evidence already verified at adoption.
 
-A routine consumer should:
+Every routine consumer should:
 
-* reject a missing or malformed content hash;
-* verify a newly downloaded file before moving it into a shared cache;
-* verify a cached file again before using it;
-* validate the archive inventory, internal manifests, target metadata, and
-release identity where those exist;
-* extract into a temporary directory before replacing working inputs; and
-* record the URL, release, and content hash in generated provenance without
-implying that a runtime attestation check occurred.
+* reject missing or malformed content hashes;
+* verify downloaded bytes before writing them into a shared cache;
+* re-verify cached bytes on every hit before use;
+* check archive inventories, internal manifests, target metadata and release
+  identities where present;
+* extract into a clean temporary directory before publishing working inputs; and
+* record the URL, release and content hash in downstream provenance without
+  implying a runtime attestation lookup occurred.
 
-If the digest does not match, fail without extracting, executing, or installing
-the artifact. Do not fall back to a floating URL, a newly discovered release, or
-a remote attestation lookup.
+On any digest mismatch, fail closed without extracting, executing or installing
+the file. Never fall back to a floating URL, a newer release or a remote
+attestation lookup.
 
 == Appropriate attestation use
 
-Use an attestation service during release publication, explicit lock adoption,
-security investigation, periodic provenance audit, or manual verification by a
-downstream user. Export attestation bundles with releases when practical so that
-provenance can be checked offline and retained independently of the service.
+Call an attestation service during release publication, explicit lock adoption,
+incident investigation, periodic provenance audits or manual downstream checks.
+Export Sigstore verification bundles alongside releases whenever practical so
+provenance can be verified offline and retained independently of the API.
 
-If policy requires provenance verification on every run despite a reviewed
-content hash, make that exceptional network dependency explicit and separate it
-from the ordinary validation path. Document its availability and credential
-requirements and do not describe it as content-integrity verification.
+For example, `release-tools.yml` generates producer provenance attestations and
+exports an offline verification bundle for every `tools-<version>` release:
+
+* The read-only `build` job writes `dist/sha256sums.txt` and an inert
+  `build-evidence.json` (`roc-automation-tools-build-evidence-v1`, excluded from
+  published assets) binding the release version, source identity (`server`,
+  `repository`, `sha`, `ref`), producer identity (`workflow`, `run_id`,
+  `run_attempt`), `sha256sums.txt` digest and every built asset's exact size and
+  SHA-256.
+* Separate platform test jobs verify `sha256sums.txt` and execute the exact
+  built binaries without a checkout, Nix or compiler.
+* In the privileged `publish` job, `verify_tools_provenance.py verify-transfer`
+  checks every transferred file against `build-evidence.json`, `sha256sums.txt`
+  and build job outputs without executing any candidate binary.
+* `actions/attest` then generates SLSA v1 build-provenance attestations for the
+  complete tested asset set (including `sha256sums.txt`), and
+  `verify_tools_provenance.py verify-bundle` exports
+  `tools-<version>.provenance.jsonl`, checks that every attested subject,
+  repository, workflow path, source ref, source commit, invocation ID and
+  GitHub-hosted builder ID matches, and runs `gh attestation verify` against the
+  exported bundle with `--deny-self-hosted-runners` before publishing the assets
+  and `.provenance.jsonl` bundle together in the immutable release.
+
+If a local policy still demands runtime provenance checks on every CI run
+despite a reviewed content hash, isolate that network dependency from ordinary
+hash verification, document its availability and credential needs, and never
+label it as content-integrity checking.
 
 == Review checklist
 
-Before adopting a released artifact, record evidence that:
+Before adopting any released artifact, verify and record that:
 
-* the release and tag are immutable and identify the intended source revision;
-* the producing workflow and runner policy are acceptable;
-* the attestation subject digest equals the downloaded artifact digest;
-* the SBOM describes that exact artifact and target, identifies its component
-relationships and records any coverage gaps;
-* the artifact passed its consumer-facing tests;
-* the reviewed lock contains the exact URL, filename, release, and SHA-256; and
-* routine CI verifies that SHA-256 without contacting the attestation service.
+* the release and tag are immutable and match the expected source commit;
+* the producing workflow and runner policy are acceptable (for example,
+  GitHub-hosted runners only);
+* the attestation subject digest matches the downloaded artifact's SHA-256 (using
+  the exported `.provenance.jsonl` bundle when provided);
+* the SBOM matches that exact artifact and target, lists component relationships
+  and declares any coverage gaps;
+* the artifact passed consumer-facing tests;
+* the reviewed lock records the exact URL, filename, release and SHA-256; and
+* routine CI checks that SHA-256 locally without calling the attestation API.
 
-For a same-repository PR release, merging the reviewed generated lock is the
-adoption event. Follow
+For same-repository PR linker-input releases, merging the reviewed generated
+lock is the adoption event; see
 xref:linker-input-releases.adoc#review-and-merge-the-adoption[the linker-input review and merge procedure].

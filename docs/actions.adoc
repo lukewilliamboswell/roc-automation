@@ -1,8 +1,8 @@
 = Shared actions
 
-roc-automation provides the pieces every repository needs identically.
-Reference each one by full commit SHA, and upgrade that reference through a pull
-request. A shared change never reaches a repository silently.
+`roc-automation` provides the actions and utilities repositories use in common.
+Pin every reference to a full commit SHA and upgrade it through a pull request
+so shared changes never arrive unreviewed:
 
 [source,yaml]
 ----
@@ -12,42 +12,39 @@ request. A shared change never reaches a repository silently.
 [#risk-action-boundaries]
 == Risks and controls for Action boundaries
 
-A wrapper can evaluate candidate configuration with write credentials, or
-silently select different utility bytes from the ones tested upstream. Keep
-GitHub integration thin and authority explicit. Pin Action/workflow source to
+A wrapper can accidentally evaluate candidate code with write permissions or
+substitute different utility bytes than upstream tested. Keep action wrappers
+thin and authority boundaries explicit: pin action and workflow references to
 reviewed full SHAs, provision declared utilities and companions, and restrict
-repository tasks to read-only jobs. Privileged controllers consume validated
-inert inputs instead. Test invalid inputs and native handoff paths. A pinned
-wrapper fixes its source revision; its external downloads and any allowed
-consumer configuration retain their own verification and trust requirements.
+repository tasks to read-only jobs while privileged controllers consume only
+validated inert inputs. Test invalid inputs and native handoff paths. Pinning a
+wrapper fixes its code revision; external downloads and any consumer config
+keep their own verification rules.
 
 [#setup-blueprint]
 == `actions/setup-blueprint`
 
-Installs the verified `blueprint` binary that `Blueprint.roc` names, on x86-64
-and arm64 Linux, Apple Silicon and Intel macOS, and x86-64 Windows. Nix is
-installed only with `install-nix: 'true'`, which Windows refuses. On Windows
-and Intel macOS Blueprint runs without a provider, from fetched programs and
-the tools the runner already has; a project that tests on Windows lists
-`"x86_64-windows"` in its `Systems`. For a complete recipe, lock, cache
-and utility handoff, follow xref:pure-package.adoc#adopt-a-pure-package-without-nix[the Roc package adoption guide].
-The setup action builds nothing.
+Installs the verified `blueprint` binary named in `Blueprint.roc` on x86-64 and
+arm64 Linux, Apple Silicon and Intel macOS, and x86-64 Windows. Nix is installed
+only when `install-nix: 'true'` (refused on Windows). On Windows and Intel
+macOS, Blueprint runs without Nix using fetched programs and ambient runner
+tools; repositories testing on Windows include `"x86_64-windows"` in `Systems`.
+See xref:pure-package.adoc#adopt-a-pure-package-without-nix[the Roc package adoption guide]
+for a complete recipe, lock, cache and executable handoff. This action builds
+nothing.
 
-The executable cache is enabled by default. Its exact identity includes the
-Blueprint release, runner system and reviewed SHA-256. Restored bytes are copied
-into a private file and rehashed before installation; a verified hit avoids the
-executable download. Core source admission, described below, is independent of
-this cache. A version or digest change selects a new cache entry.
-`cache-binary: false` disables this cache. `binary-cache-hit` reports actual
-verified reuse, rather than trusting the cache service's hit flag.
+Executable caching (`cache-binary`) defaults to `true`, keyed by Blueprint
+release, runner system and reviewed SHA-256. Restored bytes are copied into a
+private file and rehashed before installation; a verified hit skips the download.
+Changing version or digest picks a fresh key, and `binary-cache-hit` reports
+actual verified reuse instead of trusting the cache service's hit flag. Corrupt
+regular cache bytes fall back to a fresh verified download, while symlinks or
+non-regular entries fail closed. (Delete a corrupt remote entry in GitHub's
+cache UI if it causes repeated fallback downloads.)
 
-This is separate from the opt-in `cache: true` cache of Blueprint's
-`v1/artifacts` tool/package downloads. The existing `cache-hit` output describes
-that artifact store. Neither cache selects a newer Blueprint automatically:
-maintainers change its pin through a PR. Corrupt regular executable bytes are
-refetched and verified; symlink or nonregular entries fail closed. GitHub caches
-are immutable; delete a corrupt remote executable entry if it causes repeated
-safe fallback downloads.
+This executable cache is independent of the opt-in `cache: true` cache for
+Blueprint's `v1/artifacts` tool and package downloads (reported via `cache-hit`)
+and of Core source admission below. Neither cache auto-upgrades Blueprint.
 
 [source,yaml]
 ----
@@ -58,124 +55,113 @@ safe fallback downloads.
 - run: blueprint run check
 ----
 
-The Blueprint version needs no duplicate input. The action reads the roc-blueprint release from the
-platform URL in the checked-out `Blueprint.roc`, and it records the reviewed
-SHA-256 of every binary of each release it installs. `Blueprint.roc` is
-therefore the one place a repository names its Blueprint release, and a
-workflow cannot disagree with it.
+You rarely need to pass `version` explicitly: the action reads the
+`roc-blueprint` version straight from the platform URL in the checked-out
+`Blueprint.roc` and looks up its reviewed SHA-256 in
+`actions/setup-blueprint/releases.json`. That keeps `Blueprint.roc` as the
+single source of truth. Starting with Blueprint `0.15.0`, native binary assets
+use version-suffixed names (`blueprint-<system>-<version>`, plus `.exe` on
+Windows), whereas earlier releases (including `0.15.0-rc.1`) use
+`blueprint-<system>`; the action picks the right asset name automatically from
+the release version.
 
 [cols="2,4",options="header"]
 |===
 | Input | Meaning
 
 | `install-nix` | Defaults to `false`. Enable for Nix-sourced tools and sandboxed builds.
-| `cache-binary` | Defaults to `true`. Reuse only executable bytes that match the selected release, system and reviewed digest.
-| `cache` | Defaults to `false`. Restore/save only Blueprint `v1/artifacts` bytes.
-| `cache-workload` | Required with caching: a logical tool-set name, distinct for jobs or matrix variants that provision different subsets.
-| `version` | The roc-blueprint release to install. Defaults to the release named by the platform URL in `Blueprint.roc` at the root of the workspace. Set it only in a job that has no checkout.
-| `sha256-x86_64-linux` | Reviewed SHA-256 of the binary for x86_64 Linux runners. Overrides the recorded value.
-| `sha256-aarch64-linux` | Reviewed SHA-256 of the binary for arm64 Linux runners. Overrides the recorded value.
-| `sha256-aarch64-darwin` | Reviewed SHA-256 of the binary for Apple Silicon macOS runners. Overrides the recorded value.
-| `sha256-x86_64-darwin` | Reviewed SHA-256 of the binary for Intel macOS runners. Overrides the recorded value.
-| `sha256-x86_64-windows` | Reviewed SHA-256 of `blueprint-x86_64-windows.exe` for x86-64 Windows runners. Overrides the recorded value.
+| `cache-binary` | Defaults to `true`. Reuse executable bytes only when they match the release, system and reviewed SHA-256.
+| `cache` | Defaults to `false`. Restore and save Blueprint `v1/artifacts` download bytes.
+| `cache-workload` | Required when `cache: 'true'`: logical tool-set name (distinct across jobs or matrix entries provisioning different subsets).
+| `version` | `roc-blueprint` release to install. Defaults to the release named by `Blueprint.roc`; set only in jobs with no checkout.
+| `sha256-x86_64-linux` | Reviewed SHA-256 override for `x86_64-linux`.
+| `sha256-aarch64-linux` | Reviewed SHA-256 override for `aarch64-linux`.
+| `sha256-aarch64-darwin` | Reviewed SHA-256 override for `aarch64-darwin`.
+| `sha256-x86_64-darwin` | Reviewed SHA-256 override for `x86_64-darwin`.
+| `sha256-x86_64-windows` | Reviewed SHA-256 override for `x86_64-windows`.
 |===
 
-Outputs are `blueprint-path`, the absolute path of the installed binary,
-`system`, the release system name chosen for the runner, and `version`, the
-release that was installed. `sha256`, `bytes` and `install-seconds` report the
-verified bootstrap executable and its download/verification duration. `cache-hit` reports an exact cache hit, while
-`cache-key` and `artifacts-directory` identify the saved download bytes. The
-cache action restores before tasks and saves after a successful job. Blueprint
-rehashes restored bytes and rebuilds derived trees; hit status is not verification.
+Outputs are `blueprint-path` (absolute path), `system`, `version`, `sha256`,
+`bytes`, `install-seconds`, `binary-cache-hit`, `cache-hit`, `cache-key` and
+`artifacts-directory`. Blueprint always rehashes restored artifact downloads and
+rebuilds derived trees; a cache hit never skips verification.
 
-The recorded checksums live in `actions/setup-blueprint/releases.json`, one
-entry for each roc-blueprint release, copied from that release's
-`blueprint.sha256` file. A new roc-blueprint release is reviewed once, in the
-pull request that adds its entry there, and reaches a repository when that
-repository moves its reference to the action. The reference is a full commit
-SHA, so the recorded checksums are pinned by the same review as the action's
-code.
+`actions/setup-blueprint/releases.json` records the reviewed SHA-256 of every
+supported release binary (including `0.15.0`), copied from each release's
+`blueprint.sha256` file and pinned by the same full commit SHA as the action.
+An unrecorded release fails unless the caller passes `sha256-<system>` (useful
+for testing a release candidate ahead of an action update). Unsupported runner
+systems also fail.
 
-A release the referenced revision does not record fails the step, unless the
-caller supplies a `sha256-<system>` input for the runner. Use those inputs to
-install a release ahead of the action, such as a release candidate. A system for
-which no binary is released also fails.
+The installer downloads the binary into a private temporary file, checks its
+SHA-256 against the reviewed value, and only then marks it executable and adds
+it to `PATH`. It needs no token. See
+xref:security-model.adoc#the-blueprint-binary[The `blueprint` binary] for what
+the checksum proves.
 
-The action downloads the binary for the runner's system into a private
-temporary file, compares its SHA-256 with the reviewed value, and only then
-makes it executable and puts it on `PATH`. A mismatch fails the step and
-installs nothing. It takes no token and needs no cache account.
-xref:security-model.adoc#the-blueprint-binary[The `blueprint` binary] states
-what the checksum does and does not establish.
+For recorded Blueprint `0.12.0` digests, the installer also admits that
+release's fixed Core source before exposing `blueprint`. It fetches the public
+release asset from its public GitHub release download URL without credentials
+(avoiding the 60-request/hour anonymous API limit), retrying transient transport
+errors (HTTP 429/5xx, download deadlines and transient curl network failures) up
+to 3 attempts with 1-second and 3-second backoff while failing immediately on
+non-transient HTTP 4xx, oversize, TLS certificate or integrity errors. It then
+verifies the compressed and tar SHA-256 digests and all 25 regular files before
+atomically inserting the tree into Roc's package cache. Admission needs Python
+3.14's `compression.zstd` module or a trusted host `zstd`, and installs no
+compiler. Other releases and custom caller-supplied executable digests skip
+Core admission.
 
-For the recorded Blueprint 0.12.0 executable digests, the installer also admits
-that release's known Core source before exposing `blueprint`. It downloads one
-fixed public release asset from its release download address, without a
-credential and so outside the API's 60-an-hour anonymous limit, checks its recorded
-compressed and tar SHA-256, and verifies all 25 regular files before an atomic
-insertion into Roc's package cache. This prepares configuration evaluation before
-providers are available. It needs either Python 3.14 with its optional
-`compression.zstd` module or a trusted host `zstd`; it installs no compiler.
-Older releases and caller-supplied executable digests that differ from the
-recorded 0.12.0 digest retain their existing installation behavior.
-
-On reuse, the installer checks every Core file again. It rejects partial,
-modified, linked or otherwise unsafe entries, and invalidates only an adjacent
-regular Core `.deps` sidecar after successful verification. It does not restore
-compiled IR or rotate caches. The cache must be private to the caller; Windows
-checks regular files and reparse points without claiming to verify SID ownership.
-See xref:security-model.adoc#blueprint-core-bootstrap[Core bootstrap admission]
-for the fixed source authority and its limits.
+On reuse, every Core file is re-verified; partial, modified, linked or unsafe
+entries fail closed, and an adjacent regular `.deps` sidecar is invalidated only
+after verification succeeds. Keep the cache private to the caller (Windows
+checks regular files and reparse points without claiming SID ownership). See
+xref:security-model.adoc#blueprint-core-bootstrap[Core bootstrap admission].
 
 [#blueprint-tool]
 == `actions/blueprint-tool`
 
-Runs a repository Blueprint task that prints one persistent executable path.
-Use it in read-only build jobs after `setup-blueprint`. The task resolves the
-step's temporary `PATH` link with `realpath` before it ends; see
+Runs a repository Blueprint task that prints one persistent executable path, for
+use in read-only build jobs after `setup-blueprint`. The task resolves the
+step's temporary `PATH` link with `realpath` before exiting; see
 xref:pure-package.adoc#pass-an-executable-to-a-shared-action[the complete handoff example].
 
-`task` is required. `blueprint-binary` may select the installed executable;
-otherwise the action uses `blueprint` on `PATH`. `label` supplies descriptive
-diagnostic text. With `measure: 'true'`, `binary` names a host-side wrapper
-that measures calls, while `executable-path` names the actual file. The wrapper
-preserves arguments and the command's exit status. `output-directory` optionally
-adds output file counts and sizes. Python is used for this optional host-side
-measurement, never for source preparation or rendering.
+`task` is required. `blueprint-binary` optionally overrides `blueprint` on
+`PATH`, and `label` adds diagnostic text. With `measure: 'true'`, `binary`
+points to a host-side timing wrapper preserving arguments and exit status while
+`executable-path` points to the real binary; `output-directory` optionally
+records output file counts and sizes. Python is used only for this optional
+timing wrapper, never for source preparation or rendering.
 
-Outputs include `binary`, `executable-path`, actual `sha256` and `bytes`,
-`provision-seconds`, `metrics-path` and `measure-script`. The last permits
-separate preparation/API measurements. Provisioning includes the repository
-task's verification/download work. Labels and reported digests do not replace
-Blueprint's reviewed lock or authenticate an arbitrary task's chosen program.
-Paths are valid in that job; a new runner restores artifacts and reruns the task.
+Outputs are `binary`, `executable-path`, `sha256`, `bytes`, `provision-seconds`,
+`metrics-path` and `measure-script`. Reported digests do not replace Blueprint's
+reviewed lock or authenticate arbitrary tasks, and resolved paths stay valid
+only within that job.
 
 [#setup-kai]
 == `actions/setup-kai`
 
-Installs the Kai release that the platform URL in `Kaifile.roc` names, with
-Kai's own setup-kai action, which checks the archive against the release's
-`SHA256SUMS`, and checks that `kai --version` reports it. `directory` names a
-Kaifile outside the workspace root, as for this repository's own actions run
-from their checkout. `nix: 'true'` installs Nix for a Kaifile whose backend
-needs it; `cache` keeps `~/.cache/kai` between runs, keyed by the release, the
-runner and `.kai/lock.json`. Outputs are `version`, `binary` and `cache-hit`.
-See xref:kai.adoc#run-a-repository-on-kai[Run a repository on Kai].
+Installs the Kai release named by `Kaifile.roc` through Kai's own setup action,
+verifying the archive against `SHA256SUMS` and checking `kai --version`. Pass
+`directory` for a Kaifile outside the workspace root, `nix: 'true'` when Nix is
+required, and `cache` to cache `~/.cache/kai` keyed by release, runner and
+`.kai/lock.json`. Outputs are `version`, `binary` and `cache-hit`. See
+xref:kai.adoc#run-a-repository-on-kai[Run a repository on Kai].
 
 [#kai-tool]
 == `actions/kai-tool`
 
-`actions/blueprint-tool` for a repository on Kai: it runs the task with
-`kai run`, with the same inputs and outputs, and `kai-binary` in place of
-`blueprint-binary`. The task resolves its executable with `realpath`, as for
-Blueprint.
+The Kai counterpart to `actions/blueprint-tool`: runs the task with `kai run`,
+taking the same inputs and outputs with `kai-binary` in place of
+`blueprint-binary`.
 
 [#install-the-nightly-compiler]
 == `actions/setup-roc-nightly`
 
-Installs a compiler from a `roc-lang/nightlies` release as `roc`, first on
-`PATH`, on the runners the nightlies are built for: x86-64 and arm64 Linux,
-Apple Silicon and Intel macOS, and x86-64 Windows.
+Installs a Roc compiler as `roc` (first on `PATH`) on x86-64 and arm64 Linux,
+Apple Silicon and Intel macOS, and x86-64 Windows. It accepts both
+`roc-lang/nightlies` tags (such as `nightly-2026-11-18-a520eed`) and numbered
+`roc-lang/roc` releases (such as `0.1.0`).
 
 [source,yaml]
 ----
@@ -184,40 +170,40 @@ Apple Silicon and Intel macOS, and x86-64 Windows.
     nightly-tag: ${{ needs.resolve.outputs.nightly-tag }}
 ----
 
-With `nightly-tag` empty it installs the latest release. It asks the GitHub API
-once, with the workflow token (input `token`), for the release, and admits only
-an immutable release with exactly one archive for the runner and a published
-SHA-256. It downloads that archive from the release's public download address,
-`+https://github.com/roc-lang/nightlies/releases/download/<tag>/<asset>+`, with
-no credential, as Blueprint fetches a `Recipes.roc_nightly`. The bytes must
-match the published size and SHA-256 before anything is extracted. Every
-archive member must lie inside the compiler directory the asset is named for,
-and the tree is extracted outside the workspace, so a checkout never contains,
-or supplies, a compiler. The `ROC_GLUE_*` variables a nightly's `glue`
-directory defines are exported as `roc-lang/setup-roc` exports them.
+Leaving `nightly-tag` empty installs the latest nightly from
+`roc-lang/nightlies`. Passing a numbered release version (like `0.1.0`) queries
+`roc-lang/roc` and expects `roc-<platform>-<tag>.<ext>`; passing a nightly tag
+queries `roc-lang/nightlies` and expects `roc_nightly-<platform>-*.<ext>`.
 
-The release question is the only request to the API. GitHub answers 60
-requests an hour from one address without a token, and hosted runners share
-addresses, so an anonymous asset-API download can be refused with HTTP 403
-while the same bytes are served from the download address.
+The action makes one GitHub API request with `token` (default `${{ github.token }}`)
+and admits only a published immutable release with exactly one matching platform
+archive and a published SHA-256 digest. It downloads the archive from the public
+release download URL over HTTPS-only with no credentials (avoiding the
+60-request/hour anonymous API limit on shared runners) and checks exact byte
+size and SHA-256 before extraction.
 
-With `cache` true, the default, the verified archive is kept, keyed by its
-SHA-256, in `roc-automation/roc-nightly/v1/sha256/<digest>` under
-`XDG_CACHE_HOME`, `LOCALAPPDATA` on Windows, or `~/.cache`, beside Blueprint's
-own store. The action restores that directory from the Actions cache before
-admission and saves it straight after, before any later step of the job runs.
-Restored bytes are hashed and compared again on every use, and a mismatch is
-downloaded afresh, so a cache entry can save a download but cannot choose the
-compiler. Extracted trees and Roc's module cache are never cached. A fixed
-tooling nightly therefore downloads once per runner system for as long as
-GitHub keeps the entry, and a moving nightly once per new release. The outputs
-are `tag`, `sha256`, `roc`, `directory` and `cache-hit`. See
-xref:security-model.adoc#compilers[the compiler trust boundary] for what the
-published digest establishes.
+Before extracting into a fresh directory outside the workspace, the installer
+validates every member incrementally (streaming tar headers one by one via
+`next()` up to 100,000 members and 4 GiB expanded) and strictly rejects
+duplicates, case-insensitive path aliases, file/directory collisions, symlinks
+and reparse points, NUL bytes, non-portable paths and reserved or
+trailing-dot/space Windows names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`,
+`LPT1`–`LPT9`). Every member must stay inside the asset's expected top-level
+directory. Any `ROC_GLUE_*` variables declared under the archive's `glue/`
+directory are exported to `GITHUB_ENV`.
 
-A workflow with more than one job resolves the latest tag once, in its first
-job, and passes it to every job through `nightly-tag`, so that one run uses one
-compiler and every later job restores the archive the first one saved:
+With `cache: 'true'` (the default), verified archives are stored by SHA-256
+under `roc-automation/roc-nightly/v1/sha256/<digest>` inside `XDG_CACHE_HOME`,
+`LOCALAPPDATA` on Windows or `~/.cache`. The action restores before admission
+and saves immediately after admission before later steps run. Restored bytes are
+rehashed on every use and re-downloaded on mismatch; extracted trees and Roc's
+module cache are never cached. Outputs are `tag`, `sha256`, `roc`, `directory`
+and `cache-hit`. See xref:security-model.adoc#compilers[compiler admission] for
+what the published digest guarantees.
+
+Multi-job workflows should resolve the latest nightly tag once and pass it into
+every job via `nightly-tag` so every job runs the same compiler and reuses the
+cached archive:
 
 [source,yaml]
 ----
@@ -230,54 +216,40 @@ compiler and every later job restores the archive the first one saved:
 [#actions-that-run-a-roc-script]
 == Actions that run a Roc script
 
-`actions/nightly-report` and `actions/publish-release` are Roc scripts in
-roc-automation, `scripts/nightly_report.roc` and `scripts/publish_release.roc`,
-written as
-xref:repository.adoc#write-automation-as-roc-scripts[Write product-specific automation as Roc scripts]
-describes. Each runs from source in the calling job, from the action's own copy
-of roc-automation at the referenced commit. The action:
+`actions/nightly-report` and `actions/publish-release` run Roc scripts from
+`roc-automation` (`scripts/nightly_report.roc` and `scripts/publish_release.roc`)
+directly from the pinned action checkout:
 
-. installs Nix, with the install action `actions/setup-blueprint` uses, at the
-  same full commit SHA;
-. downloads the `blueprint` binary that roc-automation's `Blueprint.roc` names
-  and checks it against its recorded SHA-256, as
-  xref:security-model.adoc#the-blueprint-binary[The `blueprint` binary]
-  describes; and
-. runs its task, `blueprint run nightly-report` or
-  `blueprint run publish-release`, in that copy of roc-automation.
+. Install Nix with the same full-SHA-pinned installer used by
+  `actions/setup-blueprint`.
+. Download the `blueprint` binary named in `roc-automation`'s `Blueprint.roc`
+  and verify its recorded SHA-256
+  (xref:security-model.adoc#the-blueprint-binary[The `blueprint` binary]).
+. Run `blueprint run nightly-report` or `blueprint run publish-release` inside
+  the action's own copy of `roc-automation`.
 
-roc-automation's `Blueprint.lock` at the referenced commit pins what the task
-starts: `roc-stable`, which runs the script, the platform the script is built
-on, the `gh` CLI, which makes every request to GitHub, and coreutils. The full
-SHA in the `uses:` line therefore fixes the script and everything under it.
-Nothing comes from the calling repository: its `Blueprint.roc` is not read, and
-the binary is installed in a directory of the action's own and is not put on
-`PATH`, so a `blueprint` the job set up earlier is left as it was.
+`roc-automation`'s `Blueprint.lock` at that commit pins `roc-stable`, the script
+platform, `gh` and coreutils, so one full SHA fixes the script and its full
+runtime. The calling repository's `Blueprint.roc` is untouched, and the action's
+`blueprint` binary stays off `PATH` so any caller Blueprint setup remains
+intact. Inputs and tokens pass via environment variables (`GH_TOKEN`, and
+`GH_HOST` if targeting an enterprise host).
 
-The script is given the action's inputs and the token in its environment, never
-as arguments. `gh` reads the token from `GH_TOKEN` and sends requests to the
-GitHub host it is configured for, which is GitHub.com unless the job sets
-`GH_HOST`.
-
-These actions need a runner Blueprint supports, which is x86-64 or arm64 Linux
-or Apple Silicon macOS, and `python3` for the installer, which GitHub's hosted
-runners provide. On a runner with an empty Nix store, installing Nix and
-downloading the environment is most of the job's time: the environment is about
-a gigabyte once unpacked, so allow a minute or two. The script itself finishes
-in seconds.
+These actions run on x86-64 Linux, arm64 Linux and Apple Silicon macOS with
+`python3`. On a cold runner, installing Nix and unpacking the ~1 GB environment
+takes 1–2 minutes while the script itself finishes in seconds.
 
 [#release-package]
 == The `release-package` utility
 
-The utility behind the
+The utility driving the
 xref:workflows.adoc#the-shared-release-workflow-for-a-pure-package[shared release workflow]
-is not an action. It is `scripts/release_package.roc`, built by the tooling
-compiler and published as an executable in each tools release, like roc-docs,
-for x86-64 and arm64 Linux, Apple Silicon and Intel macOS, and x86-64 Windows. Every
-asset is named `release-package-<system>`, so one recipe serves every system;
-Blueprint adds `.exe` where Windows needs it. A repository's `Blueprint.roc`
-fetches it by digest and names it as tasks, so the workflow and a maintainer
-run the same bytes:
+is a standalone executable (`scripts/release_package.roc`) built by the tooling
+compiler and published in every tools release for x86-64 and arm64 Linux, Apple
+Silicon and Intel macOS, and x86-64 Windows. Each asset is named
+`release-package-<system>` (Blueprint adds `.exe` on Windows), so one
+`Blueprint.roc` recipe locks it for every OS and both CI and local maintainers
+run the exact same binary:
 
 [source,roc]
 ----
@@ -287,86 +259,105 @@ Task("release-package", [Use("release"), Run(["release-package"])]),
 Task("release-test", [Use("release-test"), Run(["release-package"])]),
 ----
 
-`REVIEWED_TOOLS_RELEASE` is the `tools-<version>` tag the repository reviewed,
-as `REVIEWED_FULL_SHA` is the commit of an action; `blueprint update` locks its
-digests.
+`REVIEWED_TOOLS_RELEASE` is the reviewed `tools-<version>` tag;
+`blueprint update` locks its per-system digests.
 
 [source,sh]
 ----
-blueprint run release-test -- test-examples               # the working tree's examples against tests/spec.json
-blueprint run release-test -- test-examples --update      # record what they print now; writes the specification when it is missing
-blueprint run release-package -- check-version 0.14.0     # version sufficiency against the latest release; needs gh
+blueprint run release-test -- test-examples               # working-tree examples against tests/spec.json
+blueprint run release-test -- test-examples --update      # record current outputs; creates tests/spec.json if absent
+blueprint run release-package -- check-version 0.14.0     # roc bump check against latest release (needs gh)
 blueprint run release-package -- build 0.14.0             # dist/: bundles, examples archive, API docs archive, notes
-blueprint run release-test -- test-archive                # the archive in dist/ against the bundles in dist/
+blueprint run release-test -- test-archive                # archive in dist/ against bundles in dist/
+blueprint run release-package -- render-notes docs/releases/0.14.0.adoc --output dist/release-notes.md --title "my-pkg 0.14.0" --bind version=0.14.0
+blueprint run release-test -- check-compiler-contracts tests/compiler-contracts.json --output .tmp/compiler-contracts
 ----
 
-`build` and `check-version` need Git, `gh` and the archive tools, and run on
-Linux or macOS. `test-examples` and `test-archive` run the compiler and each
-application’s declared runtime. Provision those programs on every supported
-system, including Windows. On Windows the archive is
-read by the system's own `%SystemRoot%\System32\tar.exe`, by its full path,
-because Windows has no `unzip` and the `tar` of Git Bash cannot read a ZIP.
+`build` and `check-version` require Git, `gh` and archive tools on Linux or
+macOS. `test-examples`, `test-archive` and `check-compiler-contracts` require
+the compiler and each app's declared runtime on every supported OS including
+Windows (on Windows, ZIP archives are read via `%SystemRoot%\System32\tar.exe`
+by full path, because Windows has no `unzip` and Git Bash's `tar` cannot read
+ZIPs).
+
+=== Render release notes offline (`render-notes`)
+
+`release-package render-notes` converts authored AsciiDoc release notes into
+deterministic GitHub Markdown without contacting GitHub, using the exact same
+`ReleaseNotes` parser, placeholder binder and renderer as `build`:
+
+[source,sh]
+----
+release-package render-notes SOURCE --output FILE --title TITLE [--bind NAME=VALUE]... [--xref-base URL]
+----
+
+* `--title TITLE` validates the document's level-0 `= ...` heading (accepting
+  either `= Name 1.0.0` or `Name 1.0.0`).
+* `--bind NAME=VALUE` (repeatable) binds `{NAME}` placeholders; duplicate
+  binding names, unused bindings and unresolved placeholders fail.
+* `--xref-base URL` supplies an `http://` or `https://` base URL (no whitespace,
+  query or fragment) for resolving `xref:` links; any `xref:` without
+  `--xref-base` fails.
+
+=== Verify compiler rejection contracts (`check-compiler-contracts`)
+
+`release-package check-compiler-contracts SPEC --output DIR` runs
+`roc check --no-cache` against a `schema_version: 1` JSON spec of positive
+controls and negative rejection cases, using `RP_COMPILER` (default `roc`) and
+`RP_CASE_TIMEOUT_MS` (1–300000 ms, default 10000). Positive controls must exit
+0 cleanly (warning-only exit 2, signals, timeouts or output limits fail the
+control and every case tied to it); negative cases check `required_diagnostics`
+and `expected_exit` (defaults to 1, rejecting 0 and 2). It evaluates the entire
+spec without stopping early and writes `source.roc`, `stdout.log`, `stderr.log`
+and `result.json` per control/case plus `report.json` under the relative
+`--output DIR`. See
+xref:testing.adoc#compiler-rejection-contracts[Compiler rejection contracts].
 
 [#release-package-platform]
 === A platform release
 
-A platform repository releases its platform the same way. Its platform root
-is `platform/main.roc`, and its examples name it by relative path,
-`pf: platform "../../platform/main.roc"`. The platform is then the primary
-bundle: notes write its URL as `{platform-url}`, `roc docs` documents it, and a
-package at `package/main.roc` beside it is named `<name>-package-<hash>.tar.zst`
-and written `{package-url}`. A local platform anywhere else, or a package field
-that names `platform/main.roc`, is refused.
+A platform releases the same way with its root at `platform/main.roc` and
+examples pointing to `pf: platform "../../platform/main.roc"`. The platform
+becomes the primary bundle (`{platform-url}` in notes and documented by
+`roc docs`), while an optional sibling package at `package/main.roc` ships as
+`<name>-package-<hash>.tar.zst` (`{package-url}`).
 
-A platform bundle holds what only its repository knows how to make: each
-target's host library and linker inputs, their licences and the bundle's
-inventory. So the repository builds the host and writes the bundle with its own
-command, and `build` takes the directory it wrote:
+Because only the platform repository knows how to build its native hosts and
+linker inputs, the repository runs its own bundle command into a directory and
+hands that directory to `build`:
 
 [source,sh]
 ----
-blueprint run release-test -- test-examples               # the examples against platform/, host outputs included
-blueprint run bundle -- --output-dir build/platform       # the repository's own bundle command
+blueprint run release-test -- test-examples               # examples against platform/ with host outputs
+blueprint run bundle -- --output-dir build/platform       # repository's own bundle command
 blueprint run release-package -- build "$VERSION" --platform-bundle build/platform
-blueprint run release-test -- test-archive                # on every system the platform supports
+blueprint run release-test -- test-archive                # on every supported OS
 ----
 
-The directory must hold exactly one `.tar.zst`, and that bundle must hold every
-tracked `.roc` file of `platform/`; other members are expected. `build` copies
-it into `dist/` under its release name and continues as for a package: the
-archived examples name `platform "<release URL>"`, and `test-archive` serves the
-bundle from a loopback address in place of that URL. `release-package` checks
-the platform bundle and never runs the command that made it, so the host build
-and the bundle's contents remain the repository's to review.
+The directory must contain exactly one `.tar.zst` archive holding every tracked
+`.roc` file under `platform/` (plus host binaries and licenses). `build` checks
+and copies that archive into `dist/` under its release name and writes the
+examples archive, docs archive and notes beside it. `release-package` never
+invokes the host build itself.
 
-The package compiler is the `roc` on `PATH`, or `RP_COMPILER`. `RP_REPOSITORY`
-is the `owner/name` the bundle URLs name; it defaults to `GITHUB_REPOSITORY`
-and then to the `origin` remote. `RP_DIRECTORY` keeps the numbered command
-records and output streams of every compiler and example command, the same
-files the nightly runner preserves. `RP_CASE_TIMEOUT_MS` sets each example
-case's deadline in milliseconds, from 1 to 300000, with a default of 10000.
-The compiler check and build commands retain their separate five-minute limits.
+Environment overrides shared across subcommands: `RP_COMPILER` (default `roc`),
+`RP_REPOSITORY` (`owner/name`, defaulting to `GITHUB_REPOSITORY` then the
+`origin` remote), `RP_NAME` (default repository name), `RP_OUTPUT` (default
+`dist`), `RP_DIRECTORY` (retains numbered command logs and streams),
+`RP_AUTOMATION` (workflow revision recorded in notes) and `RP_CASE_TIMEOUT_MS`
+(1–300000 ms, default 10000; compiler check/build keep fixed 5-minute limits).
 
-An examples archive can carry portable harnesses and fixture files anywhere
-beneath its exact versioned root. Every path component passes the same checks
-for traversal, ambiguous Windows names and separators before extraction.
-The README and specification are required. The specification controls which
-applications and commands execute, and its release identity, application
-members and dependency URLs are checked against the candidate bundles.
-Candidate harnesses execute in read-only jobs with the same authority as their
-applications. Path admission assumes the archive comes from the build job
-bound to this run. Native archive regressions exercise ancillary files and
-rejected paths through the release utility itself.
-
-The tools release names the compiler used to build the utility. The lock fixes
-its bytes.
-
+Examples archives may carry portable harnesses and fixtures anywhere under their
+versioned root. Every member path passes traversal, separator and Windows
+reserved-name checks before extraction. `README.md` and `spec.json` are
+required, and `spec.json` controls what runs while its release tag, app paths
+and dependency URLs are checked against candidate bundles.
 
 ==== Prebuilt platform profiles
 
-Use `--platform-profiles MANIFEST` when the same repository produces several
-archives with different targets. Prepare the archives with the repository's
-bundle commands. Add `sha256sum` to the release build environment.
+Pass `--platform-profiles MANIFEST` when one repository ships multiple platform
+archives for different target profiles (add `sha256sum` to the build
+environment):
 
 [source,json]
 ----
@@ -392,58 +383,43 @@ bundle commands. Add `sha256sum` to the release build environment.
 blueprint run release-package -- build "$VERSION" --platform-profiles prebuilt.json
 ----
 
-Supply a distinct tracked source and asset prefix for each profile.
-Archive paths are relative to the checkout or absolute. Each archive uses its
-own source header at `main.roc` and carries every other tracked Roc module
-under `platform/` except the declared profile headers. The build checks the
-module names and header bytes, keeps the archive's original basename, and
-checks the copied archive's SHA-256 again before installing the complete
-release into an empty output directory.
+Each profile needs a distinct tracked source and asset prefix. Every archive
+puts its own header at `main.roc` and carries all other tracked `.roc` modules
+under `platform/` excluding sibling profile headers. `build` checks module names
+and header bytes, keeps each archive's basename and re-verifies SHA-256 before
+installing into an empty output directory.
 
-The profile from `platform/main.roc` provides `{platform-url}` in release
-notes and the platform dependency in the examples archive. API documents
-also describe that source. Reference each additional profile in the notes
-with `{<prefix>-url}`, such as `{wayland-url}`.
+The `platform/main.roc` profile supplies `{platform-url}`, the examples archive
+dependency and API docs; reference other profiles in notes as `{<prefix>-url}`
+(such as `{wayland-url}`). Append `--bundles-and-examples-only` when the
+workflow renders its own docs and notes separately.
 
-If your release workflow builds its own documentation and renders its own
-notes, append `--bundles-and-examples-only` to the profile build. The output
-directory holds the verified profile archives and the examples ZIP. The
-workflow supplies its documentation and notes separately to the publisher.
+`build` outputs `bundles`, `urls` and `example-bundles` (the exact bundle subset
+placed beside the examples archive for `test-archive`). Check the canonical
+platform version against its published prefix:
 
-The build outputs `bundles` and `urls` list every bundle. Use
-`example-bundles` to select the bundles that go beside the examples archive
-in its test directory. `test-archive` requires that directory's bundle set to
-exactly match the dependencies in the archive. Run separate checks on the
-other profiles on the systems and compilers they support before publication.
-Check the canonical platform's version against its published asset prefix:
-
-[source,shell]
+[source,sh]
 ----
 blueprint run release-package -- check-version "$VERSION" --platform-prefix default
 ----
 
-The prefix selects the previous platform asset independently of the package
-name. The comparison uses the most recently published version-tagged release,
-including prereleases, and requires exactly one asset with that prefix. For
-a dispatch input, append `--previous-url "$PREVIOUS_RELEASE_URL"`. An empty URL
-uses automatic selection. An explicit HTTPS `.tar.zst` URL goes straight to
-`roc bump`, since it carries no trusted version for the breaking-boundary
-proof. Dry-run comparisons are advisory. The two-argument command remains
-available for package and single-platform releases.
+Append `--previous-url "$PREVIOUS_RELEASE_URL"` for an explicit override (an
+empty URL falls back to automatic lookup of the newest published version tag,
+including prereleases). Direct HTTPS `.tar.zst` URLs go straight to `roc bump`;
+dry-run comparisons stay advisory.
 
 == `actions/release-compatibility`
 
 The shared read-only runner owns selection, archive checks, compiler diagnostics
-and execution of a versioned published examples suite. The
-`nightly-compatibility.yml` reusable workflow adds the complete target matrix,
-evidence aggregation and a separate issue reporter. See
-xref:nightly-compatibility.adoc#shared-published-release-compatibility[Shared published-release compatibility] for the
-canonical archive, caller, inputs, diagnostic artifacts and failure handling.
+and execution of versioned published example suites. The
+`nightly-compatibility.yml` reusable workflow wraps it with the target matrix,
+aggregation and separate issue reporter. See
+xref:nightly-compatibility.adoc#shared-published-release-compatibility[Shared published-release compatibility].
 
 [#nightly-report]
 == `actions/nightly-report`
 
-Keeps the one tracking issue of a
+Manages the single tracking issue for a
 xref:workflows.adoc#nightly-compatibility[nightly compatibility] workflow. It
 checks out nothing from the calling repository and runs none of its code.
 
@@ -468,72 +444,56 @@ report:
 | Input | Default | Meaning
 
 | `outcome` | Required | Outcome of the step that ran the examples
-| `nightly-tag` | Required | The Roc nightly the examples ran on, named in the issue text
-| `release-tag` | Required | The release whose examples ran, named in the issue text
+| `nightly-tag` | Required | Roc nightly tested, named in the issue text
+| `release-tag` | Required | Product release tested, named in the issue text
 | `title` | `The latest release fails on the latest Roc nightly` | Exact title of the tracking issue
-| `token` | `${{ github.token }}` | Token used to read and write issues
+| `token` | `${{ github.token }}` | Token with `issues: write`
 |===
 
-Outputs are `action`, which is `opened`, `commented`, `closed` or `none`, and
-`issue-number`, the issue that action concerned. `issue-number` is empty when
-`action` is `none`.
+Outputs are `action` (`opened`, `commented`, `closed` or `none`) and
+`issue-number` (empty when `action` is `none`).
 
-The tracking issue is the open issue whose title equals `title` exactly and
-whose author is a bot account. The action never comments on, closes or reopens
-any other issue. An issue with the same title that a person opened is ignored,
-as are a pull request and a closed issue.
+The action matches only an open bot-authored issue with the exact `title`,
+ignoring human-opened issues, pull requests and closed issues.
 
 [cols="1,3",options="header"]
 |===
-| `outcome` | What the action does
+| `outcome` | Behavior
 
 | `success`
-| Comments on the tracking issue and closes it. With no tracking issue open it
-  does nothing, and `action` is `none`.
+| Comments on the open tracking issue and closes it. Does nothing (`action=none`) if none is open.
 
 | `failure`
-| Comments on the tracking issue. With no tracking issue open it opens one.
+| Comments on the open tracking issue, or opens a new one if none is open.
 
 | Anything else
-| Fails the step with an error and reads or writes no issue. An empty value,
-  `skipped` and `cancelled` all mean that the examples did not run to a verdict,
-  which is a setup failure and not evidence about the release.
+| Fails without touching issues. Empty, `skipped` or `cancelled` indicates a setup failure, not a release verdict.
 |===
 
-The issue body and every comment name the release and the nightly and link to
-the workflow run. Tags are limited to 100 letters, digits and `.`, `_`, `+`,
-`/`, `-` characters, and a title to 256 characters with no control, format or
-private-use characters. A malformed input, or an empty token, fails the step
-before any request is made.
+Issue bodies and comments record the release, nightly and workflow run URL. Tags
+are restricted to 100 safe characters (`[A-Za-z0-9._+/-]`) and titles to 256
+characters without control, format or private-use characters; invalid inputs or
+empty tokens fail before making any API call. Open issues are paginated in full
+so an incomplete listing never opens a duplicate issue.
 
-The action reads the open issues a page at a time. A listing it cannot read in
-full, or a record in it that is not an issue record, fails the step: it never
-opens an issue while it cannot tell whether one exists.
-
-The calling job needs `issues: write` and no other permission. It has no
-checkout step, and it passes the action only the step outcome and the two tags,
-never text produced by the examples.
-xref:workflows.adoc#reporting[Reporting] states what the calling workflow must
-provide, and
-xref:actions.adoc#actions-that-run-a-roc-script[Actions that run a Roc script]
-what the action needs of the runner.
+Give the job only `issues: write`, no checkout step and only the outcome plus
+tags, never example output. See xref:workflows.adoc#reporting[Reporting] and
+xref:actions.adoc#actions-that-run-a-roc-script[Actions that run a Roc script].
 
 [#build-docs]
 == `actions/build-docs`
 
-Renders a repository's AsciiDoc or Markdown sources as an HTML site and a PDF
-manual using a precompiled `roc-docs` binary. It provides a built-in theme,
-embedded fonts and Roc syntax highlighting. It can also place
-compiler-generated API documentation under `site/api`, and publish static
-chapter Markdown with `llms.txt` discovery by default. Set `markdown: "false"`
-to publish HTML and PDF without those exports.
+Builds an HTML documentation site, PDF manual and (by default) static chapter
+Markdown with `llms.txt` using a precompiled `roc-docs` binary with built-in
+theme, embedded fonts and Roc syntax highlighting. Optional compiler-generated
+API docs go under `site/api`. Set `markdown: "false"` to omit static Markdown
+and `llms.txt`.
 
-Install a reviewed renderer binary for the runner's architecture before invoking
-the action. Pass its path explicitly, set `ROC_DOCS_BINARY`, or put `roc-docs`
-on `PATH`. The action does not download or compile a renderer. The tools release
-pipeline builds and tests Linux x86-64, Linux ARM64 and macOS ARM64 binaries;
-a release must be published before downstream consumers can install those assets
-using xref:pure-package.adoc#adopt-a-pure-package-without-nix[the complete Blueprint adoption path].
+Provision a reviewed `roc-docs` binary for the runner's architecture before
+calling the action via `renderer-binary`, `ROC_DOCS_BINARY` or `PATH`. The
+action never downloads or compiles a renderer. Tools releases publish tested
+Linux x86-64, Linux ARM64 and macOS ARM64 binaries for adoption via
+xref:pure-package.adoc#adopt-a-pure-package-without-nix[the Blueprint adoption path].
 
 [source,yaml]
 ----
@@ -553,50 +513,86 @@ using xref:pure-package.adoc#adopt-a-pure-package-without-nix[the complete Bluep
 |===
 | Input | Default | Meaning
 
-| `docs-directory` | `docs` | Source directory, relative to the repository root
-| `entrypoint` | `index.adoc` | The manual's entrypoint, relative to `docs-directory`
-| `output-directory` | `.docs-out` | Generated output, relative to the repository root
-| `pdf-filename` | `manual.pdf` | Filename of the generated PDF
-| `docs-version` | `unreleased` | Label passed to the sources as the `docs-version` attribute
-| `api-entrypoint` | empty | Roc package or platform root for the generated API reference
+| `docs-directory` | `docs` | Source directory relative to repository root
+| `entrypoint` | `index.adoc` | Manual entrypoint relative to `docs-directory`
+| `output-directory` | `.docs-out` | Generated output directory relative to repository root
+| `pdf-filename` | `manual.pdf` | Generated PDF filename
+| `docs-version` | `unreleased` | Value for the `docs-version` attribute
+| `api-entrypoint` | empty | Roc package or platform root for API reference generation
 | `roc-command` | `roc` | Roc executable used when `api-entrypoint` is set
-| `markdown` | `true` | Publish chapter `.md` files, HTML discovery links and `llms.txt`; set `false` to omit them
-| `site-url` | empty | HTTPS publication directory for PDF links, Markdown source links and absolute `llms.txt` chapter URLs
-| `renderer-binary` | environment or `PATH` | Path or executable name of the precompiled renderer
-| `title`, `author`, `language` | empty | Optional overrides for document metadata
-| `pdf-image-dpi` | `144` | PDF raster resolution limit, from 72 to 300; original website images are retained
+| `markdown` | `true` | Publish chapter `.md` files, HTML discovery links and `llms.txt`
+| `site-url` | empty | HTTPS publication URL for PDF links, Markdown source links and `llms.txt`
+| `renderer-binary` | env or `PATH` | Path or name of the precompiled `roc-docs` binary
+| `title`, `author`, `language` | empty | Optional document metadata overrides
+| `pdf-image-dpi` | `144` | PDF raster resolution cap (72–300); original website images stay intact
 |===
 
-Outputs are `site-directory` and `pdf-path`, both absolute paths.
+Outputs are `site-directory` and `pdf-path` (absolute paths).
 
-The action needs only the renderer binary and the action runner's
-shell. The binary parses supported AsciiDoc with roc-parser 3.0.0, decodes
-PNG assets and renders the publications in Roc. It needs no Python, Docker or Roc
-compiler. Generating the optional API reference requires an explicitly supplied
-Roc compiler. The same binary can build a repository locally with
-`roc-docs build --workspace .`.
+The binary parses AsciiDoc, decodes PNGs and renders Mermaid diagrams into
+standalone SVG and PDF vector figures directly in Roc, needing no Python, Docker
+or Roc compiler unless `api-entrypoint` is set. Unsupported constructs fail the
+build instead of silently dropping content, and output is staged so any failure
+leaves previous output untouched. Run locally with `roc-docs build --workspace .`.
+See xref:documentation.adoc#write-for-the-shared-renderer[Write for the shared renderer].
 
-The renderer supports the manual's documented source subset. Unsupported
-constructs fail rather than silently disappearing. Mermaid diagrams render in process from native source blocks into standalone SVG
-and PDF vector figures; see
-xref:documentation.adoc#write-for-the-shared-renderer[Write for the shared renderer].
-The PDF theme has outlines, hierarchical linked contents with printed page
-numbers, chapter opening pages and chapter-aware continuation headers. PDF raster images default to a
-144 DPI limit at their printed size; `pdf-image-dpi` adjusts that tradeoff.
-Large documents or high resolutions can exceed the PDF package's bounded
-resource budget and fail before publication.
+[#restore-release-docs]
+== `actions/restore-release-docs`
 
-The action uses one shared renderer and built-in theme. It stages the full
-publication and preserves the previous output if conversion, rendering or API
-generation fails.
+Verifies selected release-document ZIP archives by release identity, exact byte
+size and SHA-256, and atomically restores their regular files beneath a fresh
+destination alongside optional working-tree documentation. Use it when a
+documentation site mounts versioned API docs or archived manuals from past
+releases alongside current docs.
+
+The helper runs on Python 3.10+ standard library only (portable across Linux,
+macOS and Windows, with no external `unzip` or `curl` binaries) and never
+executes archived content or repository scripts.
+
+[source,yaml]
+----
+- id: restore
+  uses: lukewilliamboswell/roc-automation/actions/restore-release-docs@REVIEWED_FULL_SHA
+  with:
+    manifest: docs/restore-plan.json
+    destination: .docs-out/site/releases
+    inventory-out: .docs-out/restore-inventory.json
+----
+
+[cols="2,2,4",options="header"]
+|===
+| Input | Default | Meaning
+
+| `manifest` | empty | Path to a `schema_version: 1` JSON restore plan (mutually exclusive with `manifest-json`)
+| `manifest-json` | empty | Inline `schema_version: 1` JSON restore plan (mutually exclusive with `manifest`)
+| `destination` | manifest `destination` | Fresh destination directory override
+| `inventory-out` | empty | Output path for the deterministic JSON restore inventory
+| `cache-dir` | empty | Optional local directory for content-addressed archive caching (rehashed before every use)
+| `token` | `${{ github.token }}` | Token for GitHub release metadata API requests only; archive downloads send no credentials
+|===
+
+Outputs are `destination` (published directory path), `inventory` (written JSON
+inventory path) and `mount-count` (number of restored mounts).
+
+Each manifest declares `schema_version: 1`, `mounts` (each naming a `mount`
+path, optional `archive_root` prefix to strip, `landing_page` defaulting to
+`index.html`, and a `release` or local `archive` source) and optional
+`working_tree_mounts` plus `limits`. Each GitHub `(repository, tag)` is queried
+at most once; legacy release assets lacking an API SHA-256 digest fail unless
+the manifest supplies an explicit reviewed `sha256`. Archive downloads require
+HTTPS (rejecting HTTP redirects), send no credentials, and verify exact byte
+length and SHA-256 before opening any ZIP. Traversal, encrypted entries,
+reserved or trailing-dot Windows names, case-insensitive aliases, duplicates,
+symlinks, file/directory collisions, mount collisions, missing landing pages and
+size/entry limit violations fail before atomic publication.
 
 [#publish-release]
 == `actions/publish-release`
 
-Publishes one release from files an earlier job built and tested. It stages
-them in a draft, reads every asset back and compares it with the tested file,
-and only then publishes. It checks out nothing from the calling repository and
-runs none of its code.
+Publishes one immutable release from files built and tested in earlier jobs:
+stages them in a draft, downloads and hashes every asset back against the tested
+files, and only then publishes. It checks out nothing from the caller and runs
+none of its code.
 
 [source,yaml]
 ----
@@ -622,94 +618,64 @@ publish:
           candidate/docs/*.pdf
 ----
 
-The job names the `release` environment, holds `contents: write` and nothing
-else, and has no checkout step. Its only inputs are the artifact the build job
-uploaded and the test jobs verified. What the assets are, how they are built and
-tested, and any attestation of them stay in the repository's earlier jobs.
+The job targets the `release` environment, holds only `contents: write`, and
+performs no checkout.
 
 [cols="2,2,4",options="header"]
 |===
 | Input | Default | Meaning
 
-| `version` | required | The release version, such as `0.12.0` or `0.12.0-rc1`
-| `prerelease` | required | Exactly `true` or `false`. It must agree with whether `version` has a prerelease suffix.
-| `notes-file` | required | Path of the rendered release notes, which become the body of the release
-| `assets` | required | Globs of the tested files, one per line, relative to the workspace
-| `tag` | `version` | The tag to create: the version, or `<name>-<version>` in a repository that releases more than one thing
-| `target` | `${{ github.sha }}` | Full SHA of the tested commit the tag points at
-| `token` | `${{ github.token }}` | A token with `contents: write` on the repository
+| `version` | required | Release version, such as `0.12.0` or `0.12.0-rc1`
+| `prerelease` | required | `true` or `false`; must agree with whether `version` has a prerelease suffix
+| `notes-file` | required | Path to rendered UTF-8 release notes
+| `assets` | required | Workspace-relative globs of tested files, one per line
+| `tag` | `version` | Tag to create (`version` or `<name>-<version>`, ending with `version`)
+| `target` | `${{ github.sha }}` | Full SHA of the tested commit
+| `token` | `${{ github.token }}` | Token with `contents: write`
 |===
 
-Outputs are `release-url`, the URL of the published release, and `digests`, the
-path of a listing of the published assets in the format `sha256sum` writes and
-`sha256sum --check` reads.
+Outputs are `release-url` and `digests` (path to a `sha256sum`-compatible
+digest listing).
 
-The tag is the bare version, without a `v`. A repository that publishes a
-second, independently versioned package gives that package's releases a name
-with the `tag` input, such as `kit-0.1.0`. The tag must end with the version,
-so the two cannot disagree.
+Steps run in strict order, stopping on the first error:
 
-The action does the following, in this order, and stops at the first failure.
+. *Validate inputs:* Check `version`, `tag`, `target`, `prerelease` agreement
+  and non-empty UTF-8 `notes-file`.
+. *Collect assets:* Require every glob to match at least one non-empty regular
+  file (no symlinks, duplicate filenames or non-portable characters outside
+  `[A-Za-z0-9._-]`) and record SHA-256 hashes before making any API call.
+. *Require a fresh tag:* Verify `target` exists and neither the tag nor any
+  release/draft for it exists yet.
+. *Create draft and upload:* Create a draft at `target` with `notes-file` as
+  its body, then upload every asset.
+. *Verify readback:* Confirm exact filenames, download every draft asset into a
+  fresh directory (cutting off 1 byte past expected size) and match size and
+  SHA-256 against the tested files.
+. *Publish and confirm immutability:* Publish (marking prereleases as
+  prereleases and final releases as latest), confirm the tag and immutability
+  flag, and write the digest table to the job summary.
 
-. *Check the inputs.* The version, tag, target and `prerelease` value must be
-  well formed and agree with each other. The notes file must be a non-empty
-  regular file of UTF-8 text.
-. *Collect the assets.* Every glob must match at least one file. Every match
-  must be a regular, non-empty file and not a symbolic link, and no two may
-  share a filename. Filenames are limited to letters, digits, `.`, `_` and `-`,
-  because GitHub rewrites other characters and the published name would then
-  differ from the tested one. The SHA-256 of each file is recorded now. The
-  token and the repository name are checked last, so every check that needs no
-  request has passed before the first request is made.
-. *Require a new version.* The target must be a commit of the repository. The
-  tag must not exist, and no release for it may exist, published or draft.
-. *Create a draft* at the target commit, with the notes file as its body.
-. *Upload* every asset to the draft.
-. *Verify the draft.* It must hold exactly the collected filenames. Each asset
-  is downloaded into a new, empty directory and must equal the tested file in
-  size and SHA-256. A download is cut off one byte past the tested size.
-. *Publish.* A prerelease version is published as a prerelease and is not made
-  the latest release. Any other version is published as the latest release.
-. *Confirm.* The published release must carry the requested tag and be
-  immutable. The digest listing is written to the job summary.
+Nothing becomes public until step 6. Any failure after draft creation leaves an
+unpublished draft and no tag; see
+xref:workflows.adoc#recover-an-interrupted-publication[Recover an interrupted publication].
+The action never adopts an existing draft, replaces an asset, edits a published
+release or auto-generates notes (see
+xref:workflows.adoc#write-the-release-notes[Write the release notes]).
 
-Nothing is public before the publish step. With immutable releases enabled,
-publishing a draft is the moment its tag and assets become permanent, which is
-why every check comes before it. A failure after the draft exists leaves the
-draft unpublished and the tag uncreated; the error names the draft.
-xref:workflows.adoc#recover-an-interrupted-publication[Recover an interrupted publication]
-says what to do with it.
-
-The action does not adopt an existing draft, replace an asset, or add to a
-published release. Once it has created the draft, every request names that
-draft by its numeric identifier, never by tag. It publishes the notes file as
-written and does not ask GitHub to generate notes: release notes are authored,
-as xref:workflows.adoc#write-the-release-notes[Write the release notes]
-describes.
-
-A glob in `assets` is a path relative to the workspace. Within one path segment
-`*` matches any run of characters and `?` any one character, and neither
-matches the dot at the start of a name. `.` segments are ignored. Nothing else
-is a pattern: `**`, `[`, a backslash, a `..` segment and an absolute path are
-each an error, so a glob names only paths under the workspace.
-
-Every request is a `gh api` call. `gh` adds the token to requests for the
-GitHub host and does not repeat it when GitHub redirects an asset download to
-the storage host that serves the bytes. A repository without immutable releases
-fails the last step, after the release is published;
-xref:settings.adoc#releases[Releases] lists the setting.
-xref:actions.adoc#actions-that-run-a-roc-script[Actions that run a Roc script]
-states what the action needs of the runner.
+Asset globs support only single-segment `*` and `?` (never matching leading
+dots); `**`, `[`, backslashes, `..` and absolute paths fail. All requests use
+`gh api`, which withholds tokens on storage redirects. Repositories without
+immutable releases enabled fail the final confirmation step
+(xref:settings.adoc#releases[Releases]). See
+xref:actions.adoc#actions-that-run-a-roc-script[Actions that run a Roc script].
 
 [#sbom-sidecars]
 == `actions/sbom-sidecars`
 
-Generates the SBOM sidecars of an explicit list of release files in the
-read-only build job, with the standalone tool of the Blueprint release that
-`Blueprint.roc` names, and checks them before the test jobs and the publisher
-see them. It implements the generation sequence of
-xref:software-bill-of-materials.adoc#generate-sidecars-with-the-shared-actions[the SBOM chapter];
-the composition stays the repository's reviewed file.
+Generates and validates SBOM sidecars for an explicit list of release files in
+the read-only build job, using the admitted SBOM tool of the Blueprint release
+named in `Blueprint.roc`. See
+xref:software-bill-of-materials.adoc#generate-sidecars-with-the-shared-actions[the SBOM chapter].
 
 [source,yaml]
 ----
@@ -737,100 +703,50 @@ the composition stays the repository's reviewed file.
 |===
 | Input | Default | Meaning
 
-| `files` | required | The release files, one relative path per line. A glob character, an absolute path, a `..` segment, a symlink, a missing file or a sidecar name fails the step.
-| `version` | required | The release version every listed file belongs to
-| `target` | required | The Blueprint system of the listed files, or `source` for a source bundle. Call the action once per target.
-| `author` | required | The SPDX agent that authors the documents, `Organization: ...` or `Person: ...`
-| `composition` | `sbom/composition.json` | The reviewed composition
-| `imports` | empty | A file `actions/fetch-dependency-sboms` wrote, whose `imported_documents` join the composition before `inspect`
-| `url-base` | the release download URL | Where the files will be published; each subject URL is this base plus the file name
-| `namespace-base` | the repository's `sbom` URL | The namespace is this base, the commit, the file name and `revision-<revision>`
-| `revision` | `1` | Document revision. A correction of a published SBOM increments it and is published at a new location.
-| `spdx-2-3` | `false` | Also write `<file>.spdx-2.3.json` for consumers that read only SPDX 2
-| `archive-members` | `generate` | For source `.tar.zst` bundles with a tool that lists archive members: generate a component for each member the composition does not account for, or `reviewed` to require the composition to account for every member itself
-| `roc-binary` | `roc` | The Roc compiler that runs the tool app bundle, used only when the release records no native tool binary for the runner
-| `blueprint-binary` | `blueprint` | The installed Blueprint executable
+| `files` | required | Regular workspace files, one relative path per line (no globs, `..`, symlinks or sidecar names)
+| `version` | required | Release version (three-part semver with optional prerelease; no leading zeroes or build metadata)
+| `target` | required | Blueprint system or `source` for source bundles; call once per target
+| `author` | required | SPDX agent (`Organization: ...` or `Person: ...`)
+| `composition` | `sbom/composition.json` | Reviewed composition file
+| `imports` | empty | File written by `actions/fetch-dependency-sboms`
+| `url-base` | release download URL | Publication base URL for subjects
+| `namespace-base` | repository `sbom` URL | Base URL for document namespaces
+| `revision` | `1` | Document revision (increment for SBOM corrections)
+| `spdx-2-3` | `false` | Also emit `<file>.spdx-2.3.json`
+| `archive-members` | `generate` | For source `.tar.zst` bundles: `generate` records unaccounted members by SHA-256; `reviewed` requires the composition to cover every member
+| `roc-binary` | `roc` | Compiler for running the tool app bundle when no native tool binary is recorded
+| `blueprint-binary` | `blueprint` | Installed Blueprint executable
 |===
 
-Outputs are `assets`, every listed file and its sidecars, one relative path
-per line, for the artifact upload, the test jobs, the attestation step's
-`subject-path` and `actions/publish-release`; `sidecars`, the sidecars alone;
-`digests`, a `sha256sum`-format listing of them; `inventory`, the inspected
-inventory the documents were rendered from; `evidence`, a
-`roc-automation-sbom-evidence-v1` envelope; and `tool-url`, `tool-sha256`,
-`compiler`, `commit` and `created`, which release notes can record.
-`run-attempt` identifies the producing attempt for a later publication-only
-retry; it is compared with the envelope rather than the retrying job attempt.
+Outputs are `assets` (subjects plus sidecars, one per line), `sidecars`,
+`digests`, `inventory`, `evidence` (`roc-automation-sbom-evidence-v1` transfer
+envelope), `tool-url`, `tool-sha256`, `compiler`, `commit`, `created` and
+`run-attempt` (the producing attempt checked on publication retries).
 
-The evidence envelope lists every file and sidecar by name, path, size,
-SHA-256, format, target and version, bound to the source repository and
-commit and to the producing workflow, run and attempt, with the generator,
-the digest of the inventory each subject was bound from, each evidence
-manifest the tool wrote, the dependency states and the `incomplete` coverage
-scopes. It is the producer's handoff to the independent validator and publisher: a transfer
-manifest, not a component inventory, and not an authorization. A privileged
-job rechecks what it names against the files it receives.
+The evidence envelope binds every subject and sidecar's name, path, size,
+SHA-256, format, target and version to the source commit and producing
+workflow/run/attempt so the privileged validator can recheck transferred files
+before attestation and publication. `examples/sbom-chain/.github/workflows/release.yml`
+shows a complete release using both SBOM actions.
 
-`examples/sbom-chain/.github/workflows/release.yml` is a complete release
-that uses both actions for a bundle and a native executable per system, runs
-the exact files, attests every asset including the sidecars, and hands the
-explicit asset list to `actions/publish-release`.
-
-Each subject must be a regular workspace file with a unique name and no
-existing sidecars. Versions use a three-part numeric core with optional
-dot-separated prerelease identifiers containing ASCII letters, digits and
-hyphens. Core numbers and numeric identifiers reject leading zeroes; build
-metadata is unsupported. The checkout's `HEAD` must equal the event commit.
-Creation time comes from that commit, and the namespace includes it.
-
-The platform URL in `Blueprint.roc` selects a reviewed record in
-`actions/setup-blueprint/sbom-tools.json`. A recorded native tool is downloaded
-privately and admitted by SHA-256. Otherwise the app bundle runs with the exact
-compiler the record names; its content-addressed URL fixes the bundle bytes.
-The `members` and `manifest` features determine the checks available from that
-selected tool. Unrecorded tools and mismatched compilers fail before generation.
-
-The action stages Spec, Lock and composition in a private directory. Imported
-documents are appended; generated `unavailable_sboms` stubs cannot grant
-exemptions. `inspect` validates the composition offline against the selected
-target. A locked dependency needs a bound supplier document or a reviewed
-unavailability entry.
-
-For source `.tar.zst` subjects, tools with `members` enumerate the produced
-archive before inspection. In `generate` mode, unaccounted members become
-components identified by their SHA-256, with unknown supplier and license;
-`reviewed` mode requires the composition to account for every member. ZIPs,
-PDFs and other subjects use composition-only inventories.
-
-`bind` hashes each final subject and writes the requested sidecars without
-overwriting files. Tools with `manifest` also write the subject, sidecar and
-inventory bindings to `<file>.sbom-manifest.json`. `check` validates document
-profiles, exact subject bytes and agreement between formats; manifest checks
-also rehash its inventory and files. Optional SPDX 2.3 output is checked beside
-the manifest. The summary reports digests, dependency states and incomplete
-coverage scopes.
-
-The job requires only `contents: read`. A native tool needs no compiler; the
-app-bundle path needs its fixed compiler and can download dependencies on first
-use. Supply that compiler separately through a Fetch recipe and
-xref:actions.adoc#blueprint-tool[`actions/blueprint-tool`], or through
-`actions/setup-roc-nightly` in a job that does not also need the package nightly.
-
-What the action establishes is bounded. The tool's `inspect` decides what the
-composition may claim, and the sidecars bind that claim to the final bytes.
-Neither proves the composition is complete: an opaque build step's output is
-an `incomplete` coverage scope, as
-xref:software-bill-of-materials.adoc#declare-what-the-inventory-covers[Declare what the inventory covers]
-requires. The documents are not provenance; the repository's attestation step
-covers them as subjects, as Blueprint's own release does.
+The action requires `HEAD` to match the event commit, admits the tool record
+from `actions/setup-blueprint/sbom-tools.json` (preferring reviewed native
+binaries by SHA-256, or running the app bundle on its exact recorded compiler),
+runs `inspect`, `bind` and `check` in a private staging directory, writes
+`<file>.sbom-manifest.json` when supported, and prints digests, dependency
+states and `incomplete` scopes in the summary. It needs only `contents: read`.
+Remember that `inspect` and `bind` establish consistency between the reviewed
+composition and final bytes, not completeness of opaque build steps or
+provenance (see
+xref:software-bill-of-materials.adoc#declare-what-the-inventory-covers[Declare what the inventory covers]).
 
 [#fetch-dependency-sboms]
 == `actions/fetch-dependency-sboms`
 
-Finds the published SBOM of every dependency the Lock pins by file SHA-256 and
-records it for `inspect` to verify. It is the one step of the SBOM chain that
-reaches the network, so it holds no write token, runs no repository code and
-reads the Lock only through `blueprint lock show --json`.
+Fetches published supplier SBOMs for every dependency pinned by file SHA-256 in
+`Blueprint.lock` and writes `sbom/imports.json` for `inspect`. As the one
+network-calling step in the SBOM chain, it uses no write token, runs no
+repository code and reads the lock only via `blueprint lock show --json`.
 
 [source,yaml]
 ----
@@ -844,91 +760,108 @@ reads the Lock only through `blueprint lock show --json`.
 |===
 | Input | Default | Meaning
 
-| `target` | required | The Blueprint system the composition describes, or `source`
-| `composition` | `sbom/composition.json` | The reviewed composition
-| `output` | `sbom/imports.json` | The imports file to write. An existing file is the reviewed record the fetch must reproduce.
-| `contact` | the repository's security policy URL | Whom a recipient asks about a gap in this repository's documents
-| `missing` | `fail` | `fail` or `warn` when a locked dependency has neither a published SBOM nor a reviewed `unavailable_sboms` entry
-| `stale-opt-outs` | `fail` | `fail` or `warn` when an `unavailable_sboms` entry names a dependency whose supplier now publishes a sidecar
-| `blueprint-binary` | `blueprint` | The installed Blueprint executable
+| `target` | required | Blueprint system or `source`
+| `composition` | `sbom/composition.json` | Reviewed composition
+| `output` | `sbom/imports.json` | Imports file to write (an existing file must be reproduced byte for byte)
+| `contact` | repository security policy URL | Contact recorded for coverage gaps
+| `missing` | `fail` | `fail` or `warn` when a locked dependency lacks both a published SBOM and a reviewed `unavailable_sboms` entry
+| `stale-opt-outs` | `fail` | `fail` or `warn` when an opted-out dependency now publishes a sidecar
+| `blueprint-binary` | `blueprint` | Installed Blueprint executable
 |===
 
-Outputs are `imports`, the path of the written file, and the counts `fetched`,
-`missing`, `unbindable` and `stale`.
+Outputs are `imports` (output file path) and counts `fetched`, `missing`,
+`unbindable` and `stale`.
 
-For each component of the composition whose origin is `source:<name>` or
-`program:<name>:<system>`:
+For each `source:<name>` or `program:<name>:<system>` component not already
+imported:
 
-. A component the composition already imports a document for is left alone.
-. A source pinned by a tree or NAR digest has no file SHA-256, so no supplier
-  SBOM can bind to it. It is reported as unbindable and nothing is fetched;
-  pin the file by its published SHA-256 with `SourceFile` to chain it.
-. Otherwise the Lock gives the file's URL and SHA-256. The action tries
-  `<url>.spdx.json`, then `<url>.cdx.json`, beside each locked URL. Only an
-  HTTPS address without userinfo or query is fetched, a redirect off HTTPS is
-  refused, and a document over 1 MiB, Blueprint's bound, is refused. A `404`
-  means the supplier publishes nothing there; any other failure fails the
-  step rather than becoming an opt-out.
-. A found document is identified: the `SpdxDocument` identifier before `#` in
-  SPDX 3, `documentNamespace` in SPDX 2, `serialNumber` in CycloneDX. What it
-  says it describes is compared with the Lock before anything is recorded: a
-  document about other bytes, another file name or a version the composition
-  does not review fails the step and names the difference. `inspect` repeats
-  the comparison later and remains the authority.
-. The entry records `id` `<component>-sbom`, the URL, the document's SHA-256
-  and identity, the target the supplier's document states for its subject,
-  such as `source` for an architecture-independent bundle, the document
-  bytes, the relation, the basis, the contact, and a `subject` that binds it
-  to the component with the Lock's SHA-256 and the reviewed version. A
-  document that states no target takes the Lock's system for a program and
-  the inventory's target for a file; a relabelled import is what `inspect`
-  refuses.
-. When nothing is published, no entry is written. The file carries a
-  ready-to-paste `unavailable_sboms` stub whose reason and contact say
-  `REPLACE`, and the step fails with it, unless `missing` is `warn`. The
-  maintainer completes the stub in the composition; the action never invents
-  an opt-out, and `inspect` refuses a stub pasted as it is.
-. When an `unavailable_sboms` entry names a dependency whose supplier does
-  publish a sidecar, the opt-out is stale: the step fails, unless
-  `stale-opt-outs` is `warn`, and the document is not recorded until the
-  opt-out is removed.
+. Tree/NAR pins lack a file SHA-256 and are reported as `unbindable` (switch to
+  `SourceFile` with a file SHA-256 to chain them).
+. Otherwise the action checks `<url>.spdx.json` then `<url>.cdx.json` over
+  HTTPS-only (no userinfo/query, no off-HTTPS redirects, 1 MiB size cap). `404`
+  marks the supplier as unpublished; other errors fail the step.
+. Found documents are checked against the lock's file SHA-256, filename and
+  reviewed version before recording; `inspect` repeats this check later.
+. Missing suppliers produce ready-to-paste `unavailable_sboms` stubs with
+  `REPLACE` placeholders and fail unless `missing: 'warn'`. Stale opt-outs fail
+  unless `stale-opt-outs: 'warn'`.
+. When `output` already exists, every recorded document must still match its URL
+  and SHA-256; changed bytes are never adopted silently.
 
-When the output file already exists, every document it records must be
-fetched again with the same URL and SHA-256, and a recorded document the
-supplier no longer publishes fails the step. Changed bytes are never adopted
-silently; a maintainer reviews the new document and updates the record in a
-pull request. The job summary lists every dependency as bound, fetched,
-unavailable with its reviewed reason, unbindable, missing or a stale opt-out.
-
-The file's digest proves only that the bytes did not change between the
-review and the build. It does not prove the supplier wrote them: a release
-asset and its sidecar come from the same host and the same release, so a
-substituted sidecar would need the same access as a substituted artifact.
-Verifying the supplier's attestation of the sidecar belongs to admission,
-as xref:artifact-verification.adoc#separate-admission-from-routine-use[Verify released artifacts]
-places it, and to the evidence work tracked in roc-automation's issues; this
-action does not call an attestation service.
+A matching digest proves the document has not changed since review, not that the
+supplier attested it; verify supplier attestations at admission following
+xref:artifact-verification.adoc#separate-admission-from-routine-use[Verify released artifacts].
 
 [#publish-build-inputs]
 == `actions/publish-build-inputs`
 
 Publishes native linker inputs built on a same-repository pull request as an
-immutable, content-addressed release, and commits only the resulting lock to
-that pull request. The job that holds release credentials never checks out or
-runs the pull request's code.
+immutable, content-addressed release and adds one signed, lock-only commit to
+that PR. The privileged job never checks out or executes PR code.
 
 [cols="2,4",options="header"]
 |===
 | Input | Meaning
 
-| `pull-request` | Number of the same-repository pull request that holds the producer source
-| `producer-workflow` | Filename of the producer workflow to dispatch on that branch
-| `producer-run` | Optional: an existing successful producer run for the current head, used for recovery
-| `candidate-artifact` | Name of the artifact the producer uploads
-| `lock-path` | The only repository path the action may commit
+| `pull-request` | Same-repository pull request number holding producer changes
+| `producer-workflow` | Producer workflow filename to dispatch on that PR branch
+| `producer-run` | Optional completed successful producer run ID for the current PR head (for recovery)
+| `candidate-artifact` | Name of the artifact uploaded by the producer
+| `lock-path` | The sole repository path the action may commit
 | `release-prefix` | Prefix of the content-derived release tag
 |===
 
+See
 xref:linker-input-releases.adoc#publish-linker-inputs-from-a-pull-request[Publish linker inputs from a pull request]
-specifies the producer, the caller workflow and its permissions, recovery, and
-review.
+for the producer schema (including schema version 3 per-target SBOM sidecars),
+caller permissions, recovery and review rules.
+
+[#fetch-build-inputs]
+== `actions/fetch-build-inputs`
+
+Consumes a publisher-generated build-input lock (schema version 1, 2 or 3) or
+unpublished local `.tar` archives via `candidate-archives`, verifies exact byte
+size and SHA-256 on every download and cache hit, validates archive entries, and
+atomically stages regular files beneath a fresh destination. It runs on Python
+3.10+ standard library only and never compiles native code, runs candidate code
+or calls remote attestation services.
+
+[source,yaml]
+----
+- id: linker-inputs
+  uses: lukewilliamboswell/roc-automation/actions/fetch-build-inputs@REVIEWED_FULL_SHA
+  with:
+    lock: link-inputs.lock.json
+    targets: x64glibc
+    destination: .build/link-inputs
+    expected-fingerprint: ${{ steps.fp.outputs.fingerprint }}
+    cache: 'true'
+----
+
+[cols="2,2,4",options="header"]
+|===
+| Input | Default | Meaning
+
+| `lock` | empty | Path to publisher-generated lock JSON (schema 1, 2 or 3); optional only when every target is supplied in `candidate-archives`
+| `targets` | required | Newline- or comma-separated target names to stage
+| `destination` | required | Fresh destination directory where selected archives are staged
+| `expected-fingerprint` | empty | Expected `source.input_fingerprint` SHA-256; fails if the lock is stale
+| `expected-repository` | empty | Expected `owner/repo` identity
+| `expected-kind` | empty | Expected lock `kind` identifier
+| `cache-dir` | empty | Optional local content-addressed cache directory (rehashed on every use)
+| `candidate-archives` | empty | Newline-separated `TARGET=PATH` overrides to test local `.tar` files without downloading
+| `receipt-out` | empty | Optional path to write the inert JSON receipt
+| `flat` | `false` | Stage a single selected target directly into `destination` instead of `destination/<target>`
+| `cache` | `false` | Restore and save verified archives in the Actions cache keyed by locked SHA-256 (saved immediately after admission and rehashed on every use)
+|===
+
+Outputs are `destination`, `receipt`, `cache-hit` (true only when every selected
+target came from verified cached bytes), `release` (selected release tag, or
+empty in candidate-only mode) and `input-fingerprint`.
+
+Downloads require HTTPS-only with no credentials and bounded size/time. Before
+publishing the staged directory atomically, the action rejects path escapes,
+reserved or trailing-dot Windows names, duplicates, case-insensitive aliases,
+symlinks/hardlinks/special files, file/directory collisions, extraction-limit
+violations and non-empty or symlink destinations. See
+xref:linker-input-releases.adoc#routine-consumption[Routine consumption].

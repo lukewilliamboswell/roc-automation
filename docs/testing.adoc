@@ -1,32 +1,32 @@
 = Test in pull-request CI
 
-Code that only compiles proves little. That is true of examples, and equally of
-tests, benchmarks, fuzz targets and fixtures. Anything in the repository that is
-not run goes stale without anyone noticing, and is found broken on the day it is
-needed.
+Code that only compiles proves little. That applies to examples just as much as
+to tests, benchmarks, fuzz targets and fixtures: anything CI never runs rots
+quietly until the day someone needs it.
 
-The rule is that every Roc program in the repository runs in pull-request CI,
-even if only briefly. This chapter says what runs, how much of it, and how the
-tests are organised.
+Every Roc program in the repository runs in pull-request CI, even if only
+briefly. This chapter explains what runs, how much work it does and how to
+structure the suites.
 
-Start with `expect` tests for concrete behavior and integration cases for the
-program boundary. Use roc-fuzz alongside them to check rules over generated
-inputs, preserve named regressions and measure memory behavior. Pure Roc code
-needs both value correctness and allocation properties: returning the right
-value does not show whether an update reused storage or copied it. Keep these
-checks fast on pull requests, and explore new inputs in separate campaigns.
+Start with `expect` tests for concrete logic and integration cases for the
+program boundary. Pair them with `roc-fuzz` to check properties across generated
+inputs, lock in named regressions and measure memory behavior. Pure Roc code
+needs both value correctness and allocation checks, because returning the right
+result never tells you whether an update reused storage or copied the whole
+collection. Keep PR checks fast, and move long explorations into separate
+scheduled campaigns.
 
 [#risk-test-evidence]
 == Risks and controls for test evidence
 
-Compilation alone can leave examples or error paths broken, while a long
-campaign in routine CI can make feedback too slow to use. Keep fast checks
-meaningful and put sustained searches on their own schedule. Build once, run
-recorded success and failure cases, and exercise bounded fuzz/benchmark smoke
-modes. Require expected outputs and exits, report skips explicitly, retain
-command diagnostics and stop hung child trees. The driver tests these failure
-states. A smoke pass establishes that the selected workload runs; it does not
-establish search depth, performance or complete test coverage.
+Compilation alone leaves runtime paths and error handling unchecked, while long
+campaigns in routine CI slow down feedback until contributors bypass them. Build
+once, run recorded success and failure cases, and keep fuzz and benchmark smoke
+modes small. Require exact expected outputs and exits, print skips explicitly,
+preserve command diagnostics and terminate hung child trees. Test these failure
+states in the driver itself. A smoke pass shows that the selected workload runs;
+it says nothing about search depth, steady-state performance or complete
+coverage.
 
 == What runs on every pull request
 
@@ -46,8 +46,11 @@ establish search depth, performance or complete test coverage.
 | Integration tests
 | The test driver, over its full list of cases
 
+| Compiler rejection contracts
+| Positive controls and negative rejection fixtures checked with `release-package check-compiler-contracts` (when declared)
+
 | Allocation checks
-| Allocation properties and recorded examples, checked against reviewed ceilings or accepted exact baselines
+| Allocation properties and recorded examples checked against reviewed ceilings or accepted exact baselines
 
 | Benchmarks
 | A smoke run: each benchmark builds and completes a small, bounded iteration
@@ -59,74 +62,68 @@ establish search depth, performance or complete test coverage.
 | The `expect` tests of the modules under `scripts/src/`
 |===
 
-The `check` task runs all of these, so a contributor runs the same set with
-`blueprint run check` before opening a pull request.
+The `check` task runs all of these, so contributors run the exact same checks
+locally with `blueprint run check` before opening a pull request.
 
 == Heavy runs stay out of pull-request CI
 
-A long fuzzing campaign or a full benchmark run never runs on a pull request,
-including a release dry run. They run in separate scheduled or manually
-dispatched jobs, as described in
+Long fuzzing campaigns and full benchmarks never run on pull requests, including
+release dry runs. Put them in separate scheduled or manually dispatched jobs as
 xref:optional-workflows.adoc#fuzzing[Fuzzing] and
-xref:optional-workflows.adoc#benchmarks[Benchmarks].
+xref:optional-workflows.adoc#benchmarks[Benchmarks] describe.
 
-What pull-request CI owes them is a smoke run. A benchmark that has not been
-built since the API it measures changed will not run on the night it is
-scheduled. Give each benchmark and fuzz target an explicit smoke mode, with a
-small input or iteration count and at most one second of workload execution per
-target. This budget excludes provisioning and compilation; it is not a
-one-second limit for the whole CI job. Keep the committed smoke corpus small
-enough to replay within that budget. Build once and reuse the executable across
-cases.
+Pull-request CI still owes those targets a smoke run so a stale benchmark or
+fuzz target breaks immediately when an API changes instead of failing overnight.
+Give each target an explicit smoke mode with a small input or iteration count
+and at most one second of workload execution per target (excluding provisioning
+and compilation). Keep the committed smoke corpus small enough to replay inside
+that budget, and build once to reuse the executable across cases.
 
-The smoke mode exercises startup and the real operation or property, then exits
-normally. A benchmark smoke run checks execution, not performance: it produces
-no baseline comparison or performance regression verdict. A fuzz smoke run
-replays known inputs; where the engine itself needs exercising, add a tiny,
-bounded run without turning the check into a campaign. A passing smoke run
-makes no claim about sustained search coverage.
+Smoke mode exercises startup and the real operation or property, then exits
+cleanly. A benchmark smoke run checks execution without producing a baseline
+comparison or performance verdict. A fuzz smoke run replays known inputs; if
+the engine itself needs exercising, add a tiny bounded run without turning it
+into a campaign.
 
-Workload bounds and safety deadlines serve different purposes. Set a small
-iteration/input budget so normal execution completes within the smoke budget,
-and give the driver a separate hard deadline to stop hangs and child processes.
-A crash, wrong result or exceeded deadline fails the smoke check; stopping a
-process at the deadline does not establish success. Preserve compiler and
-workload diagnostics even on successful commands, with warnings nonfatal by
-default. Print explicit skips with reasons; skipped work is not passing
-compatibility evidence.
+Workload bounds and safety deadlines do different jobs. Use a small iteration or
+input cap so normal execution finishes inside the one-second smoke budget, and
+give the driver a separate hard timeout to stop hangs and tear down child
+processes. Any crash, wrong result or timeout fails the check; hitting the
+deadline never counts as a pass. Preserve compiler and workload diagnostics even
+on passing commands. Current Roc exits with status 2 on a warning-only check or
+build, which fails the published-examples gate; a passing run means every check
+and build exited 0 without claiming zero advisory output. Print every skip with
+its reason, because skipped work never establishes compatibility.
 
-Keep the long-running task out of `blueprint run check` and every PR release
-dry-run path. Moving it into another job is insufficient if that job still
-runs on every pull request: use schedule/manual triggers and explicit event
-guards. The routine PR aggregate requires the build and smoke jobs, not a
-skipped campaign job.
+Keep long-running tasks out of `blueprint run check` and every PR dry-run path.
+Moving a campaign into a sibling job is not enough if that job still triggers on
+pull requests: restrict it to schedule/manual triggers with explicit event
+guards, and keep the routine PR aggregate focused on build and smoke jobs.
 
 == Build with `--opt=dev`
 
-Build and run with `--opt=dev` unless there is a reason not to. It compiles
-quickly, which is what a test run spends most of its time on, and the checks in
-this chapter ask whether the program is correct, not how fast it is.
+Use `--opt=dev` by default. Compilation dominates test runtime, and PR checks
+test correctness, not throughput.
 
-Use `--opt=speed` only where the optimised build is the thing under test: a
-benchmark's measured run, a long fuzzing campaign, or a release artifact that
-ships optimised. A benchmark's smoke run in pull-request CI uses `--opt=dev`
-like everything else.
+Reach for `--opt=speed` only when the optimized build itself is under test: a
+measured benchmark run, a sustained fuzzing campaign or an optimized release
+artifact. Benchmark smoke runs in pull-request CI still use `--opt=dev`.
 
 == Unit tests
 
-Run `roc test` once, on the root: `package/main.roc` for a package,
-`platform/main.roc` for a platform. Roc runs the `expect` tests of every module
-the root imports, transitively, so there is no need to list files or to run the
-command per module. A module that the root does not reach is either dead code or
-missing from the package, and either is worth knowing.
+Run `roc test` once on the root (`package/main.roc` for a package,
+`platform/main.roc` for a platform). Roc runs `expect` tests across every
+transitively imported module, so you never need to list modules individually. If
+a module is unreachable from the root, it is either dead code or missing from the
+package, and either is worth catching.
 
-A repository with several roots runs `roc test` once on each.
+Repositories with several roots run `roc test` once on each.
 
 == Integration tests
 
-An integration test runs a built program and looks at what it does: its output,
-its exit code, the files it writes. Organise these around an external driver
-and a list of cases, not as one program per test.
+Integration tests run a built binary and inspect its stdout, stderr, exit code
+and written files. Structure them around an external driver and a data file of
+cases instead of writing one Roc program per test.
 
 .One build, many cases
 [mermaid]
@@ -143,38 +140,68 @@ flowchart LR
     R3 --> V
 ....
 
-* *Build once.* The driver builds the application a single time and runs the
-  resulting executable for every case. Compiling dominates the cost of a test
-  run, so this is the difference between a suite that takes seconds and one
-  that takes minutes.
-* *Cases are data.* Each case names its arguments, its standard input, any
-  files it needs, and the expected output and exit code. Adding a case is
-  adding an entry, not writing a program.
-* *Cover failure as well as success.* The same executable is run on the error
-  paths: bad input, missing files, invalid arguments. A case that expects a
-  particular error message and a non-zero exit code is as ordinary as one that
-  expects success.
-* *The driver owns the environment.* Because it sits outside the program under
-  test, the driver decides how cases run. It can give each case its own process
-  and working directory, run cases in parallel, set up and tear down what a case
-  needs, and apply a timeout. None of that leaks into the application.
-* *An update mode.* The driver accepts `--update` to rewrite expected results,
-  so an intended change in behavior is a reviewed diff.
+Build once:: The driver compiles the application a single time and runs that
+executable across every case. Because compilation dominates test time, this is
+the difference between a suite that takes seconds and one that takes minutes.
+Cases are data:: Each entry declares its arguments, stdin, input files, expected
+output and exit code. Adding a test case means adding a data entry, not another
+program.
+Cover failure as well as success:: Run the same binary on error paths such as bad input,
+missing files, invalid arguments. A case expecting a specific error message and
+non-zero exit code is just as routine as a happy-path case.
+The driver owns the environment:: Sitting outside the program under test, the
+driver gives each case its own process and working directory, runs cases in
+parallel, handles setup and teardown, and enforces timeouts without leaking test
+scaffolding into the application.
+Update mode:: The driver accepts `--update` to rewrite expected outputs, turning
+intentional behavior changes into a reviewed diff.
 
-The driver is a Roc script under `scripts/`, and the cases live under `tests/`.
-The expected-output specification for examples, described in
-xref:examples.adoc#record-expected-output[Record expected output], is one such
-list of cases run by the same driver.
+The driver lives under `scripts/` and its cases under `tests/`. The expected
+output file for examples
+(xref:examples.adoc#record-expected-output[Record expected output]) uses the
+same structure and driver.
+
+== Compiler rejection contracts
+
+When a package or platform relies on the Roc compiler rejecting invalid programs
+(for example, type-level invariants or forbidden host imports), test those
+negative contracts with
+xref:actions.adoc#release-package[`release-package check-compiler-contracts`]:
+
+[source,sh]
+----
+release-package check-compiler-contracts tests/compiler-contracts.json --output .tmp/compiler-contracts
+----
+
+The `schema_version: 1` JSON spec declares `controls` (valid `.roc` fixtures)
+and `cases` (invalid `.roc` fixtures that each reference a named `control`).
+Each case lists `required_diagnostics` (one or more substrings that must appear
+in compiler output) and an optional `expected_exit` (defaults to `1`; `0` and
+`2` are rejected so a clean pass or warning-only exit can never pass as
+rejection evidence).
+
+The utility runs `roc check --no-cache` against every control and case using
+`RP_COMPILER` (default `roc`) and `RP_CASE_TIMEOUT_MS` (1–300000 ms, default
+10000). A positive control passes only on exit 0; a warning-only exit 2,
+non-zero exit, signal, timeout or output-limit interruption fails the control
+and automatically fails every rejection case paired with it. That prevents a
+broken compiler setup or syntax typo from making negative tests pass by
+accident.
+
+Evaluation continues through the full spec without stopping on the first
+failure, saving `source.roc`, `stdout.log`, `stderr.log` and `result.json` for
+each control and case alongside a top-level `report.json` under the relative
+`--output` directory.
 
 == Skip a broken case, visibly
 
-Sometimes a case is broken for a reason that cannot be fixed today: a compiler
-bug, a dependency that has not been released, a platform limitation. Deleting
-the case loses it, and leaving it failing blocks every pull request. Skip it,
-and make the skip impossible to forget.
+Sometimes a case breaks for a reason you cannot fix today: an upstream compiler
+bug, an unreleased dependency or a platform limitation. Deleting the case loses
+coverage, while leaving it red blocks every pull request. Skip it loudly so
+nobody forgets it.
 
-* Mark the skip where the case is defined, with a `TODO` note and a link to a
-  GitHub issue that tracks the cause.
+* Mark the skip where the case is defined with a `TODO` comment and a GitHub
+  issue link tracking the cause:
 +
 [source,roc]
 ----
@@ -182,21 +209,20 @@ and make the skip impossible to forget.
 # https://github.com/roc-lang/roc/issues/<number>
 { name: "nested-tags", skip: Skip("compiler bug, roc-lang/roc#<number>"), ... }
 ----
-* A skip always carries a reason. The harness rejects a skip with no note.
-* The harness prints every skipped case with its note, and counts skips in the
-  summary. Nobody should have to search the source to learn what is not being
-  tested or why.
-* A skip is temporary. When the linked issue closes, the skip is removed in the
-  pull request that confirms the case passes again.
+* Require a reason on every skip; the harness rejects bare skips.
+* Print every skipped case with its note and include skip counts in the summary
+  so readers never have to grep source files to see what was omitted.
+* Treat skips as temporary and remove them in the pull request that confirms the
+  linked issue is fixed.
 
-The same applies outside the harness: an example, benchmark or fuzz target that
-is switched off says why, in a `TODO` with an issue link, at the place it is
-switched off.
+Apply the same rule outside the harness: any disabled example, benchmark or fuzz
+target carries a `TODO` and issue link right where it is turned off.
 
 == Report progress and results
 
-A harness is read far more often than it is written, usually by someone waiting
-for it or trying to find out what failed. Its output is part of its job.
+People read test harness output far more often than they edit the harness,
+usually while waiting on CI or tracking down a failure. Make the output easy to
+scan.
 
 .What a run looks like
 [source,text]
@@ -220,104 +246,91 @@ Summary: 18 passed, 1 failed, 1 skipped in 10_312ms
 Slowest: render-wide-table 1_204ms, build 6_870ms
 ----
 
-* *Show progress as it happens.* Print each step with its position, such as
-  `3/20`, and its result as soon as it finishes. A run that prints nothing for
-  a minute looks the same as a run that has hung.
-* *End with a summary.* Report how many cases passed, failed and were skipped,
-  list each failure with enough detail to act on, and list each skip with its
-  note. The summary is what a reader sees first in a CI log, so it stands alone.
-* *Report timing.* Give the time of each case, the total, and the slowest
-  steps, including the build.
-* *Use one unit for time.* Print every duration in milliseconds, with digit
-  separators and aligned to the right: `12ms`, `1_204ms`, `10_000ms`. With a
-  single unit the eye compares lengths, and a slow case stands out. A column
-  that mixes `850ms`, `1.2s` and `2m` hides exactly the outlier worth seeing.
-* *Use color.* `FAIL` is red, `PASS` green, `SKIP` yellow. Color is an aid and
-  never the only signal: the word is always printed, and color is turned off
-  when output is not a terminal or when `NO_COLOR` is set.
-* *Exit accurately.* Any failure gives a non-zero exit code. Skips alone do
-  not.
+Show progress as it happens:: Print each step's position (`3/20`) and result as
+soon as it finishes. A silent run looks identical to a hung one.
+End with a standalone summary:: Print passed, failed and skipped counts, detail
+every failure with enough context to act on, and list every skip with its note.
+Report timing in one unit:: Show per-case, total and slowest timings (including
+the build) in right-aligned milliseconds with digit separators (`12ms`,
+`1_204ms`, `10_000ms`). Mixing `850ms`, `1.2s` and `2m` hides outliers.
+Use color as an aid only:: Print `FAIL` in red, `PASS` in green and `SKIP` in
+yellow, always alongside the text label, and disable ANSI colors when not on a
+terminal or when `NO_COLOR` is set.
+Exit accurately:: Any failure returns a non-zero exit code; skips alone do not.
 
 == Measure allocations
 
-Memory behavior is a quality of Roc code in its own right, and it is invisible
-unless it is measured. A change that keeps a reference alive a little longer
-can turn an in-place update into a copy of a whole list, on every call. The
-result is still correct, every test still passes, and the package is now
-several times slower for its users.
+Memory behavior stays invisible unless you measure it. Keeping a reference alive
+one line longer can turn an in-place update into a full-list copy on every call:
+every value test still passes, yet the package is now several times slower.
 
 Use https://github.com/lukewilliamboswell/roc-fuzz[roc-fuzz] as a test platform
-for pure package code. Its host measures allocations, reallocations,
-deallocations, requested bytes and live/peak memory. Test the hot paths and
-operations users call in a loop, including empty, boundary-sized, uniquely
-owned and shared inputs.
+for pure package code. Its host tracks allocations, reallocations,
+deallocations, requested bytes and live/peak memory. Exercise hot paths and
+operations called in loops across empty, boundary-sized, uniquely owned and
+shared inputs.
 
 === Allocation properties and exact baselines
 
-Use two complementary checks:
+Combine two checks:
 
-* *Properties over inputs.* Assert a memory rule inside the target, such as
-  "this operation allocates nothing" or "this update performs at most one
-  allocation or reallocation". The assertion runs for declared examples,
-  replayed inputs and generated inputs. Use `Fuzz.expect_allocs_at_most!` for
-  a ceiling, or use a named `Fuzz.measure!` region and inspect its statistics
-  for a more specific rule. A measurement returns
-  `{ value, stats }`, so correctness and memory behavior can be checked together.
-* *Exact observations for named examples.* Declare representative cases with
-  `Fuzz.example({ name, revision, make: || value })`, or preserve a witness
-  with `Fuzz.saved({ name, revision, bytes })`. roc-fuzz checks each in a fresh
-  process and compares its allocation observations with an explicitly accepted
-  baseline. Named measurements isolate operations within the property.
+Properties over inputs:: Assert a memory rule inside the target (for example,
+"allocates nothing" or "at most one allocation or reallocation") across declared
+examples, replayed inputs and generated inputs. Use
+`Fuzz.expect_allocs_at_most!` for a ceiling, or a named `Fuzz.measure!` region
+when you need to inspect detailed statistics alongside the returned value
+(`{ value, stats }`).
+Exact observations for named examples:: Declare representative cases with
+`Fuzz.example({ name, revision, make: || value })` or preserve witnesses with
+`Fuzz.saved({ name, revision, bytes })`. `roc-fuzz` runs each in a fresh process
+and compares its allocation counts against an explicitly accepted baseline,
+using named measurements to isolate specific operations.
 
-These checks have different review rules. A ceiling fails only when the count
-exceeds the bound; lower it when an improvement should be protected. roc-fuzz's
-baselines match exactly, including example inventory, revisions, actual
-input digests, measurement regions, metric version and statistics. Reductions
-also require review and explicit acceptance. A compiler improvement should
-therefore update a baseline deliberately, rather than silently changing what
-CI accepts. Commit baselines for each supported host and named profile; record
-the compiler and build options with the evidence.
+Ceilings and baselines follow different review rules. A ceiling fails only when
+exceeded; lower it deliberately when protecting an optimization. Baselines match
+exact observations (example inventory, revisions, input digests, measurement
+regions, metric version and statistics), so even reductions require explicit
+review and acceptance. Commit baselines per supported host and named profile,
+recording the compiler and build options with the evidence.
 
-`check` verifies examples and accepted baselines without exploration. A missing
-entry is reported as `unbaselined` and permits normal execution; it is not
-allocation regression protection. Review the declared inventory and measurements,
-run `accept` explicitly, and commit the resulting baseline before treating
-checks as evidence of a protected allocation contract. CI runs `check` or `run`,
-never `accept`.
+`check` verifies examples and accepted baselines without running search. Any
+missing entry is reported as `unbaselined` and allowed to run, which gives no
+regression protection. Review the observations, run `accept` explicitly and
+commit the baseline before relying on it in CI. CI runs `check` or `run`, never
+`accept`.
 
-Allocation evidence depends on the measured scope and storage shape. roc-fuzz
-measures the property after input generation/decoding and before adapter teardown;
-named regions narrow that scope further. Keep aliases alive when testing shared
-storage, and observe returned values so the intended operation remains relevant.
-A logically equal value can have different capacity, sharing or slices. Preserve
-original witness bytes for storage-sensitive failures: reconstructing a value
-in an `expect` test may lose the allocation behavior that exposed the bug.
+Allocation counts depend on measured scope and storage shape. `roc-fuzz`
+measures the property after decoding inputs and before adapter teardown, and
+named regions narrow that window further. Keep aliases alive when testing shared
+storage, and observe return values so the work stays live. Two equal values can
+have different capacities, sharing or slices, so preserve original witness bytes
+for storage-sensitive failures, since reconstructing the value in an `expect` test can
+mask the allocation bug.
 
-Counts are a steadier PR signal than wall-clock timings, but they depend on the
-compiler, host, build and lifetime of values. Review baseline diffs alongside
-correctness results, and use a deliberate failing assertion or changed baseline
-to verify that the harness detects a regression. A pass covers the checked
-examples and explored inputs; it does not prove an allocation bound for all
-inputs. roc-fuzz also supports logical trace rules (`Before`, `Count` and
-`Forbidden`) for ordering and event invariants. These are logical observations;
-wall-clock performance belongs in the separate benchmark workflow.
+Counts are steadier in PR CI than wall-clock times, though they still depend on
+compiler, host, build flags and value lifetimes. Review baseline diffs alongside
+correctness tests, and verify that the harness catches regressions with a
+deliberate failing assertion or changed baseline. A pass covers only checked
+examples and explored inputs, not every possible input. `roc-fuzz` also supports
+logical trace rules (`Before`, `Count` and `Forbidden`) for event-ordering
+invariants; keep wall-clock timing in the separate benchmark workflow.
 
 [#property-based-tests-with-roc-fuzz]
 == Correctness and memory properties with roc-fuzz
 
-Use property-based tests for invariants across inputs, especially parsers,
-encoders, data structures and arithmetic on sizes or indexes.
-https://github.com/lukewilliamboswell/roc-fuzz[roc-fuzz] combines correctness,
+Use property-based tests for invariants across inputs, particularly in parsers,
+encoders, data structures and size/index arithmetic.
+https://github.com/lukewilliamboswell/roc-fuzz[roc-fuzz] bundles correctness,
 allocation and trace checks with coverage-guided exploration in a self-contained
-Roc target. The target imports the package; the shipped package has no dependency
-on roc-fuzz.
+Roc target. The target imports the package; the published package never depends
+on `roc-fuzz`.
 
 [cols="1,3",options="header"]
 |===
 | Part | Role
 
 | Generator
-| Produces typed Roc values to try: numbers, strings, lists, records, or shapes built from them
+| Produces typed Roc values to try: numbers, strings, lists, records or shapes built from them
 
 | Operation
 | Calls the package code under test
@@ -329,12 +342,12 @@ on roc-fuzz.
 | Named cases and saved witnesses that run independently of corpus retention
 |===
 
-A pure function needs no external state to recreate. Useful properties include
-round-trip encoding, formatting idempotence and agreement with a simple reference
-implementation. Preserve failing input bytes and the target/compiler/build
-configuration, especially for storage-sensitive memory checks. Coverage guides
-exploration toward new branches; saved witnesses and named examples preserve
-regressions independently of the evolving corpus.
+Pure functions need no external setup to recreate. Strong properties include
+encode/decode round trips, formatting idempotence and agreement with a simple
+reference model. Save failing input bytes along with the target, compiler and
+build settings, especially for storage-sensitive memory checks. Coverage steers
+exploration toward new branches, while saved witnesses and named examples keep
+regressions locked in even as the corpus evolves.
 
 === What a target looks like
 
@@ -373,13 +386,13 @@ target = Fuzz.target_with({
 })
 ----
 
-The target depends on the working tree by relative path, like every other Roc
-application in the repository, and on a roc-fuzz release by URL. It lives
-under `fuzz/`, outside the package root, so it is never bundled. Use the
-content-addressed platform URL and compatible compiler documented in the
-https://github.com/lukewilliamboswell/roc-fuzz/releases/latest[release notes].
+The target imports the working tree by relative path and a `roc-fuzz` release by
+URL. Keep targets under `fuzz/`, outside the package root, so they stay out of
+published bundles. Pull the content-addressed platform URL and compatible
+compiler from the
+https://github.com/lukewilliamboswell/roc-fuzz/releases/latest[latest release notes].
 
-Build once, then use the commands embedded in the executable:
+Build once, then run the subcommands embedded in the executable:
 
 [source,sh]
 ----
@@ -392,18 +405,16 @@ roc build --fuzz fuzz/stack/main.roc --output=stack-fuzz
 ./stack-fuzz run
 ----
 
-`check` runs declared examples and baseline checks without searching. `run`
-checks them before exploring, and skips exploration when those checks fail.
-Use `run --report-dir=PATH` for campaign evidence; the report directory must be
-absent or empty. Bare invocation also runs the default workflow, so PR tasks
-must select `check` and bounded replay explicitly rather than accidentally
-starting a 60-second search. The default baseline is
-`<declared-target-name>_baseline.json` in the working directory; use
-`--baseline=PATH` and `--profile=NAME` when needed.
+`check` evaluates declared examples and baselines without searching. `run` runs
+those checks first and skips exploration if they fail. Pass
+`run --report-dir=PATH` for campaign evidence (the directory must be absent or
+empty). Bare invocation runs the default 60-second search, so PR tasks must
+select `check` and bounded replay explicitly. By default, the baseline file is
+`<declared-target-name>_baseline.json` in the working directory; pass
+`--baseline=PATH` and `--profile=NAME` to override it.
 
-For an allocation-aware target, use an effectful property and
-`Fuzz.target_with!`. For example, popping a stack can check the returned
-length while asserting that it performs no allocations or reallocations:
+For an allocation-aware target, write an effectful property and use
+`Fuzz.target_with!`:
 
 [source,roc]
 ----
@@ -418,51 +429,49 @@ test! = |initial| {
 }
 ----
 
-Pass `test!` in place of `test` to `Fuzz.target_with!`, keeping the generator,
-examples and display function. Replace the measured operation and property
-with the package's actual memory contract. The
+Pass `test!` to `Fuzz.target_with!` with the same generator, examples and `show`
+function, substituting the package's real memory contract. See the
 https://lukewilliamboswell.github.io/roc-fuzz/quality.html[roc-fuzz quality guide]
-explains named measurements, baselines, trace rules and report fields.
+for named measurements, baselines, trace rules and report fields.
 
 === How targets are managed
 
-Review properties when APIs or implementations change. Strengthen invariants
-and generators as the input domain becomes clearer; add named examples for
-newly discovered failures.
+Update properties whenever APIs or implementations change, tighten generators as
+the input domain becomes clearer, and add named examples for newly discovered
+failures.
 
-* Write one operation and one property per target, so that a failure says what
-  went wrong.
-* Add a target when a module has a rule that should hold for all inputs. Every
-  parser and every encode and decode pair should have one.
-* When roc-fuzz finds a bug, replay and minimise it, fix it, and use `retain`
-  to preserve the witness as a named `Fuzz.saved` example. Add an ordinary
-  `expect` test for the value-level regression when useful. Keep original
-  storage-sensitive witnesses even when a smaller logical example is available.
-* Commit a small corpus for each target. Pull-request CI builds every target
-  and checks its named examples and allocation assertions, accepted baselines
-  and bounded corpus replay as its smoke run.
-* Run the real search on a schedule, as described in
-  xref:optional-workflows.adoc#fuzzing[Fuzzing].
+* Put one operation and one property in each target so failures point straight
+  to what broke.
+* Add a target for every parser, encode/decode pair or module with an invariant
+  over its input domain.
+* When `roc-fuzz` finds a bug, replay and minimize it, fix the bug, and use
+  `retain` to save the witness as a named `Fuzz.saved` example. Add an `expect`
+  test too when helpful, but keep storage-sensitive witness bytes intact even if
+  a smaller logical input reproduces the value bug.
+* Commit a small corpus per target so pull-request CI can build each target and
+  run its named examples, allocation assertions, accepted baselines and bounded
+  replay as a smoke check.
+* Schedule real searches separately, as
+  xref:optional-workflows.adoc#fuzzing[Fuzzing] describes.
 
-Validate preconditions for decoded examples as well as generated values;
-generator bounds express search bias, not input validation. Report attempted,
-accepted and rejected inputs. Exploration with zero accepted inputs is
-inconclusive and unsuccessful. Distinguish the outcome from allocation validity,
-trace-rule results and capture completeness in the evidence.
+Check preconditions on decoded examples as well as generated values: generator
+bounds steer search bias without replacing input validation. Report attempted,
+accepted and rejected inputs; an exploration with zero accepted inputs is
+inconclusive and fails. Keep overall outcome, allocation validity, trace-rule
+results and capture completeness distinct in the report.
 
-A weak property finds nothing, and a passing run is not a proof. The
+A weak property catches nothing, and a passing run is never a proof. The
 https://lukewilliamboswell.github.io/roc-fuzz/[roc-fuzz manual] covers writing
-generators and properties, running campaigns, and reading a saved failure.
+generators and properties, running campaigns and inspecting saved failures.
 
 == Formatting
 
-Run `roc fmt --check` in pull-request CI, over every Roc source the package
-compiler builds, and `roc-stable fmt --check` over the scripts, whose `roc`
-field another compiler's formatter would rewrite. It fails the pull request that introduces unformatted code, which is
-the only moment at which fixing it is cheap.
+Run `roc fmt --check` in pull-request CI over all Roc files built by the package
+compiler, and `roc-stable fmt --check` over scripts (so another compiler's
+formatter does not rewrite their `roc` field). Failing the pull request catches
+formatting drift when it is trivial to fix.
 
-Do not run it in `nightly.yml`. A new nightly can change the formatter, and a
-formatting difference says nothing about whether a release still works. The
-check would raise an alarm that no patch release answers. When a new formatter
-does change the output, the next pull request sees it, and reformatting is a
-small pull request of its own.
+Leave formatting out of `nightly.yml`. A new nightly can change formatter
+output without breaking any published release, creating noise no patch release
+can answer. The next pull request picks up formatter changes cleanly as a small
+formatting diff.
