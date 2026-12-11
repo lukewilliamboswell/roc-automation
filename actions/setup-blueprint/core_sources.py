@@ -449,12 +449,42 @@ def inspect_tar(data):
     return payloads
 
 
-def fetch_raw(environment):
-    data = run_bounded(["curl", "--disable", "--no-netrc", "--fail", "--silent", "--show-error",
-                        "--location", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "3",
-                        "--connect-timeout", "10", "--max-time", "60", "--max-filesize", str(RAW_BYTES),
-                        ASSET_URL],
-                       RAW_BYTES, 60, environment, "Core download")
+FETCH_ATTEMPTS = 3
+FETCH_BACKOFF_SECONDS = (1, 3)
+# Transient network/transport curl exit codes (DNS, connect, partial, timeout,
+# TLS handshake, empty reply, send/recv reset, HTTP/2 stream). Never retry HTTP
+# 4xx refusals (except 429), oversize (63), TLS certificate failures (60) or
+# integrity mismatches.
+_TRANSIENT_CURL_EXITS = frozenset({6, 7, 18, 28, 35, 52, 55, 56, 92})
+
+
+def _transient_fetch_error(error):
+    message = str(error)
+    if message == "Core download deadline exceeded":
+        return True
+    match = re.fullmatch(r"Core download failed \(exit ([0-9]+)(?:; HTTP ([0-9]{3}))?\)", message)
+    if not match:
+        return False
+    if match.group(2) is not None:
+        status = int(match.group(2))
+        return status == 429 or 500 <= status <= 599
+    return int(match.group(1)) in _TRANSIENT_CURL_EXITS
+
+
+def fetch_raw(environment, *, runner=None, sleep=time.sleep):
+    command = ["curl", "--disable", "--no-netrc", "--fail", "--silent", "--show-error",
+               "--location", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "3",
+               "--connect-timeout", "10", "--max-time", "60", "--max-filesize", str(RAW_BYTES),
+               ASSET_URL]
+    run = run_bounded if runner is None else runner
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        try:
+            data = run(command, RAW_BYTES, 60, environment, "Core download")
+            break
+        except ValueError as error:
+            if not _transient_fetch_error(error) or attempt == FETCH_ATTEMPTS:
+                raise
+            sleep(FETCH_BACKOFF_SECONDS[min(attempt - 1, len(FETCH_BACKOFF_SECONDS) - 1)])
     verify_raw(data)
     return data
 

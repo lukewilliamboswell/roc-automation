@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -450,6 +451,90 @@ class CoreFixture(unittest.TestCase):
         directory.assert_not_called()
         self.process.assert_not_called()
         self.assertFalse((self.root / "cache").exists())
+
+    def test_fetch_raw_retries_transient_http_and_transport_errors_then_recovers(self):
+        transient_errors = (
+            "Core download failed (exit 22; HTTP 500)",
+            "Core download failed (exit 22; HTTP 502)",
+            "Core download failed (exit 22; HTTP 503)",
+            "Core download failed (exit 22; HTTP 429)",
+            "Core download failed (exit 6)",
+            "Core download failed (exit 7)",
+            "Core download failed (exit 28)",
+            "Core download failed (exit 56)",
+            "Core download deadline exceeded",
+        )
+        for message in transient_errors:
+            with self.subTest(message=message):
+                calls = []
+                delays = []
+
+                def flaky(command, maximum, seconds, environment, label):
+                    calls.append((command, maximum, seconds, label))
+                    if len(calls) < 3:
+                        raise ValueError(message)
+                    return self.raw
+
+                data = core.fetch_raw(self.environment, runner=flaky, sleep=delays.append)
+                self.assertEqual(data, self.raw)
+                self.assertEqual(len(calls), 3)
+                self.assertEqual(delays, [1, 3])
+                for command, maximum, seconds, label in calls:
+                    self.assertEqual(command[:2], ["curl", "--disable"])
+                    self.assertEqual(command[-1], core.ASSET_URL)
+                    self.assertEqual(maximum, len(self.raw))
+                    self.assertEqual(seconds, 60)
+                    self.assertEqual(label, "Core download")
+
+    def test_fetch_raw_exhausts_bounded_transient_retries(self):
+        calls = []
+        delays = []
+
+        def always_unavailable(command, maximum, seconds, environment, label):
+            calls.append(command)
+            raise ValueError("Core download failed (exit 22; HTTP 503)")
+
+        with self.assertRaisesRegex(ValueError, r"HTTP 503"):
+            core.fetch_raw(self.environment, runner=always_unavailable, sleep=delays.append)
+        self.assertEqual(len(calls), core.FETCH_ATTEMPTS)
+        self.assertEqual(delays, [1, 3])
+
+    def test_fetch_raw_fails_immediately_on_non_transient_errors_and_bad_bytes(self):
+        immediate_errors = (
+            "Core download failed (exit 22; HTTP 403)",
+            "Core download failed (exit 22; HTTP 404)",
+            "Core download failed (exit 22)",
+            "Core download failed (exit 60)",
+            "Core download failed (exit 63)",
+            "Core download output bound exceeded",
+        )
+        for message in immediate_errors:
+            with self.subTest(error=message):
+                calls = []
+                delays = []
+
+                def fail_once(command, maximum, seconds, environment, label):
+                    calls.append(command)
+                    raise ValueError(message)
+
+                with self.assertRaisesRegex(ValueError, re.escape(message)):
+                    core.fetch_raw(self.environment, runner=fail_once, sleep=delays.append)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(delays, [])
+
+        for bad_bytes in (self.raw[:-1], self.raw + b"!", b"X" * len(self.raw)):
+            with self.subTest(bad_len=len(bad_bytes)):
+                calls = []
+                delays = []
+
+                def serve_bad(command, maximum, seconds, environment, label):
+                    calls.append(command)
+                    return bad_bytes
+
+                with self.assertRaisesRegex(ValueError, "Core archive size or SHA256 mismatch"):
+                    core.fetch_raw(self.environment, runner=serve_bad, sleep=delays.append)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(delays, [])
 
 
 class CoreContractTests(unittest.TestCase):

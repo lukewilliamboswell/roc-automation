@@ -160,14 +160,15 @@ class PureTests(unittest.TestCase):
         for version, compiler in (("0.11.0", "nightly-2026-10-28-bad769b"),
                                   ("0.12.0", "nightly-2026-11-07-ad3a5d2"),
                                   ("0.13.0", "nightly-2026-11-10-f7d1f19"),
-                                  ("0.15.0-rc.1", "nightly-2026-11-24-ff5e544")):
+                                  ("0.15.0-rc.1", "nightly-2026-11-24-ff5e544"),
+                                  ("0.15.0", "nightly-2026-12-09-43f9ac8")):
             with self.subTest(version=version):
                 current = sidecars.sbom_tool(version)
                 self.assertEqual(set(current["binaries"]), set(sidecars.setup_blueprint.SYSTEMS.values()))
                 self.assertEqual(current["compiler"], compiler)
                 self.assertEqual(current["profile"], "blueprint-spdx-3.0-v2")
                 self.assertEqual(current["source_invocation"], "roc-run-separator-v1" if version == "0.11.0" else "roc-run-direct-v1")
-        for version in ("0.13.0", "0.15.0-rc.1"):
+        for version in ("0.13.0", "0.15.0-rc.1", "0.15.0"):
             with self.subTest(version=version):
                 current = sidecars.sbom_tool(version)
                 self.assertEqual(current["payload_bytes"], 16 * sidecars.MAX_JSON_BYTES)
@@ -190,6 +191,11 @@ class PureTests(unittest.TestCase):
                     sidecars.sbom_tool("0.7.0", path)
         self.assertEqual(sidecars.binary_url("0.8.0", "aarch64-linux"), "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.8.0/blueprint-sbom-aarch64-linux")
         self.assertTrue(sidecars.binary_url("0.9.0", "x86_64-windows").endswith("/0.9.0/blueprint-sbom-x86_64-windows.exe"))
+        self.assertEqual(sidecars.binary_url("0.15.0-rc.1", "x86_64-linux"), "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0-rc.1/blueprint-sbom-x86_64-linux")
+        self.assertEqual(sidecars.binary_url("0.15.0-rc.1", "x86_64-windows"), "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0-rc.1/blueprint-sbom-x86_64-windows.exe")
+        self.assertEqual(sidecars.binary_url("0.15.0", "x86_64-linux"), "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/blueprint-sbom-x86_64-linux-0.15.0")
+        self.assertEqual(sidecars.binary_url("0.15.0", "x86_64-windows"), "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/blueprint-sbom-x86_64-windows-0.15.0.exe")
+        self.assertEqual(sidecars.binary_url("0.15.1-rc.1", "aarch64-darwin"), "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.1-rc.1/blueprint-sbom-aarch64-darwin-0.15.1-rc.1")
 
     def test_a_binary_is_admitted_only_by_its_reviewed_digest(self):
         content = b"#!/bin/sh\necho tool\n"
@@ -205,6 +211,10 @@ class PureTests(unittest.TestCase):
             self.assertEqual(installed, directory / "blueprint-sbom-x86_64-linux")
             self.assertTrue(os.access(installed, os.X_OK))
             self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.7.0/blueprint-sbom-x86_64-linux"])
+            seen.clear()
+            installed_versioned = sidecars.install_binary("0.15.0", "x86_64-windows", hashlib.sha256(content).hexdigest(), Path(temporary) / "win", serving)
+            self.assertEqual(installed_versioned, Path(temporary) / "win" / "blueprint-sbom-x86_64-windows.exe")
+            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/blueprint-sbom-x86_64-windows-0.15.0.exe"])
             with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
                 sidecars.install_binary("0.7.0", "x86_64-linux", "0" * 64, Path(temporary) / "other", serving)
             self.assertEqual(list((Path(temporary) / "other").iterdir()), [])
