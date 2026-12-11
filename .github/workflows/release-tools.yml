@@ -60,6 +60,7 @@ jobs:
           if-no-files-found: error
           path: dist/roc-policy-${{ matrix.system }}
 
+  # Every asset is named roc-docs-<system>; Blueprint adds .exe on Windows.
   docs-build:
     name: Build documentation utility (${{ matrix.system }})
     strategy:
@@ -72,6 +73,8 @@ jobs:
             system: aarch64-linux
           - runner: macos-15
             system: aarch64-darwin
+          - runner: windows-2025
+            system: x86_64-windows
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -80,6 +83,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./actions/build-roc-docs-tool
+      - name: Name the tested Windows executable as its release asset
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: cp "dist/roc-docs-$SYSTEM.exe" "dist/roc-docs-$SYSTEM"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-tool-${{ matrix.system }}
@@ -405,6 +414,8 @@ jobs:
             system: aarch64-linux
           - runner: macos-15
             system: aarch64-darwin
+          - runner: windows-2025
+            system: x86_64-windows
     runs-on: ${{ matrix.runner }}
     permissions: {}
     steps:
@@ -412,11 +423,12 @@ jobs:
         with:
           name: tools
           path: tools
+      # Windows starts the asset under the .exe name Blueprint gives it.
       - name: Verify and test the exact native documentation binary
         shell: bash
         env:
           SYSTEM: ${{ matrix.system }}
-          ROC_DOCS_BINARY: ${{ github.workspace }}/tools/dist/roc-docs-${{ matrix.system }}
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
           set -euo pipefail
           cd tools/dist
@@ -427,8 +439,14 @@ jobs:
           fi
           chmod +x "roc-docs-$SYSTEM"
           cd ../..
-          python3 tools/docs-tests/test_cli.py -v
-          python3 tools/docs-tests/test_build.py -v
+          ROC_DOCS_BINARY="$GITHUB_WORKSPACE/tools/dist/roc-docs-$SYSTEM"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "$ROC_DOCS_BINARY" "$RUNNER_TEMP/roc-docs.exe"
+            ROC_DOCS_BINARY="$RUNNER_TEMP/roc-docs.exe"
+          fi
+          export ROC_DOCS_BINARY
+          "$PYTHON" tools/docs-tests/test_cli.py -v
+          "$PYTHON" tools/docs-tests/test_build.py -v
 
   publish:
     name: Publish the tools
