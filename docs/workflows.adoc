@@ -185,11 +185,24 @@ The move from a copied release workflow is the same in every package so far.
 [#a-platform-release-workflow]
 === A platform's release workflow
 
-A platform's host is built with its own toolchain, and its bundle holds that
-host for every target, so its `release.yml` builds them itself and hands the
-rest to the same utility, as
-xref:actions.adoc#release-package-platform[A platform release] describes.
-It has the shape of xref:platforms.adoc#cross-compile-once-run-on-every-target[one builder and a matrix of runners]:
+A platform that cross-compiles its host in one task can call the same shared
+`release-package.yml` workflow directly by setting `platform-build-task`,
+`platform-bundle-dir`, optional `builder-runner`, and `test-runners` (a JSON
+array of 1 to 5 distinct hosted runners from `ubuntu-24.04`, `ubuntu-24.04-arm`,
+`macos-15`, `macos-15-intel`, and `windows-2025`). A read-only `plan` job
+validates the runner allowlist and relative bundle directory before scheduling
+`build`; `build` runs `platform-build-task` once and passes
+`--platform-bundle` to `release-package build`; `test` fans out across every
+declared runner (`fail-fast: false`), downloads the exact `release-candidate`
+artifact, and runs `release-package test-archive` without rebuilding the host;
+and `publish` verifies that every declared runner recorded a successful receipt
+for the exact run and commit before attesting and publishing.
+
+Platforms that need custom multi-host assembly can also follow the same shape
+directly in their own `release.yml`, as
+xref:actions.adoc#release-package-platform[A platform release] and
+xref:platforms.adoc#cross-compile-once-run-on-every-target[one builder and a matrix of runners]
+describe:
 
 . *Build*, on one Linux runner: build the host for every target, then
   `release-test -- test-examples`, the repository's bundle command with

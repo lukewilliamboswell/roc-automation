@@ -143,6 +143,9 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
+      run-attempt: ${{ steps.inventory.outputs.run-attempt }}
+      sha256sums-sha256: ${{ steps.inventory.outputs.sha256sums-sha256 }}
+      assets: ${{ steps.inventory.outputs.assets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -220,17 +223,24 @@ jobs:
             printf '```\n'
             printf '\nPolicy utility compiler: nightly-2026-10-15-38e6c42\nDocumentation utility compiler: nightly-2026-10-28-bad769b\n'
           } > release-notes.md
-      - name: List the digests
-        working-directory: dist
+      - id: inventory
+        name: Record the tested asset inventory and digests
+        env:
+          INPUT_DIST_DIR: dist
+          INPUT_ASSET_PREFIX: tools/dist
+          INPUT_EVIDENCE_PATH: build-evidence.json
+          INPUT_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          sha256sum -- * > sha256sums.txt
-          cat sha256sums.txt
+          set -euo pipefail
+          python3 actions/publish-release/verify_tools_provenance.py record
+          cat dist/sha256sums.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tools
           if-no-files-found: error
           path: |
             dist/
+            build-evidence.json
             release-notes.md
             policy-tests/test_cli.py
             docs-tests/
@@ -433,16 +443,51 @@ jobs:
   publish:
     name: Publish the tools
     needs: [build, test, release-package-native-test, policy-test, docs-test]
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     environment: release
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .roc-automation
+          sparse-checkout: actions/publish-release
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tools
           path: tools
+      - name: Verify transferred tested assets before attestation
+        env:
+          INPUT_DIST_DIR: tools/dist
+          INPUT_EVIDENCE_PATH: tools/build-evidence.json
+          INPUT_VERSION: ${{ needs.build.outputs.version }}
+          INPUT_PRODUCING_ATTEMPT: ${{ needs.build.outputs.run-attempt }}
+          INPUT_SHA256SUMS_SHA256: ${{ needs.build.outputs.sha256sums-sha256 }}
+          INPUT_ASSETS: ${{ needs.build.outputs.assets }}
+        run: python3 .roc-automation/actions/publish-release/verify_tools_provenance.py verify-transfer
+      - id: attest
+        name: Attest the tested tools assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ needs.build.outputs.assets }}
+      - name: Export and verify provenance bundle before publication
+        env:
+          INPUT_DIST_DIR: tools/dist
+          INPUT_EVIDENCE_PATH: tools/build-evidence.json
+          INPUT_VERSION: ${{ needs.build.outputs.version }}
+          INPUT_PRODUCING_ATTEMPT: ${{ needs.build.outputs.run-attempt }}
+          INPUT_SHA256SUMS_SHA256: ${{ needs.build.outputs.sha256sums-sha256 }}
+          INPUT_ASSETS: ${{ needs.build.outputs.assets }}
+          INPUT_BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+          INPUT_EXPORT_PATH: tools/provenance/tools-${{ needs.build.outputs.version }}.provenance.jsonl
+          INPUT_VERIFY_SIGSTORE: 'true'
+        run: python3 .roc-automation/actions/publish-release/verify_tools_provenance.py verify-bundle
       # The action at an earlier commit of this repository, which runs its
       # script from source. It publishes the executables that later revisions
       # of the action download.
@@ -452,4 +497,6 @@ jobs:
           prerelease: ${{ needs.build.outputs.prerelease }}
           tag: tools-${{ needs.build.outputs.version }}
           notes-file: tools/release-notes.md
-          assets: tools/dist/*
+          assets: |
+            ${{ needs.build.outputs.assets }}
+            tools/provenance/tools-${{ needs.build.outputs.version }}.provenance.jsonl

@@ -76,12 +76,17 @@ This manifest and its generated lock describe source, target and artifact
 identities; they are not an SBOM of the native components in those archives.
 The release SBOM practice is defined in
 xref:software-bill-of-materials.adoc#publish-and-consume-software-bills-of-materials[Publish and consume software bills of materials].
-Bind each target's SBOM to the final archive digest and distribute it at an
-authenticated immutable location. Generate and validate the inventory in the
-read-only producer. The publication contract must explicitly declare every
-sidecar, its subject and its digest, and verify and attest the complete inert
-file set. Undeclared files fail admission; SBOM distribution must preserve the
-same inventory and trust boundaries as the native archives.
+Schema version 1 and 2 manifests admit target archives only. Schema version 3
+adds an explicit `sbom_sidecars` map keyed by the exact target set (with
+optional `component_builds`), declaring each sidecar's filename, size, SHA-256,
+format (`spdx-3.0.1`, `spdx-2.3`, `cyclonedx-1.7`, or `sbom-manifest`), and
+subject (`target`, final `.tar` archive filename, and final `.tar` SHA-256).
+Generate and validate the inventory in the read-only producer. The controller
+verifies each sidecar's bounded regular-file bytes, JSON subject binding against
+the final target archive, and producer attestation alongside the manifest and
+target archives. Undeclared files fail admission; SBOM distribution preserves
+the same inventory, readback, draft-recovery, and trust boundaries as the
+native archives.
 
 The producer must have no release, repository-write, or pull-request-write
 permission. Generate GitHub build-provenance attestations for the manifest and
@@ -197,8 +202,10 @@ asset sets fail without replacement or deletion.
 
 The generated lock records the manifest identity, source identity, input
 fingerprint, release, repository, and every target archive's filename, SHA-256,
-and size. Publication and lock creation are one admission transaction, but the
-lock is not adopted until the updated PR passes its required checks and is merged.
+and size; schema version 3 also preserves the declared `sbom_sidecars` entries
+and subject mappings as inert data. Publication and lock creation are one
+admission transaction, but the lock is not adopted until the updated PR passes
+its required checks and is merged.
 
 Review the PR as a dependency change:
 
