@@ -8,16 +8,25 @@ roc tools/downstream-regressions/main.roc /path/to/sweep.json
 ----
 
 Pass a JSON configuration file copied from `sweep.example.json` with
-`nightlies` set to the compiler executables you want to compare. The runner
-executes those compilers in order and never downloads or discovers compilers
-itself. It requires Python 3 and either `curl` or an authenticated `gh`;
-Blueprint and Nix are unnecessary. Its `basic-cli` dependency uses an immutable
-bundle URL.
+`nightlies` set to the compilers you want to compare. Each entry can be a path
+to an installed nightly or Roc release candidate, or an object describing a
+local source build with its full commit SHA and UTC date. The runner executes
+those compilers in order and never downloads or discovers compilers itself. It
+requires Python 3 and either `curl` or an authenticated `gh`; Blueprint and Nix
+are unnecessary. Its `basic-cli` dependency uses an immutable bundle URL.
 
 [source,json]
 ----
 {
-  "nightlies": ["~/roc_nightly-macos_apple_silicon-2026-11-18-a520eed/roc"],
+  "nightlies": [
+    "~/roc_nightly-linux_x86_64-2026-11-21-09f4dc3/roc",
+    "~/roc-linux_x86_64-0.1.0_RC1/roc",
+    {
+      "path": "../roc/zig-out/bin/roc",
+      "source_commit": "0123456789abcdef0123456789abcdef01234567",
+      "source_date": "2026-11-23"
+    }
+  ],
   "cache_dir": "./.downstream-cache",
   "output": "./downstream-report.html"
 }
@@ -25,9 +34,13 @@ bundle URL.
 
 Relative paths resolve from the configuration file, and leading `~/` expands to
 your home directory. `cache_dir` and `output` default to the values shown
-above. Open the generated HTML in a browser; it embeds all results and command
-output in one self-contained file. This is a local diagnostic utility with no
-workflow, badge, publication or issue-reporting integration.
+above. For a source build, pass the full 40-character commit SHA and the UTC
+calendar date of its Git committer timestamp (`TZ=UTC git show -s --format='%H%n%cd' --date=format-local:%Y-%m-%d HEAD`).
+The report shows that commit alongside the version the executable reports, while
+the executable's SHA-256 identifies the bytes run. Open the generated HTML in a
+browser; it embeds all results and command output in one self-contained file.
+This is a local diagnostic utility with no workflow, badge, publication or
+issue-reporting integration.
 
 == Select examples and interpret results
 
@@ -70,16 +83,18 @@ archived case expects them, and stdout/stderr checks stay separate from exit
 codes. `roc test` runs local expectations (including platform template `tests`
 examples) and skips expectations inside downloaded URL dependencies.
 
-A nightly is eligible starting one calendar day before the release's UTC
-publication date to allow a 24-hour timezone buffer: for a November 19 release,
-November 18 nightlies are eligible while November 17 nightlies are marked not
-applicable. Eligibility compares calendar dates from nightly tags without
-inspecting exact publication timestamps. The HTML report records each
-compiler's exact SHA-256 and reported version. A behavior change between two
-tested builds brackets an interval without pinpointing the breaking commit or
-proving compiler causation. Skips, setup errors and missing observations carry
-no compatibility evidence, and compiler warnings and nonzero exits are recorded
-verbatim.
+Compilers are eligible starting one calendar day before the release's UTC
+publication date to allow a 24-hour timezone buffer. The runner takes calendar
+dates from nightly tags, the configured UTC date for a source build, and the
+GitHub UTC publication date for a Roc release candidate such as `0.1.0_RC1`
+(looking up the exact tag reported by the executable in `roc-lang/roc` and
+requiring a published release with that tag). If that lookup fails, the sweep
+reports an operational error and preserves completed observations. The HTML
+report records each compiler's exact SHA-256 and reported version. A behavior
+change between two tested builds brackets an interval without pinpointing the
+breaking commit or proving compiler causation. Skips, setup errors and missing
+observations carry no compatibility evidence, and compiler warnings and nonzero
+exits are recorded verbatim.
 
 == Cache, resume and execution boundaries
 
@@ -89,11 +104,11 @@ unsafe paths, links, collisions and oversized inventories before extraction.
 Each run extracts fresh source trees, giving runtime cases separate writable
 copies and replacing only managed directories under `cache_dir/work`.
 
-Saved observations resume automatically when compiler bytes, host, corpus and
-execution policy all match; delete `cache_dir/observations.json` to force a
-rerun. Changing an indexed example or release changes the corpus hash. Keep
-local JSON configs, caches and HTML reports out of Git; `sweep.example.json`
-contains no machine-specific paths.
+Saved observations resume automatically when compiler bytes, source-build
+metadata, host, corpus and execution policy all match; delete
+`cache_dir/observations.json` to force a rerun. Changing an indexed example or
+release changes the corpus hash. Keep local JSON configs, caches and HTML
+reports out of Git; `sweep.example.json` contains no machine-specific paths.
 
 Compiler commands time out after five minutes, binary cases after ten seconds,
 and captured output caps at 10 MB per command. Process trees are cleaned up on
