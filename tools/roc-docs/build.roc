@@ -9,6 +9,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stdout
 import cli.Stderr
+import cli.System
 
 # Run from the repository root with ROC naming the pinned compiler. This
 # separate build keeps documentation renderer independent of the controller toolchain.
@@ -21,6 +22,7 @@ main! = |args| {
 		{ roc: "x64musl", system: "x86_64-linux" },
 		{ roc: "arm64musl", system: "aarch64-linux" },
 		{ roc: "arm64mac", system: "aarch64-darwin" },
+		{ roc: "x64win", system: "x86_64-windows" },
 	]
 	selected = match requested {
 		[] => release_targets
@@ -28,13 +30,19 @@ main! = |args| {
 		_ => []
 	}
 	if selected.is_empty() {
-		Stderr.line!("usage: roc tools/roc-docs/build.roc [x86_64-linux|aarch64-linux|aarch64-darwin]")?
+		Stderr.line!("usage: roc tools/roc-docs/build.roc [x86_64-linux|aarch64-linux|aarch64-darwin|x86_64-windows]")?
 		return Err(Exit(2))
 	}
+	# Windows has no python3 command; its executables need the .exe suffix.
+	python = match System.target!().os() {
+		Windows(_) => "python"
+		_ => "python3"
+	}
 	for target in selected {
-		output = "dist/roc-docs-${target.system}"
+		suffix = if (target.system == "x86_64-windows") ".exe" else ""
+		output = "dist/roc-docs-${target.system}${suffix}"
 		Stdout.line!("Building ${output}")?
-		Cmd.new(OsStr.from_str("python3")).args(
+		Cmd.new(OsStr.from_str(python)).args(
 			[
 				"tools/roc-docs/tests/run_roc_tests.py",
 				"--build",

@@ -22,9 +22,10 @@ main! = |args| {
 	compiler = Env.var_str!("ROC")?
 	Path.create_all!("dist")?
 	release_targets = [
-		{ roc: "x64musl", system: "x86_64-linux" },
-		{ roc: "arm64musl", system: "aarch64-linux" },
-		{ roc: "arm64mac", system: "aarch64-darwin" },
+		{ roc: "x64musl", system: "x86_64-linux", suffix: "" },
+		{ roc: "arm64musl", system: "aarch64-linux", suffix: "" },
+		{ roc: "arm64mac", system: "aarch64-darwin", suffix: "" },
+		{ roc: "x64win", system: "x86_64-windows", suffix: ".exe" },
 	]
 	selected = match requested {
 		[] => release_targets
@@ -32,11 +33,11 @@ main! = |args| {
 		_ => []
 	}
 	if selected.is_empty() {
-		Stderr.line!("usage: roc tools/roc-policy/build.roc [x86_64-linux|aarch64-linux|aarch64-darwin]")?
+		Stderr.line!("usage: roc tools/roc-policy/build.roc [x86_64-linux|aarch64-linux|aarch64-darwin|x86_64-windows]")?
 		return Err(Exit(2))
 	}
 	for target in selected {
-		output = "dist/roc-policy-${target.system}"
+		output = "dist/roc-policy-${target.system}${target.suffix}"
 		Stdout.line!("Building ${output}")?
 		Cmd.new(OsStr.from_str(compiler)).args(
 			[

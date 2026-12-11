@@ -48,7 +48,9 @@ symlinks and special files, and sources, includes, decompression and assets are
 bounded. Complete builds stage into a sibling directory before replacing
 previous output, so a failed render leaves the existing site untouched. Inspect
 and remove any stale `.roc-docs-stage` or `.roc-docs-backup` directory before
-retrying.
+retrying. AsciiDoc sources must use LF line endings; on Windows, preserve LF
+checkouts with `* text=auto eol=lf` in `.gitattributes` instead of relying on
+`core.autocrlf`.
 
 == Source formats and links
 

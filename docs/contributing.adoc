@@ -188,8 +188,10 @@ blueprint run build-tools
 ----
 
 This writes `dist/<tool>-<system>` for `x86_64-linux` and `aarch64-linux`.
-Other utilities have their own build scripts; see their maintenance chapters
-and READMEs.
+`release-tools.yml` also builds native macOS and `x86_64-windows` executables
+(publishing Windows binaries as `<tool>-x86_64-windows`, which Blueprint exposes
+with a `.exe` suffix on Windows). Other utilities have their own build scripts;
+see their maintenance chapters and READMEs.
 
 `release-tools.yml` publishes under `tools-<version>` after read-only build
 jobs and native tests of the exact artifacts. Artifact test jobs run with no

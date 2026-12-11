@@ -10,6 +10,7 @@ import cli.Path
 import cli.Stdout
 import cli.Stderr
 import src/CompilerPins
+import src/HostPath
 import src/Lint
 import src/PolicyConfig
 import src/PolicyPlan
@@ -45,7 +46,7 @@ execute! = |args| {
 		Ok(found) => found
 		Err(message) => return fail!("${message}\n${Options.usage}")
 	}
-	root = Path.canonicalize!(Path.utf8(options.root))?
+	root = portable_path!(Path.canonicalize!(Path.utf8(options.root))?)?
 	if options.command == "check-pins" {
 		return check_pins!(root, options)
 	}
@@ -168,17 +169,17 @@ execute! = |args| {
 		} else {
 			# Explicit execution is a separate command. Source checking and
 			# inventory discovery above never execute candidate code.
-			compiler = Path.canonicalize!(Path.utf8(options.compiler))?
+			compiler = Path.utf8(HostPath.unverbatim(path_text!(Path.canonicalize!(Path.utf8(options.compiler))?)?))
 			if !Path.is_file!(compiler)? {
 				return fail!("compiler must be a regular file")
 			}
 			main_flags = if (config.test_main == "") [] else {
 				_ = read_file!(root, config.test_main)?
-				["--main=${Path.display(checked_path!(root, config.test_main)?)}"]
+				["--main=${HostPath.to_native(Path.display(checked_path!(root, config.test_main)?))}"]
 			}
 			var $issues = []
 			for inventory in $inventories {
-				source_path = Path.display(checked_path!(root, inventory.path)?)
+				source_path = HostPath.to_native(Path.display(checked_path!(root, inventory.path)?))
 				argv = ["test", source_path, "--verbose"].concat(main_flags)
 				output = Cmd.new(Path.to_os_str(compiler)).args(argv.map(OsStr.from_str)).cwd(root).timeout(Duration.seconds(60)).manage_tree(True).run!()?
 				file = { path: inventory.path, source: inventory.source.to_utf8() }
@@ -210,12 +211,36 @@ execute! = |args| {
 	}
 }
 
+path_text! = |path| {
+	match Path.to_str(path) {
+		Ok(text) => Ok(text)
+		Err(_) => Err(InvalidInput("path is not valid UTF-8"))
+	}
+}
+
+portable_path! = |path| Ok(Path.utf8(HostPath.portable(path_text!(path)?)))
+
+list_child_names! = |directory| {
+	parent = path_text!(directory)?
+	entries = Path.list!(directory)?
+	var $names = []
+	for entry in entries {
+		child = path_text!(entry)?
+		name = match HostPath.child_name(parent, child) {
+			Ok(value) => value
+			Err(message) => return Err(InvalidInput(message))
+		}
+		$names = $names.append(name)
+	}
+	Ok($names.sort_with(compare))
+}
+
 checked_path! = |root, relative| {
 	if !PolicyConfig.safe_path(relative) {
 		return Err(InvalidInput("unsafe relative path ${relative}"))
 	}
-	path = Path.canonicalize!(Path.join(root, relative))?
-	if Path.display(path) != "${Path.display(root)}/${relative}" {
+	path = portable_path!(Path.canonicalize!(Path.join(root, relative))?)?
+	if !HostPath.matches_child(Path.display(root), relative, Path.display(path)) {
 		return Err(InvalidInput("${relative}: path escapes root or traverses a symlink"))
 	}
 	Ok(path)
@@ -248,9 +273,7 @@ collect! = |root, roots, roc_only, exclude| {
 			if !$seen.contains(relative) {
 				$seen = $seen.append(relative)
 				if Path.is_dir!(path)? {
-					entries = Path.list!(path)?.map(Path.display).sort_with(compare)
-					for entry in entries {
-						name = entry.split_on("/").last() ?? ""
+					for name in list_child_names!(path)? {
 						$queue = $queue.append("${relative}/${name}")
 					}
 				} else if relative.ends_with(".roc") or (!roc_only and [".md", ".markdown", ".adoc", ".txt", ".rst"].any(|suffix| relative.ends_with(suffix))) {
@@ -348,14 +371,7 @@ check_pins! = |root, options| {
 }
 
 collect_workspace_roc! = |root, exclude| {
-	top_entries = Path.list!(root)?.map(Path.display).sort_with(compare)
-	var $queue = []
-	for entry in top_entries {
-		name = entry.split_on("/").last() ?? ""
-		if name != "" {
-			$queue = $queue.append(name)
-		}
-	}
+	var $queue = list_child_names!(root)?
 	var $seen = []
 	var $files = []
 	while !$queue.is_empty() {
@@ -370,12 +386,8 @@ collect_workspace_roc! = |root, exclude| {
 			match Path.type!(joined)? {
 				IsDir => {
 					path = checked_path!(root, relative)?
-					entries = Path.list!(path)?.map(Path.display).sort_with(compare)
-					for entry in entries {
-						name = entry.split_on("/").last() ?? ""
-						if name != "" {
-							$queue = $queue.append("${relative}/${name}")
-						}
+					for name in list_child_names!(path)? {
+						$queue = $queue.append("${relative}/${name}")
 					}
 				}
 				IsFile => {
