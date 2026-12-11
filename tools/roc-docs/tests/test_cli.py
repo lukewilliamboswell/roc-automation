@@ -196,6 +196,7 @@ class RendererTests(unittest.TestCase):
         if shutil.which('pdfimages'):
             listing = subprocess.check_output(['pdfimages', '-list', str(output / 'manual.pdf')], text=True)
             self.assertRegex(listing, r'\b471\s+3\b')
+    @unittest.skipIf(os.name == 'nt', 'Windows filenames cannot contain a double quote')
     def test_asset_names_cannot_inject_html_attributes(self):
         png = self.root / 'tiny.png'; rgb = self.root / 'tiny.rgb'; rgb.write_bytes(b'\xff\0\0'); png.write_bytes(png_bytes(1, 1, rgb.read_bytes()))
         href = 'images/x" onerror="run.png'

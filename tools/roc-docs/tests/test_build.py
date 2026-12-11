@@ -601,8 +601,9 @@ class RepositoryTests(unittest.TestCase):
         result = subprocess.run([BINARY,'build','--workspace',str(self.root),'--entrypoint','index.md'], capture_output=True, text=True,
             env={**os.environ,'PATH':'/nonexistent','GITHUB_OUTPUT':str(outputs)}, timeout=90)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-        self.assertIn(f'site-directory={self.root}/.docs-out/site\n',outputs.read_text(encoding='utf-8'))
-        self.assertIn(f'pdf-path={self.root}/.docs-out/manual.pdf\n',outputs.read_text(encoding='utf-8'))
+        # Windows drive paths are reported with "/" separators.
+        self.assertIn(f'site-directory={self.root.as_posix()}/.docs-out/site\n',outputs.read_text(encoding='utf-8'))
+        self.assertIn(f'pdf-path={self.root.as_posix()}/.docs-out/manual.pdf\n',outputs.read_text(encoding='utf-8'))
     def test_prepare_materializes_without_rendering_or_overwriting(self):
         self.source('index.md','# Home\n')
         self.run_build('--entrypoint','index.md',command='prepare')
@@ -673,9 +674,16 @@ class RepositoryTests(unittest.TestCase):
         output = self.prior()
         self.run_build('--entrypoint','index.md','--api-entrypoint','main.roc','--roc-command','missing-compiler',success=False)
         self.unchanged(output)
-        compiler = self.root/'fake-roc'
-        compiler.write_text(f'#!{sys.executable}\nimport pathlib,sys\npath=pathlib.Path(next(a[9:] for a in sys.argv if a.startswith("--output=")))\npath.mkdir(parents=True)\n(path/"index.html").write_text("API reference")\n', encoding='utf-8', newline='')
-        compiler.chmod(0o755)
+        script = 'import pathlib,sys\npath=pathlib.Path(next(a[9:] for a in sys.argv if a.startswith("--output=")))\npath.mkdir(parents=True)\n(path/"index.html").write_text("API reference")\n'
+        if os.name == 'nt':
+            # Windows starts a batch file, not a shebang script.
+            (self.root/'fake-roc.py').write_text(script, encoding='utf-8', newline='')
+            compiler = self.root/'fake-roc.cmd'
+            compiler.write_text(f'@"{sys.executable}" "%~dp0fake-roc.py" %*\r\n', encoding='utf-8', newline='')
+        else:
+            compiler = self.root/'fake-roc'
+            compiler.write_text(f'#!{sys.executable}\n{script}', encoding='utf-8', newline='')
+            compiler.chmod(0o755)
         self.run_build('--entrypoint','index.md','--api-entrypoint','main.roc','--roc-command',str(compiler))
         self.assertEqual((output/'site/api/index.html').read_text(encoding='utf-8'),'API reference')
 
