@@ -104,6 +104,7 @@ h2,h3,h4{break-after:avoid}
 figure{break-inside:avoid}
 }
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#141c17;--ink:#f0ede0;--heading:#f6f3e8;--muted:#a9b7aa;--rule:#334338;--rule-strong:#4b6152;--panel:#1c2720;--tint:#223027;--link:#98cca0;--accent:#e06b60}
+.diagram img{border:1px solid var(--rule);border-radius:6px}
 .admonition.note{border-left-color:#7b927f}
 .admonition.tip{border-left-color:#74b98d}
 .admonition.important{border-left-color:#a3bda6}
