@@ -199,8 +199,13 @@ Other utilities use their own build entrypoints; see their maintenance reference
 The workflow publishes under `tools-<version>` after read-only build jobs and
 native tests of the exact artifacts. Tests run without a checkout, Nix or build
 compiler, using the complete distributed runtime and declared external helpers.
-The dispatch-only publisher receives those files as inert bytes through
-`actions/publish-release`.
+The `build` job records the producing attempt and exact `sha256sums.txt`
+inventory so publication retries retain the producing build identity. The
+default-branch dispatch-only `publish` job verifies the transferred inert files
+against that inventory, attests the complete tested asset set with
+`actions/attest`, verifies and exports `tools-<version>.provenance.jsonl`
+against the exact subject digests, workflow, source SHA, run/attempt, and
+hosted-runner policy, and hands those inert files to `actions/publish-release`.
 
 A pull request builds and tests as a dry run. Before dispatching a release,
 commit its notes as `docs/releases/tools-<version>.md`; remove the source notes

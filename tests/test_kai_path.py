@@ -459,13 +459,14 @@ class WiringTests(unittest.TestCase):
         for job in ("build", "test"):
             with self.subTest(job=job):
                 body = workflow.split(f"\n  {job}:\n", 1)[1].split("\n  test:\n" if job == "build" else "\n  publish:\n", 1)[0]
-                self.assertIn("run: python3 .roc-automation/actions/setup-kai/setup_kai.py tool .", body)
+                self.assertIn("run: '\"$PYTHON_COMMAND\" .roc-automation/actions/setup-kai/setup_kai.py tool .'", body)
                 self.assertIn("if: steps.tool.outputs.tool == 'blueprint'\n        uses: ./.roc-automation/actions/setup-blueprint", body)
                 self.assertIn("if: steps.tool.outputs.tool == 'kai'\n        uses: ./.roc-automation/actions/setup-kai", body)
                 self.assertNotIn("blueprint run", body)
-                runs = re.findall(r"run: '\"\$TOOL\" run [^\n]*", body)
-                self.assertEqual(len(runs), 6 if job == "build" else 1)
-                self.assertEqual(body.count("TOOL: ${{ steps.tool.outputs.tool }}"), len(runs))
+                steps = re.split(r"(?m)^      - ", body)[1:]
+                tool_steps = [step for step in steps if '"$TOOL" run ' in step]
+                self.assertEqual(len(tool_steps), 7 if job == "build" else 1)
+                self.assertEqual(body.count("TOOL: ${{ steps.tool.outputs.tool }}"), len(tool_steps))
         self.assertIn("uses: ./.roc-automation/actions/kai-tool", workflow)
         self.assertIn("renderer-binary: ${{ steps.blueprint-renderer.outputs.binary || steps.kai-renderer.outputs.binary }}", workflow)
         inputs = workflow.split("    inputs:\n", 1)[1].split("    outputs:\n", 1)[0]
