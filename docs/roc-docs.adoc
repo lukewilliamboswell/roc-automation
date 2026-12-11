@@ -124,7 +124,7 @@ reject. Neither renderer fetches linked content.
 HTML uses the pinned roc-font defaults: Inter for body text and navigation,
 Merriweather Bold for headings, and upright Fira Code for inline code and
 listings. The site supplies all ten bundled static faces and the three family
-SIL OFL notices as local assets. Prose uses genuine bold and italic styles;
+SIL OFL notices as local assets. Prose uses genuine bold, italic and combined bold italic styles;
 code remains upright. PDF uses the corresponding bundled faces.
 HTML supports light/dark colour schemes.
 HTML uses a nested persistent desktop contents sidebar and a collapsible,
@@ -152,7 +152,7 @@ resolution or source image dimensions rather than dropping figures.
 
 Mermaid renders in process from AsciiDoc `[mermaid]` blocks and Markdown
 `mermaid` fences, including blocks inside lists and quotes. The pinned
-roc-graph-layout 0.3.0-rc3 package supports its flowchart, sequence, entity
+roc-graph-layout 0.4.0 package supports its flowchart, sequence, entity
 relationship, class and state subsets. Unsupported features fail with the source
 path, diagram ordinal and upstream diagnostic; they are never silently omitted.
 AsciiDoc figure captions and nearby explanations are preserved.

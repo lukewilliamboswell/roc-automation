@@ -184,7 +184,7 @@ render_site! = |stage, prepared, metadata, assets, files, options, workspace| {
 		$routes = $routes.append(page.route)
 		html = match page.html {
 			MarkdownSource => Renderer.render(page.source, metadata, assets.map(rendered_asset), HtmlOnly).map_ok(|r| r.html).map_err(|e| Str.inspect(e))?
-			Prepared(presentation) => Html.document(presentation.body, Markdown.parse_str(page.source), metadata, presentation.numbered, presentation.toc_depth, presentation.remark)
+			Prepared(presentation) => Html.document(presentation.body, Markdown.parse_str(page.source, {}), metadata, presentation.numbered, presentation.toc_depth, presentation.remark)
 		}
 		BuildFiles.write_text!(site, page.route, if (options.markdown) MarkdownExport.discover(html, MarkdownExport.route(page.route)) else html)?
 		if options.markdown {
@@ -251,7 +251,7 @@ render_site! = |stage, prepared, metadata, assets, files, options, workspace| {
 			Path.delete_all!(api).map_err(|e| Str.inspect(e))?
 		}
 		entrypoint = BuildFiles.inside!(workspace, options.api_entrypoint)?
-		Cmd.new(OsStr.from_str(options.roc_command)).args(["docs", Path.display(entrypoint), "--output=${Path.display(api)}"].map(OsStr.from_str)).cwd(workspace).exec!().map_err(|e| Str.inspect(e))?
+		Cmd.new(OsStr.from_str(options.roc_command)).args(["docs", Path.display(entrypoint), "--output=${Path.display(api)}"].map(OsStr.from_str)).cwd(workspace).call!().map_err(|e| Str.inspect(e))?
 		if !Path.is_file!(Path.join(api, "index.html")).map_err(|e| Str.inspect(e))? {
 			return Err("Roc API reference was not generated")
 		}

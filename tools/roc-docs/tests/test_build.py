@@ -668,6 +668,80 @@ class RepositoryTests(unittest.TestCase):
         self.assertTrue((output/'link').is_symlink())
         self.assertEqual(outside.read_bytes(),b'outside bytes')
         self.assertEqual((output/'keep').read_bytes(),b'previous publication')
+    def test_asciidoc_combined_bold_italic_callouts_and_upright_code(self):
+        import re
+        import xml.etree.ElementTree as ET
+        self.source(
+            'index.adoc',
+            '= Style Showcase\n\n'
+            '[#target]\n== Prose and Code\n\n'
+            'RegularAscii *BoldAscii* _ItalicAscii_ *_ConstrainedCombined_* '
+            '**__StrongOuterCombined__** __**ItalicOuterCombined**__ '
+            '<<target,*_LinkedCombined_*>> `PlainCode` _`ItalicCode`_ *`BoldCode`* *_`CombinedCode`_*.\n\n'
+            'NOTE: Note callout body.\n\n'
+            'TIP: Tip callout body.\n\n'
+            'IMPORTANT: Important callout body.\n\n'
+            'WARNING: Warning callout body.\n\n'
+            'CAUTION: Caution callout body.\n',
+        )
+        self.run_build()
+        site = self.root/'.docs-out/site'
+        html = (site/'index.html').read_text()
+        for label in ('BoldAscii', 'ItalicAscii', 'ConstrainedCombined', 'StrongOuterCombined', 'ItalicOuterCombined', 'LinkedCombined', 'PlainCode', 'ItalicCode', 'BoldCode', 'CombinedCode'):
+            self.assertIn(label, html)
+        for kind in ('note', 'tip', 'important', 'warning', 'caution'):
+            self.assertIn(f'class="admonition {kind}"', html)
+        pdf = self.root/'.docs-out/manual.pdf'
+        if shutil.which('pdftotext') and shutil.which('pdffonts'):
+            text = subprocess.check_output(['pdftotext', str(pdf), '-'], text=True)
+            combined = ['ConstrainedCombined', 'StrongOuterCombined', 'ItalicOuterCombined', 'LinkedCombined']
+            codes = ['PlainCode', 'ItalicCode', 'BoldCode', 'CombinedCode']
+            for label in ['RegularAscii', 'BoldAscii', 'ItalicAscii', *combined, *codes, 'Note callout body.', 'Tip callout body.', 'Important callout body.', 'Warning callout body.', 'Caution callout body.']:
+                self.assertIn(label, text)
+            fonts = subprocess.check_output(['pdffonts', str(pdf)], text=True)
+            for face in ['Inter-Regular', 'Inter-Bold', 'Inter-Italic', 'Inter-BoldItalic', 'Merriweather-Bold', 'FiraCode-Regular']:
+                self.assertIn(face, fonts)
+            self.assertNotIn('FiraCode-Italic', fonts)
+            raw = pdf.read_bytes()
+            blobs = [raw]
+            for match in re.finditer(rb'stream\r?\n(.*?)\r?\nendstream', raw, re.S):
+                try:
+                    blobs.append(zlib.decompress(match.group(1)))
+                except Exception:
+                    pass
+            decompressed = b'\n'.join(blobs)
+            for tag in (b'/S /Strong', b'/S /Em', b'/S /Link', b'/S /Code'):
+                self.assertIn(tag, decompressed)
+            self.assertNotIn(b'/S /Quote', decompressed)
+            if shutil.which('pdftohtml'):
+                subset_prefixes = {}
+                for line in fonts.splitlines()[2:]:
+                    parts = line.split()
+                    if parts and '+' in parts[0]:
+                        prefix, name = parts[0].split('+', 1)
+                        subset_prefixes[name] = prefix
+                xml_out = subprocess.check_output(['pdftohtml', '-xml', '-stdout', str(pdf)], text=True)
+                xml_out = xml_out[xml_out.index('<pdf2xml'):]
+                xml_out = re.sub(r'(<pdf2xml[^>]*>)[^<]*(<page)', r'\1\2', xml_out)
+                xml_out = re.sub(r'(</page>)[^<]*(<page)', r'\1\2', xml_out)
+                root = ET.fromstring(xml_out)
+                specs = {spec.attrib['id']: spec.attrib.get('family', '') for spec in root.findall('.//fontspec')}
+                runs = [(''.join(el.itertext()), specs.get(el.attrib.get('font', ''), '')) for el in root.findall('.//text')]
+                bi_prefix = subset_prefixes['Inter-BoldItalic']
+                mono_prefix = subset_prefixes['FiraCode-Regular']
+                for label in combined:
+                    matched = [family for content, family in runs if label in content]
+                    self.assertTrue(matched and all(family.startswith(bi_prefix + '+') for family in matched), (label, matched, bi_prefix))
+                for label in codes:
+                    matched = [family for content, family in runs if label in content]
+                    self.assertTrue(matched and all(family.startswith(mono_prefix + '+') for family in matched), (label, matched, mono_prefix))
+        # Unsupported glyph inside combined bold italic must reject atomically without touching previous output.
+        before = pdf.read_bytes()
+        self.source('index.adoc', '= Missing\n\n**__🦄__**\n')
+        result = self.run_build(success=False)
+        self.assertIn('text.coverage_missing', result.stdout + result.stderr)
+        self.assertEqual(pdf.read_bytes(), before)
+
     def test_optional_api_requires_explicit_tool_and_failed_generation_rolls_back(self):
         self.source('index.md','# Home\n'); (self.root/'main.roc').write_text('placeholder')
         output = self.prior()

@@ -38,8 +38,8 @@ SyntaxHighlight :: [].{
 			}
 			$cursor = token.end
 			if token.end > token.start {
-				text = Str.from_utf8(lexed.source.sublist({ start: token.start, len: token.end - token.start }))
-				if text.is_err() {
+				chunk = Str.from_utf8(lexed.source.sublist({ start: token.start, len: token.end - token.start }))
+				if chunk.is_err() {
 					return plain(source)
 				}
 				span = { start: token.start, end: token.end, category: RocSyntax.highlight_category(token.kind) }
