@@ -30,35 +30,45 @@ def make_bundle(
     source_sha: str = "a" * 40,
     run_id: str = "555",
     attempt: str = "1",
-    builder_id: str = v.HOSTED_BUILDER_ID,
+    builder_id: str | None = None,
+    runner_environment: str | None = "github-hosted",
     build_type: str = v.WORKFLOW_BUILD_TYPE,
     predicate_type: str = v.SLSA_PROVENANCE_V1,
     statement_type: str = v.INTOTO_STATEMENT_TYPE,
 ) -> dict:
     repo_url = f"{server}/{repository}"
+    effective_builder_id = f"{repo_url}/{workflow_path}@{ref}" if builder_id is None else builder_id
+    build_definition = {
+        "buildType": build_type,
+        "externalParameters": {
+            "workflow": {
+                "ref": ref,
+                "repository": repo_url,
+                "path": workflow_path,
+            }
+        },
+        "resolvedDependencies": [
+            {
+                "uri": f"git+{repo_url}@{ref}",
+                "digest": {"gitCommit": source_sha},
+            }
+        ],
+    }
+    if runner_environment is not None:
+        build_definition["internalParameters"] = {
+            "github": {
+                "event_name": "workflow_dispatch",
+                "runner_environment": runner_environment,
+            }
+        }
     statement = {
         "_type": statement_type,
         "subject": subjects,
         "predicateType": predicate_type,
         "predicate": {
-            "buildDefinition": {
-                "buildType": build_type,
-                "externalParameters": {
-                    "workflow": {
-                        "ref": ref,
-                        "repository": repo_url,
-                        "path": workflow_path,
-                    }
-                },
-                "resolvedDependencies": [
-                    {
-                        "uri": f"git+{repo_url}@{ref}",
-                        "digest": {"gitCommit": source_sha},
-                    }
-                ],
-            },
+            "buildDefinition": build_definition,
             "runDetails": {
-                "builder": {"id": builder_id},
+                "builder": {"id": effective_builder_id},
                 "metadata": {
                     "invocationId": f"{repo_url}/actions/runs/{run_id}/attempts/{attempt}"
                 },
@@ -262,6 +272,9 @@ class ToolsProvenanceTests(unittest.TestCase):
             ({"run_id": "999"}, "invocationId differs"),
             ({"attempt": "2"}, "invocationId differs"),
             ({"builder_id": "https://github.com/actions/runner/self-hosted"}, "hosted-runner policy"),
+            ({"runner_environment": "self-hosted"}, "hosted-runner policy"),
+            ({"runner_environment": None}, "hosted-runner policy"),
+            ({"builder_id": v.HOSTED_BUILDER_ID, "runner_environment": "self-hosted"}, "hosted-runner policy"),
             ({"build_type": "https://example.invalid/custom"}, "unexpected buildType"),
             ({"predicate_type": "https://slsa.dev/provenance/v0.2"}, "not SLSA provenance v1"),
             ({"statement_type": "https://in-toto.io/Statement/v0.1"}, "not an in-toto v1 statement"),
@@ -271,6 +284,10 @@ class ToolsProvenanceTests(unittest.TestCase):
                 self.write_bundle(subjects, **kwargs)
                 with self.assertRaisesRegex(ValueError, reason):
                     self.verify_bundle()
+
+        # Legacy hosted builder ID without internalParameters.github.runner_environment also verifies.
+        self.write_bundle(subjects, builder_id=v.HOSTED_BUILDER_ID, runner_environment=None)
+        self.verify_bundle()
 
     def test_publication_retry_consumes_earlier_build_attempt(self):
         # Build ran on attempt 1; publish is retried on attempt 2.
