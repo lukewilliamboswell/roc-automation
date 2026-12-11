@@ -97,7 +97,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(page.heading_ids, (fixture/'expected.ids').read_text(encoding='utf-8').splitlines())
         reference.prepare_docs(self.root, output_directory='.reference')
         verify.check(self.root/'.reference', site, self.root/'.docs-out/manual.pdf',
-                     independent_reader=bool(shutil.which('pdftotext')), markdown=True)
+                     independent_reader=bool(shutil.which('pdftotext') and shutil.which('pdfinfo')), markdown=True)
 
     def test_authored_heading_attributes_match_expected_fixture_across_publications(self):
         fixture = Path(__file__).parent/'fixtures/heading-attributes'
@@ -110,7 +110,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(page.heading_ids, (fixture/'expected.ids').read_text(encoding='utf-8').splitlines())
         reference.prepare_docs(self.root, output_directory='.reference')
         verify.check(self.root/'.reference', site, self.root/'.docs-out/manual.pdf',
-                     independent_reader=bool(shutil.which('pdftotext')), markdown=True)
+                     independent_reader=bool(shutil.which('pdftotext') and shutil.which('pdfinfo')), markdown=True)
 
     def test_legacy_tagged_selection_keeps_unrelated_markers_and_blank_line_dedent(self):
         original = '# tag::body[]\n  keep\n  # tag::other[]\n  inner\n \n  # end::other[]\n  end\n# end::body[]\n'
@@ -126,7 +126,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(origin['selected_sha256'], hashlib.sha256(expected.encode()).hexdigest())
         reference.prepare_docs(self.root, output_directory='.reference')
         verify.check(self.root/'.reference', site, self.root/'.docs-out/manual.pdf',
-                     independent_reader=bool(shutil.which('pdftotext')), markdown=True)
+                     independent_reader=bool(shutil.which('pdftotext') and shutil.which('pdfinfo')), markdown=True)
 
     def test_checked_csv_output_line_selections_keep_provenance_and_publications(self):
         fixture = Path(__file__).parent/'fixtures/compatibility/csv-guide.expected'
@@ -147,7 +147,7 @@ class RepositoryTests(unittest.TestCase):
                                          'selected_sha256': hashlib.sha256(expected.encode()).hexdigest()})
                 reference.prepare_docs(self.root, output_directory=f'.reference-{i}')
                 verify.check(self.root/f'.reference-{i}', site, self.root/'.docs-out/manual.pdf',
-                             independent_reader=bool(shutil.which('pdftotext')), markdown=True)
+                             independent_reader=bool(shutil.which('pdftotext') and shutil.which('pdfinfo')), markdown=True)
 
     def test_invalid_line_selection_preserves_previous_publication(self):
         self.source('sample.expected', 'first\nsecond\n')
@@ -479,7 +479,7 @@ class RepositoryTests(unittest.TestCase):
                 for asset in manifest['assets']:
                     self.assertEqual(hashlib.sha256((self.root/'.docs-prepared'/asset['svg']).read_bytes()).hexdigest(),asset['svg_sha256'])
                 shutil.rmtree(self.root/'.docs-prepared')
-                if shutil.which('pdftotext'):
+                if shutil.which('pdftotext') and shutil.which('pdffonts') and shutil.which('pdfimages'):
                     text = subprocess.check_output(['pdftotext', str(site/'manual.pdf'), '-'], text=True)
                     for label in ['Start','Done','Request','Reply','CUSTOMER','ORDER','Worker','Task','Idle','Working']:
                         self.assertIn(label,text)
