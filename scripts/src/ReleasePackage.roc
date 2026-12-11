@@ -1,4 +1,5 @@
 import GitHub
+import ReleaseNotes
 
 ## Names, URLs and notes of what a Roc package release publishes. This module
 ## has no effects, so every rule here is covered by the `expect` tests below
@@ -304,29 +305,14 @@ ReleasePackage := [].{
 	notes_title = |pkg, version| "= ${pkg.name} ${version}"
 
 	## Render authored AsciiDoc notes as the Markdown body of a GitHub release,
-	## with each bundle's placeholder replaced by its URL. The notes must open
-	## with `title`, use every placeholder, and leave no other `{...-url}`
-	## unresolved. Only what release notes use is converted: headings, source
-	## blocks and links. Paragraphs, lists and `code` read the same in both.
-	render_notes : Str, { title : Str, urls : List({ placeholder : Str, url : Str }) } -> Try(Str, [WrongTitle(Str), UnusedPlaceholder(Str), UnresolvedPlaceholder(Str), UnclosedBlock])
-	render_notes = |source, { title, urls }|
-		match Str.split_on(source, "\n") {
-			[first, .. as body] if first == title => {
-				for binding in urls {
-					if !source.contains(binding.placeholder) {
-						return Err(UnusedPlaceholder(binding.placeholder))
-					}
-				}
-				replaced = body.map(|line| urls.fold(line, |text, binding| Str.replace_each(text, binding.placeholder, binding.url)))
-				lines = convert(replaced, Prose, [])?
-				match lines.keep_oks(unresolved) {
-					[name, ..] => Err(UnresolvedPlaceholder(name))
-					[] => Ok("${Str.join_with(lines, "\n").trim()}\n")
-				}
-			}
-			[first, ..] => Err(WrongTitle(first))
-			[] => Err(WrongTitle(""))
-		}
+	## with each bundle's placeholder replaced by its URL. Delegates directly
+	## to `ReleaseNotes.render` so whole-build releases and standalone
+	## `render-notes` share the exact same conversion and validation rules.
+	render_notes : Str, { title : Str, urls : List({ placeholder : Str, url : Str }) } -> Try(Str, ReleaseNotes.Error)
+	render_notes = |source, { title, urls }| {
+		bindings = urls.map(|entry| { name: entry.placeholder.drop_prefix("{").drop_suffix("}"), value: entry.url })
+		ReleaseNotes.render(source, { title, bindings, xref_base: Err(Missing) })
+	}
 
 	## The closing section of the notes: what the release was built and tested
 	## with. No header pins the package compiler, so this is where a release
@@ -361,61 +347,6 @@ safe_components = |parts|
 			GitHub.is_plain(part, "-._") and part != "." and part != ".." and !part.ends_with(".") and !["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"].contains(upper)
 		},
 	)
-
-convert : List(Str), [Prose, Block], List(Str) -> Try(List(Str), [UnclosedBlock])
-convert = |lines, state, out|
-	match (state, lines) {
-		(Prose, []) => Ok(out)
-		(Block, []) => Err(UnclosedBlock)
-		(Block, ["----", .. as rest]) => convert(rest, Prose, out.append("```"))
-		(Block, [line, .. as rest]) => convert(rest, Block, out.append(line))
-		(Prose, [declared, "----", .. as rest]) if declared.starts_with("[source") => convert(rest, Block, out.append("```${language(declared)}"))
-		(Prose, ["----", .. as rest]) => convert(rest, Block, out.append("```"))
-		(Prose, [line, .. as rest]) => convert(rest, Prose, out.append(links(heading(line))))
-	}
-
-# `[source,roc]` names its language second.
-language = |declared|
-	match Str.split_on(declared.drop_prefix("[").drop_suffix("]"), ",") {
-		[_, name, ..] => name.trim()
-		_ => ""
-	}
-
-# Release notes are a chapter of the manual, so their sections start at `==`.
-heading = |line|
-	if line.starts_with("=== ") {
-		"### ${line.drop_prefix("=== ")}"
-	} else if line.starts_with("== ") {
-		"## ${line.drop_prefix("== ")}"
-	} else {
-		line
-	}
-
-# AsciiDoc writes a link as `https://example.com[text]`.
-links = |line|
-	match Str.split_first(line, "https://") {
-		Ok({ before, after }) =>
-			match Str.split_first(after, "[") {
-				Ok({ before: address, after: rest }) if !address.contains(" ") =>
-					match Str.split_first(rest, "]") {
-						Ok({ before: text, after: remainder }) => "${before}[${text}](https://${address})${links(remainder)}"
-						Err(_) => line
-					}
-				_ => "${before}https://${links(after)}"
-			}
-		Err(_) => line
-	}
-
-# The name of a `{...-url}` placeholder still in `line`.
-unresolved = |line|
-	match Str.split_first(line, "-url}") {
-		Ok({ before, .. }) =>
-			match Str.split_last(before, "{") {
-				Ok({ after, .. }) if !after.contains(" ") => Ok("{${after}-url}")
-				_ => Err(Resolved)
-			}
-		Err(_) => Err(Resolved)
-	}
 
 numbers = |version| Str.split_on(version, ".").map(|part| U64.from_str(part).ok_or(0))
 
@@ -518,7 +449,7 @@ expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\nNothing to install.\n",
 expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\n{package-url} and {tzdb-url}\n", release) == Err(UnresolvedPlaceholder("{tzdb-url}"))
 expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\n{package-url} and {tzdb-url}\n", { ..release, urls: release.urls.append({ placeholder: "{tzdb-url}", url: "https://example.com/Z.tar.zst" }) }) == Ok("https://example.com/Abc.tar.zst and https://example.com/Z.tar.zst\n")
 expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\n{package-url}\n", { ..release, urls: release.urls.append({ placeholder: "{tzdb-url}", url: "https://example.com/Z.tar.zst" }) }) == Err(UnusedPlaceholder("{tzdb-url}"))
-expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\n{package-url}\n\n----\nnever closed\n", release) == Err(UnclosedBlock)
+expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\n{package-url}\n\n----\nnever closed\n", release) == Err(UnclosedBlock("----"))
 expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\n----\n{package-url}\n----\n", release) == Ok("```\nhttps://example.com/Abc.tar.zst\n```\n")
 expect ReleasePackage.render_notes("", release) == Err(WrongTitle(""))
 expect ReleasePackage.built_with({ compiler: "nightly-2", automation: "" }) == "## Built with\n\n- Package and examples built and tested with `roc` nightly-2\n"

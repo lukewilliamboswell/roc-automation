@@ -12,9 +12,11 @@ import cli.Stderr
 import cli.Stdout
 import src/AppHeader
 import src/Compatibility
+import src/CompilerContracts
 import src/Examples
 import src/GitHub
 import src/PlatformProfiles
+import src/ReleaseNotes
 import src/ReleasePackage
 
 ## Build and test what a Roc package or platform release publishes. The shared
@@ -33,6 +35,10 @@ import src/ReleasePackage
 ##     release-package test-examples          the working tree's examples against tests/spec.json
 ##     release-package test-examples --update record what the examples print; writes tests/spec.json if it is missing
 ##     release-package test-archive           the examples archive in dist/, unchanged, against the bundles in dist/
+##     release-package render-notes SOURCE --output FILE --title TITLE [--bind NAME=VALUE]... [--xref-base URL]
+##                                            render authored AsciiDoc release notes to deterministic GitHub Markdown
+##     release-package check-compiler-contracts SPEC --output DIR
+##                                            verify positive controls and negative compiler rejection cases with preserved diagnostics
 ##
 ## `roc bundle`, `roc docs`, `roc bump`, `roc check` and `roc build` do the work;
 ## this utility fixes the order, the names and the checks between them. A
@@ -61,7 +67,9 @@ main! = |args| {
 		["test-examples"] => test_examples!(Compare)
 		["test-examples", "--update"] => test_examples!(Update)
 		["test-archive"] => test_archive!()
-		_ => Err("usage: release-package build VERSION [--platform-bundle DIR | --platform-profiles MANIFEST [--bundles-and-examples-only]] | check-version VERSION [--platform-prefix PREFIX [--previous-url URL]] | test-examples [--update] | test-archive")
+		["render-notes", .. as rest] => render_notes_cli!(rest)
+		["check-compiler-contracts", .. as rest] => check_compiler_contracts!(rest)
+		_ => Err("usage: release-package build VERSION [--platform-bundle DIR | --platform-profiles MANIFEST [--bundles-and-examples-only]] | check-version VERSION [--platform-prefix PREFIX [--previous-url URL]] | test-examples [--update] | test-archive | render-notes SOURCE --output FILE --title TITLE [--bind NAME=VALUE]... [--xref-base URL] | check-compiler-contracts SPEC --output DIR")
 	}
 	match result {
 		Ok({}) => Ok({})
@@ -773,13 +781,9 @@ assemble! = |{ settings, version, prebuilt: assembly_input, directory: output, s
 		return Err("${Path.display(notes_path)} does not exist: write the notes for ${version} and merge them before releasing it")
 	}
 	notes_urls = built.map(|b| { placeholder: b.placeholder, url: b.url })
-	body = match ReleasePackage.render_notes(read!(notes_path)?, { title: ReleasePackage.notes_title(pkg, noted), urls: notes_urls }) {
-		Ok(rendered) => rendered
-		Err(WrongTitle(found)) => return Err("${Path.display(notes_path)} must open with \"${ReleasePackage.notes_title(pkg, noted)}\", not \"${found}\"")
-		Err(UnusedPlaceholder(name)) => return Err("${Path.display(notes_path)} never uses ${name}, so it does not say how to install that package")
-		Err(UnresolvedPlaceholder(name)) => return Err("${Path.display(notes_path)} uses ${name}, which this release has no URL for")
-		Err(UnclosedBlock) => return Err("${Path.display(notes_path)} opens a ---- block that it never closes")
-	}
+	expected_title = ReleasePackage.notes_title(pkg, noted)
+	body = ReleasePackage.render_notes(read!(notes_path)?, { title: expected_title, urls: notes_urls })
+		.map_err(|err| ReleaseNotes.describe_error(Path.display(notes_path), expected_title, err))?
 	notes = Path.join(output, "release-notes.md")
 	write!(notes, "${body}\n${ReleasePackage.built_with({ compiler: compiler_version!(compiler)?, automation: settings.automation })}")?
 	say!("NOTES ${Path.display(notes)} from ${Path.display(notes_path)}")?
@@ -1076,4 +1080,185 @@ test_archive! = || {
 	}
 	ran = Examples.execute!({ compiler: settings.compiler, root: suite_root, suite, dependencies: urls, setup: { directory: settings.directory, cache, environment: [], environment_text: "[]" }, case_timeout_ms: settings.case_timeout_ms, source: Served(served), retry_dependency_fetch: Bool.False, mode: Compare, first_number: 1 })?
 	verdict!(ran, "Archived examples against the bundles")
+}
+
+## Render authored AsciiDoc release notes directly to deterministic GitHub
+## Markdown without building bundles, invoking the package compiler, or
+## contacting GitHub. Shares the exact same `ReleaseNotes` engine as `build`.
+render_notes_cli! : List(Str) => Try({}, Str)
+render_notes_cli! = |args| {
+	parsed = ReleaseNotes.parse_args(args)?
+	source_path = Path.utf8(parsed.source)
+	match Path.type!(source_path) {
+		Ok(IsFile) => {}
+		Err(PathErr(NotFound, _)) => return Err("${parsed.source} does not exist")
+		_ => return Err("${parsed.source} is not a regular file")
+	}
+	output_path = Path.utf8(parsed.output)
+	match Path.type!(output_path) {
+		Err(PathErr(NotFound, _)) | Ok(IsFile) => {}
+		_ => return Err("${parsed.output} exists and is not a regular file")
+	}
+	source = read!(source_path)?
+	rendered = ReleaseNotes.render(source, { title: parsed.title, bindings: parsed.bindings, xref_base: parsed.xref_base })
+		.map_err(|err| ReleaseNotes.describe_error(parsed.source, parsed.title, err))?
+	output_parent = parent(parsed.output)
+	if output_parent != "." and output_parent != "" {
+		mkdir!(Path.utf8(output_parent))?
+	}
+	write!(output_path, rendered)?
+	say!("NOTES ${parsed.output} from ${parsed.source}")
+}
+
+## Verify compiler rejection contracts with paired or shared positive controls.
+## Evaluates the full inventory without stopping on the first failure and
+## preserves sources, raw streams, classifications and `report.json` in DIR.
+check_compiler_contracts! : List(Str) => Try({}, Str)
+check_compiler_contracts! = |args| {
+	parsed = CompilerContracts.parse_args(args)?
+	compiler = optional!("RP_COMPILER", "roc")?
+	case_timeout_ms = match U64.from_str(optional!("RP_CASE_TIMEOUT_MS", "10000")?) {
+		Ok(value) if value > 0 and value <= 300_000 => value
+		_ => return Err("RP_CASE_TIMEOUT_MS must be 1–300000 milliseconds")
+	}
+	spec_file = Path.utf8(parsed.spec)
+	match Path.type!(spec_file) {
+		Ok(IsFile) => {}
+		Err(PathErr(NotFound, _)) => return Err("${parsed.spec} does not exist")
+		_ => return Err("${parsed.spec} is not a regular file")
+	}
+	spec = CompilerContracts.parse_spec(read!(spec_file)?)?
+	for control in spec.controls {
+		require_safe_regular_file!(control.path)?
+	}
+	for entry in spec.cases {
+		require_safe_regular_file!(entry.path)?
+	}
+	require_safe_output_dir!(parsed.output)?
+
+	output_dir = Path.utf8(parsed.output)
+	cache = Path.utf8(optional!("XDG_CACHE_HOME", "${optional!("HOME", "/tmp")?}/.cache")?)
+	setup : Examples.Setup
+	setup = { directory: output_dir, cache, environment: [], environment_text: "[]" }
+
+	version_ran = Examples.run_command!(setup, [compiler, "version"], Path.utf8("."), [], 30_000)?
+	if version_ran.status != "exited" or version_ran.code != 0 {
+		return Err("cannot run compiler ${compiler} version (status: ${version_ran.status}, code: ${version_ran.code.to_str()})")
+	}
+	compiler_version = Str.from_utf8_lossy(version_ran.stdout).trim().drop_prefix("Roc compiler version ")
+
+	mkdir!(output_dir)?
+
+	var $control_reports = []
+	for control in spec.controls {
+		argv = [compiler, "check", "--no-cache", control.path]
+		ran = Examples.run_command!(setup, argv, Path.utf8("."), [], case_timeout_ms)?
+		source_bytes = Path.read_bytes!(Path.utf8(control.path)).map_err(|_| "cannot read ${control.path}")?
+		entry_rel = "controls/${control.name}"
+		entry_dir = Path.join(output_dir, entry_rel)
+		mkdir!(entry_dir)?
+		Path.write_bytes!(Path.join(entry_dir, "source.roc"), source_bytes).map_err(|_| "cannot preserve source for control ${control.name}")?
+		Path.write_bytes!(Path.join(entry_dir, "stdout.log"), ran.stdout).map_err(|_| "cannot preserve stdout for control ${control.name}")?
+		Path.write_bytes!(Path.join(entry_dir, "stderr.log"), ran.stderr).map_err(|_| "cannot preserve stderr for control ${control.name}")?
+		files = { source: "${entry_rel}/source.roc", stdout: "${entry_rel}/stdout.log", stderr: "${entry_rel}/stderr.log" }
+		report = CompilerContracts.evaluate_control({
+			control,
+			argv,
+			compiler,
+			compiler_version,
+			timeout_ms: case_timeout_ms,
+			execution: to_contract_execution(ran),
+			files,
+		})
+		write!(Path.join(entry_dir, "result.json"), CompilerContracts.pretty_json(Json.to_str(report)))?
+		$control_reports = $control_reports.append(report)
+		status_tag = if report.passed "PASS" else "FAIL"
+		detail = if report.reason == "" "" else ": ${Compatibility.console(report.reason)}"
+		say!("${status_tag} control ${Compatibility.console(control.name)} (${Compatibility.console(control.path)})${detail}")?
+	}
+
+	var $case_reports = []
+	for entry in spec.cases {
+		control_report = $control_reports.find_first(|c| c.name == entry.control).map_err(|_| "missing evaluated control ${entry.control}")?
+		argv = [compiler, "check", "--no-cache", entry.path]
+		ran = Examples.run_command!(setup, argv, Path.utf8("."), [], case_timeout_ms)?
+		source_bytes = Path.read_bytes!(Path.utf8(entry.path)).map_err(|_| "cannot read ${entry.path}")?
+		entry_rel = "cases/${entry.name}"
+		entry_dir = Path.join(output_dir, entry_rel)
+		mkdir!(entry_dir)?
+		Path.write_bytes!(Path.join(entry_dir, "source.roc"), source_bytes).map_err(|_| "cannot preserve source for case ${entry.name}")?
+		Path.write_bytes!(Path.join(entry_dir, "stdout.log"), ran.stdout).map_err(|_| "cannot preserve stdout for case ${entry.name}")?
+		Path.write_bytes!(Path.join(entry_dir, "stderr.log"), ran.stderr).map_err(|_| "cannot preserve stderr for case ${entry.name}")?
+		files = { source: "${entry_rel}/source.roc", stdout: "${entry_rel}/stdout.log", stderr: "${entry_rel}/stderr.log" }
+		report = CompilerContracts.evaluate_case({
+			case_spec: entry,
+			control_report,
+			argv,
+			compiler,
+			compiler_version,
+			timeout_ms: case_timeout_ms,
+			execution: to_contract_execution(ran),
+			files,
+		})
+		write!(Path.join(entry_dir, "result.json"), CompilerContracts.pretty_json(Json.to_str(report)))?
+		$case_reports = $case_reports.append(report)
+		status_tag = if report.passed "PASS" else "FAIL"
+		detail = if report.reason == "" "" else ": ${Compatibility.console(report.reason)}"
+		say!("${status_tag} case ${Compatibility.console(entry.name)} (${Compatibility.console(entry.path)})${detail}")?
+	}
+
+	full_report = CompilerContracts.build_report({
+		spec: parsed.spec,
+		compiler,
+		compiler_version,
+		timeout_ms: case_timeout_ms,
+		controls: $control_reports,
+		cases: $case_reports,
+	})
+	write!(Path.join(output_dir, "report.json"), CompilerContracts.pretty_json(Json.to_str(full_report)))?
+	say!("\nCompiler contracts: ${full_report.controls_passed.to_str()}/${full_report.controls_total.to_str()} controls passed, ${full_report.cases_passed.to_str()}/${full_report.cases_total.to_str()} cases passed")?
+	if full_report.outcome == "passed" {
+		Ok({})
+	} else {
+		Err("compiler contracts failed (${full_report.controls_failed.to_str()} controls failed, ${full_report.cases_failed.to_str()} cases failed); inspect ${parsed.output}/report.json")
+	}
+}
+
+to_contract_execution : Examples.Ran -> CompilerContracts.Execution
+to_contract_execution = |ran| {
+	status: ran.status,
+	signal: ran.signal,
+	error: ran.error,
+	code: ran.code,
+	stdout: Str.from_utf8_lossy(ran.stdout),
+	stderr: Str.from_utf8_lossy(ran.stderr),
+	timed_out: ran.timed_out,
+	limited: ran.limited,
+}
+
+require_safe_regular_file! : Str => Try({}, Str)
+require_safe_regular_file! = |path| {
+	for prefix in CompilerContracts.parent_prefixes(path) {
+		match Path.type!(Path.utf8(prefix)) {
+			Ok(IsDir) => {}
+			Err(PathErr(NotFound, _)) => return Err("${path} does not exist")
+			_ => return Err("${prefix} is not a real directory")
+		}
+	}
+	match Path.type!(Path.utf8(path)) {
+		Ok(IsFile) => Ok({})
+		Err(PathErr(NotFound, _)) => Err("${path} does not exist")
+		_ => Err("${path} is not a regular file")
+	}
+}
+
+require_safe_output_dir! : Str => Try({}, Str)
+require_safe_output_dir! = |path| {
+	for prefix in CompilerContracts.parent_prefixes(path).append(path) {
+		match Path.type!(Path.utf8(prefix)) {
+			Ok(IsDir) | Err(PathErr(NotFound, _)) => {}
+			_ => return Err("--output path component ${prefix} exists and is not a real directory")
+		}
+	}
+	Ok({})
 }
