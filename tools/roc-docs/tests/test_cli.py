@@ -45,7 +45,7 @@ class RendererTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup); self.root = Path(self.tmp.name)
     def run_doc(self, source, *options, name='out', expect=0):
-        path = self.root / (name + '.md'); path.write_text(source)
+        path = self.root / (name + '.md'); path.write_text(source, encoding='utf-8', newline='')
         output = self.root / name
         result = subprocess.run([BINARY, 'render', str(path), str(output), *options], capture_output=True, text=True,
                                 env={**os.environ, 'PATH': '/nonexistent'}, timeout=45)
@@ -63,7 +63,7 @@ class RendererTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(root.find('{http://www.w3.org/2000/svg}metadata').text.encode()).hexdigest(), '262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a')
             self.assertIn(b'data:font/ttf;base64,',data)
             self.assertEqual(data,(two/name).read_bytes())
-            self.assertIn(name,(one/'index.html').read_text())
+            self.assertIn(name,(one/'index.html').read_text(encoding='utf-8'))
         self.assertEqual((one/'manual.pdf').read_bytes(),(two/'manual.pdf').read_bytes())
 
     def test_metadata_code_links_and_determinism(self):
@@ -71,7 +71,7 @@ class RendererTests(unittest.TestCase):
         source = '# Example {#home}\n\n[Local](#home) [Other](https://example.com/chapter.html#details)\n\n```roc\n' + code + '```\n'
         args = ('--title', 'Project <&> manual', '--author', 'Contributors', '--version', '2.7', '--language', 'en-AU', '--pdf-filename', 'project.pdf')
         one, _ = self.run_doc(source, *args, name='one'); two, _ = self.run_doc(source, *args, name='two')
-        html = (one / 'index.html').read_text(); page = Page(html)
+        html = (one / 'index.html').read_text(encoding='utf-8'); page = Page(html)
         self.assertEqual(page.code, [code]); self.assertIn('home', page.ids); self.assertIn('https://example.com/chapter.html#details', page.links)
         self.assertIn('project.pdf', page.links); self.assertIn('syntax-string', ' '.join(page.syntax)); self.assertIn('Project &lt;&amp;&gt; manual', html)
         self.assertEqual((one / 'project.pdf').read_bytes(), (two / 'project.pdf').read_bytes())
@@ -94,7 +94,7 @@ class RendererTests(unittest.TestCase):
                 self.assertEqual(page.code, [code.replace('\r\n','\n')]); self.assertTrue(page.syntax)
     def test_chrome_ids_do_not_collide_with_authored_headings(self):
         output, _ = self.run_doc('# Content {#content}\n\n## TOC {#toc}\n', '--html-only')
-        page = Page((output/'index.html').read_text())
+        page = Page((output/'index.html').read_text(encoding='utf-8'))
         self.assertEqual(len(page.ids), len(set(page.ids)))
         self.assertIn('content', page.ids); self.assertIn('toc', page.ids)
         self.assertIn('#content-navigation', page.links)
@@ -120,7 +120,7 @@ class RendererTests(unittest.TestCase):
         self.assertEqual({file.name for file in fonts.iterdir()}, set(expected))
         for name, digest in expected.items():
             self.assertEqual(hashlib.sha256((fonts/name).read_bytes()).hexdigest(), digest, name)
-        html = (output/'index.html').read_text()
+        html = (output/'index.html').read_text(encoding='utf-8')
         self.assertEqual(html.count('@font-face{'), 10)
         self.assertIn('font-family:"Inter"', html)
         self.assertIn('font-family:"Merriweather"', html)
@@ -157,7 +157,7 @@ class RendererTests(unittest.TestCase):
                 self.assertIn('text.coverage_missing', result.stderr)
     def test_unicode_and_duplicate_implicit_anchors(self):
         output, _ = self.run_doc('# Éléphant\n\n## Repeat\n\n## Repeat\n', '--html-only')
-        self.assertEqual(Page((output / 'index.html').read_text()).heading_ids, ['Éléphant', 'repeat', 'repeat-2'])
+        self.assertEqual(Page((output / 'index.html').read_text(encoding='utf-8')).heading_ids, ['Éléphant', 'repeat', 'repeat-2'])
     def test_duplicate_explicit_anchors_reject_before_publication(self):
         output, result = self.run_doc('# One {#same}\n\n## Two {#same}\n', '--html-only', expect=1)
         self.assertFalse(output.exists()); self.assertIn('DuplicateHeadingId', result.stderr)
@@ -165,13 +165,13 @@ class RendererTests(unittest.TestCase):
         png = self.root / 'tiny.png'; rgb = self.root / 'tiny.rgb'; rgb.write_bytes(b'\xff\0\0'); png.write_bytes(png_bytes(1, 1, rgb.read_bytes()))
         output, _ = self.run_doc('# Images\n\n![Red square](images/red.png)\n', '--asset', 'images/red.png', str(png), str(rgb), '1', '1')
         self.assertEqual((output / 'images/red.png').read_bytes(), png.read_bytes())
-        self.assertEqual(Page((output / 'index.html').read_text()).images[0]['alt'], 'Red square')
+        self.assertEqual(Page((output / 'index.html').read_text(encoding='utf-8')).images[0]['alt'], 'Red square')
     def test_complex_lists_preserve_nested_source_and_figure(self):
         png = self.root / 'nested.png'; png.write_bytes(png_bytes(1, 1, b'\x12\x34\x56'))
         code = 'marker = "nested source"\n'
         source = '# Lists\n\n1. First\n\n   ```roc\n   ' + code + '   ```\n\n2. ![Pixel](pixel.png)\n'
         output, _ = self.run_doc(source, '--image', 'pixel.png', str(png))
-        page = Page((output / 'index.html').read_text())
+        page = Page((output / 'index.html').read_text(encoding='utf-8'))
         self.assertEqual(page.code, [code]); self.assertEqual(len(page.images), 1)
         if shutil.which('pdftotext'):
             text = subprocess.check_output(['pdftotext', str(output / 'manual.pdf'), '-'], text=True)
@@ -200,11 +200,11 @@ class RendererTests(unittest.TestCase):
         png = self.root / 'tiny.png'; rgb = self.root / 'tiny.rgb'; rgb.write_bytes(b'\xff\0\0'); png.write_bytes(png_bytes(1, 1, rgb.read_bytes()))
         href = 'images/x" onerror="run.png'
         output, _ = self.run_doc('# Images\n\n![Red](<' + href + '>)\n', '--html-only', '--asset', href, str(png), str(rgb), '1', '1')
-        image = Page((output / 'index.html').read_text()).images[0]
+        image = Page((output / 'index.html').read_text(encoding='utf-8')).images[0]
         self.assertEqual(image, {'src': href, 'alt': 'Red'})
     def test_nested_heading_ids_are_unique_and_explicit_duplicates_reject(self):
         output, _ = self.run_doc('# Repeat\n\n> ## Repeat\n', '--html-only', name='nested')
-        self.assertEqual(Page((output / 'index.html').read_text()).heading_ids, ['repeat', 'repeat-2'])
+        self.assertEqual(Page((output / 'index.html').read_text(encoding='utf-8')).heading_ids, ['repeat', 'repeat-2'])
         output, _ = self.run_doc('# One {#same}\n\n> ## Two {#same}\n', '--html-only', name='duplicate-nested', expect=1)
         self.assertFalse(output.exists())
     def test_deep_documents_reject_before_publication(self):
@@ -218,9 +218,9 @@ class RendererTests(unittest.TestCase):
             with self.subTest(name=name):
                 output, _ = self.run_doc(source, name=name, expect=1); self.assertFalse(output.exists())
     def test_existing_output_preserved(self):
-        output = self.root / 'out'; output.mkdir(); (output / 'sentinel').write_text('keep')
+        output = self.root / 'out'; output.mkdir(); (output / 'sentinel').write_text('keep', encoding='utf-8', newline='')
         self.run_doc('# Header\n', expect=1)
-        self.assertEqual((output / 'sentinel').read_text(), 'keep')
+        self.assertEqual((output / 'sentinel').read_text(encoding='utf-8'), 'keep')
     def test_invalid_cli_and_asset_paths(self):
         for name, options in [('unknown', ['--wat','x']), ('dpi-low', ['--pdf-image-dpi','71']), ('dpi-high', ['--pdf-image-dpi','301']), ('dpi-bad', ['--pdf-image-dpi','no']), ('pdf', ['--pdf-filename','../bad.pdf']), ('asset', ['--asset','../bad.png','x','y','1','1']), ('mode', ['--pdf-only','--html-only'])]:
             with self.subTest(name=name):
@@ -362,7 +362,7 @@ class RendererTests(unittest.TestCase):
                     self.assertIn(line.strip(), text)
                 svg = self.root/(language + '.svg')
                 subprocess.run(['pdftocairo', '-svg', '-f', '2', '-l', '2', str(pdf), str(svg)], check=True, capture_output=True)
-                colours = [tuple(float(component) * 2.55 for component in match) for match in re.findall(r'rgb\(([\d.]+)%,\s*([\d.]+)%,\s*([\d.]+)%\)', svg.read_text())]
+                colours = [tuple(float(component) * 2.55 for component in match) for match in re.findall(r'rgb\(([\d.]+)%,\s*([\d.]+)%,\s*([\d.]+)%\)', svg.read_text(encoding='utf-8'))]
                 green = any(all(abs(a-b) < 1 for a,b in zip(colour, (36,99,51))) for colour in colours)
                 self.assertEqual(green, language != 'unknown-language', ('PDF string colour/fallback', language))
     @unittest.skipUnless(shutil.which('pdftotext') and shutil.which('pdfinfo') and shutil.which('pdftocairo'), 'Poppler optional independent reader')
@@ -377,7 +377,7 @@ class RendererTests(unittest.TestCase):
         info = subprocess.check_output(['pdfinfo', str(pdf)], text=True); self.assertIn('Tagged:          yes', info)
         svg = self.root / 'source.svg'
         subprocess.run(['pdftocairo', '-svg', '-f', '2', '-l', '2', str(pdf), str(svg)], check=True, capture_output=True)
-        colours = [tuple(float(component) * 2.55 for component in match) for match in re.findall(r'rgb\(([\d.]+)%,\s*([\d.]+)%,\s*([\d.]+)%\)', svg.read_text())]
+        colours = [tuple(float(component) * 2.55 for component in match) for match in re.findall(r'rgb\(([\d.]+)%,\s*([\d.]+)%,\s*([\d.]+)%\)', svg.read_text(encoding='utf-8'))]
         for expected in [(118, 57, 165), (36, 99, 51), (156, 61, 16), (52, 84, 164)]:
             self.assertTrue(any(all(abs(a - b) < 1 for a, b in zip(actual, expected)) for actual in colours), ('Missing PDF source colour', expected))
         structure = subprocess.run(['pdfinfo', '-struct-text', str(pdf)], capture_output=True, text=True, check=True).stdout
