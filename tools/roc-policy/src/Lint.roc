@@ -32,7 +32,10 @@ Lint :: [].{
 		if require_header {
 			return True
 		}
-		p = RocSyntax.parse_bytes(source)
+		if Str.from_utf8(source).is_err() {
+			return True
+		}
+		p = RocSyntax.parse_bytes(source, {})
 		if !complete(p) {
 			return True
 		}
@@ -66,9 +69,15 @@ Lint :: [].{
 			}
 			return $text_issues
 		}
-		p = RocSyntax.parse_bytes(source)
+		if Str.from_utf8(source).is_err() {
+			return [{ rule: "syntax/incomplete", message: "invalid UTF-8 text", start: 0, end: source.len() }]
+		}
+		p = RocSyntax.parse_bytes(source, {})
 		if !complete(p) {
-			at = (p.diagnostics.first() ?? { code: UnexpectedToken, start: 0, end: 0 }).start
+			at = match p.diagnostics.first() {
+				Ok(d) => d.problem.span.start
+				Err(_) => 0
+			}
 			return [issue(p, at, "syntax/incomplete", "analysis incomplete: ${Str.inspect(p.status)}")]
 		}
 		var $issues = []
@@ -101,13 +110,13 @@ Lint :: [].{
 						actual = fields.map(
 							|field| {
 								value = children(p, field).last() ?? field
-								literal = if value.kind == PlatformReference children(p, value).first() ?? value else value
+								literal = if (value.kind == PlatformReference) children(p, value).first() ?? value else value
 								string(p, literal)
 							},
 						)
 						if actual != [Ok(rule.value)] {
 							at = (fields.first() ?? (headers.first() ?? node(p, p.root))).start
-							id = if rule.kind == Dependency "project/dependency" else "project/compiler-pin"
+							id = if (rule.kind == Dependency) "project/dependency" else "project/compiler-pin"
 							$issues = $issues.append(issue(p, at, id, "expected exactly one ${rule.name}: ${Str.inspect(rule.value)}, found ${Str.inspect(actual)}"))
 						}
 					}
@@ -118,7 +127,7 @@ Lint :: [].{
 	}
 }
 
-text_rule = |rule| { kind: if rule.kind == Spelling Spelling else Phrase, channels: rule.channels, forbidden: if rule.kind == Phrase rule.name else "", replacement: rule.value, allow: rule.allow, accepted_identifiers: rule.accepted_identifiers, words: rule.words }
+text_rule = |rule| { kind: if (rule.kind == Spelling) Spelling else Phrase, channels: rule.channels, forbidden: if (rule.kind == Phrase) rule.name else "", replacement: rule.value, allow: rule.allow, accepted_identifiers: rule.accepted_identifiers, words: rule.words }
 
 complete = |p| p.status == Complete and p.consumed and p.diagnostics.is_empty()
 

@@ -34,7 +34,7 @@ TextPolicy :: [].{
 				while byte(comment_bytes, $prefix) == '#' {
 					$prefix = $prefix + 1
 				}
-				$comments = $comments.concat(comment_bytes.map_with_index(|b, index| if index < $prefix ' ' else b))
+				$comments = $comments.concat(comment_bytes.map_with_index(|b, index| if (index < $prefix) ' ' else b))
 			} else if token.kind == Whitespace and !$comments.is_empty() {
 				$comments = $comments.concat(p.source.sublist({ start: token.start, len: token.end - token.start }))
 			} else {
@@ -56,12 +56,12 @@ TextPolicy :: [].{
 
 	## Check prose bytes without requiring Roc syntax (Markdown, AsciiDoc, etc.).
 	check_text : List(U8), Rule -> List(Issue)
-	check_text = |source, rule| if rule.channels.contains(Prose) scan(source, 0, False, rule) else []
+	check_text = |source, rule| if (rule.channels.contains(Prose)) scan(source, 0, False, rule) else []
 }
 
 Word : { text : Str, start : U64, end : U64 }
 
-lower_byte = |b| if b >= 'A' and b <= 'Z' b + 32 else b
+lower_byte = |b| if (b >= 'A' and b <= 'Z') b + 32 else b
 
 fold = |text| Str.from_utf8_lossy(text.to_utf8().map(lower_byte))
 
@@ -114,10 +114,10 @@ scan = |source, offset, identifier, rule| {
 			if !allowed.contains(item.text) {
 				# Explicit single-word rules and repository overrides take precedence.
 				suggestions = if !rule.forbidden.is_empty() {
-					if item.text == fold(rule.forbidden) [rule.replacement] else []
+					if (item.text == fold(rule.forbidden)) [rule.replacement] else []
 				} else {
 					overrides = custom.keep_if(|(key, _)| key == item.text).map(|(_, value)| value)
-					if overrides.is_empty() TypoData.suggestions(item.text) else overrides
+					if (overrides.is_empty()) TypoData.suggestions(item.text) else overrides
 				}
 				if !suggestions.is_empty() {
 					replacement = Str.join_with(suggestions, "' or '")
@@ -170,7 +170,7 @@ scan = |source, offset, identifier, rule| {
 					}
 				}
 				if $matches {
-					message = if rule.replacement.is_empty() "avoid phrase '${rule.forbidden}'" else "replace '${rule.forbidden}' with '${rule.replacement}'"
+					message = if (rule.replacement.is_empty()) "avoid phrase '${rule.forbidden}'" else "replace '${rule.forbidden}' with '${rule.replacement}'"
 					$out = $out.append({ rule: "text/phrase", message, start: offset + first.start - prefix_len, end: offset + last.end + suffix_len })
 				}
 			}

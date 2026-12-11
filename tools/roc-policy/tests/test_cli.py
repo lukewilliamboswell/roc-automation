@@ -471,10 +471,309 @@ class CliTests(unittest.TestCase):
 
     @unittest.skipUnless(COMPILER, "set ROC_POLICY_TEST_COMPILER for actual Roc execution")
     def test_real_roc_main_argument_resolves_package_aliases(self):
-        (self.root / "examples/main.roc").write_text('app [main!] { cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.25.0/CZsY7tYZwR3rj9kYbpaCfxki2yVAaRL8bBwMLvB2xkbA.tar.zst" }\nmain! = |_| Ok({})\n')
+        (self.root / "examples/main.roc").write_text('app [main!] { cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst" }\nmain! = |_| Ok({})\n')
         (self.root / "examples/Helper.roc").write_text("import cli.Stdout\nexpect True\n")
         self.configure('', ', test_roots: ["examples/Helper.roc"], test_main: "examples/main.roc"')
         self.invoke("run-tests", extra=("--compiler", str(Path(COMPILER).resolve())), env=self.compiler_environment())
+
+
+CLI_URL = "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst"
+HTTP_URL = "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst"
+UNDECLARED_URL = "https://example.com/undeclared-bundle.tar.zst"
+
+
+class CheckPinsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def write(self, relative, content):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        return path
+
+    def invoke(self, expected=0, extra=()):
+        result = subprocess.run(
+            [str(BINARY), "check-pins", "--root", str(self.root), *extra],
+            capture_output=True, text=True,
+            env={"PATH": "/nonexistent"}, timeout=90,
+        )
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        return result
+
+    def test_help_documents_check_pins(self):
+        result = subprocess.run(
+            [str(BINARY), "--help"],
+            capture_output=True, text=True,
+            env={"PATH": "/nonexistent"}, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("check-pins", result.stdout)
+        self.assertIn("--blueprint", result.stdout)
+        self.assertIn("--scripts-dir", result.stdout)
+        self.assertIn("--exclude", result.stdout)
+
+    def test_passing_command_and_fetch_blueprint_forms_without_execution(self):
+        self.write("scripts/check.roc", (
+            "#!/usr/bin/env roc-stable\n"
+            f'app [main!] {{ cli: platform "{CLI_URL}", http: "{HTTP_URL}", roc: "0.1.0" }}\n'
+            'main! = |_| Ok({})\n'
+        ))
+        self.write("scripts/src/Helper.roc", 'Helper :: [].{\n\tmeta = { roc: "0.2.0" }\n}\n')
+        self.write("package/main.roc", 'package [Thing] {}\n')
+        self.write("apps/demo/main.roc", (
+            f'app [main!] {{\n\tcli: platform "{CLI_URL}",\n}}\n'
+            'main! = |_| {\n\trecord = { roc: "0.1.0" }\n\tOk({})\n}\n'
+        ))
+        blueprints = [
+            (
+                'app [config] { pf: platform "https://example.com/blueprint.tar.zst" }\n'
+                'config = [\n'
+                '\tEnvironment("dev", [\n'
+                '\t\tCommand("roc-stable", "nix#rocpkgs.0.1.0"),\n'
+                '\t\tRocPackages([\n'
+                f'\t\t\t"{CLI_URL}",\n'
+                f'\t\t\t"{HTTP_URL}",\n'
+                '\t\t]),\n'
+                '\t]),\n'
+                ']\n'
+            ),
+            (
+                'app [config] { pf: platform "https://example.com/blueprint.tar.zst" }\n'
+                'import pf.Recipes\n'
+                'config = [\n'
+                '\tEnvironment("fixed-tools", [\n'
+                '\t\tPrograms([Fetch("roc-stable", Recipes.roc_release("0.1.0"))]),\n'
+                f'\t\tRocPackages(["{CLI_URL}", "{HTTP_URL}"]),\n'
+                '\t]),\n'
+                ']\n'
+            ),
+            (
+                'app [config] { pf: platform "https://example.com/blueprint.tar.zst" }\n'
+                'import pf.Recipes\n'
+                'tooling = { compiler: "0.1.0" }\n'
+                'config = [\n'
+                '\tEnvironment("fixed-tools", [\n'
+                '\t\tProgram("roc-stable", Recipes.roc_release(tooling.compiler)),\n'
+                f'\t\tRocPackages(["{CLI_URL}", "{HTTP_URL}"]),\n'
+                '\t]),\n'
+                ']\n'
+            ),
+        ]
+        for bp in blueprints:
+            with self.subTest(bp=bp.splitlines()[1]):
+                self.write("Blueprint.roc", bp)
+                report = json.loads(self.invoke(extra=("--format", "json")).stdout)
+                self.assertTrue(report["complete"])
+                self.assertEqual(report["evidence"], "compiler-pins")
+                self.assertEqual(report["issues"], [])
+
+        # Fetch / Recipes.roc_nightly form with nightly tag
+        self.write("Blueprint.roc", (
+            'app [config] { pf: platform "https://example.com/blueprint.tar.zst" }\n'
+            'import pf.Recipes\n'
+            'config = [\n'
+            '\tEnvironment("fixed-tools", [\n'
+            '\t\tPrograms([Fetch("roc-stable", Recipes.roc_nightly("nightly-2026-10-18-1df370f"))]),\n'
+            f'\t\tRocPackages(["{CLI_URL}", "{HTTP_URL}"]),\n'
+            '\t]),\n'
+            ']\n'
+        ))
+        self.write("scripts/check.roc", (
+            "#!/usr/bin/env roc-stable\n"
+            f'app [main!] {{ cli: platform "{CLI_URL}", roc: "nightly-2026-10-18-1df370f" }}\n'
+            'main! = |_| Ok({})\n'
+        ))
+        self.invoke()
+
+    def test_unsupported_missing_or_ambiguous_compiler_declarations_exit_2(self):
+        self.write("package/main.roc", "package [A] {}\n")
+        cases = [
+            'config = [Environment("dev", [Expect(["roc"])])]\n',
+            'config = [Environment("dev", [Command("roc-stable", "nix#pkgs.roc")])]\n',
+            'config = [Environment("dev", [Command("roc-stable", "nix#rocpkgs.")])]\n',
+            'config = [Environment("dev", [Fetch("roc-stable", Recipes.file("https://example.com/custom"))])]\n',
+            'config = [Environment("dev", [Fetch("roc-stable", custom_fn())])]\n',
+            (
+                'config = [\n'
+                '\tEnvironment("dev", [Command("roc-stable", "nix#rocpkgs.0.1.0")]),\n'
+                '\tEnvironment("ci", [Programs([Fetch("roc-stable", Recipes.roc_release("0.2.0"))])]),\n'
+                ']\n'
+            ),
+        ]
+        for bp in cases:
+            with self.subTest(bp=bp):
+                self.write("Blueprint.roc", bp)
+                self.invoke(expected=2)
+
+    def test_single_line_and_multi_line_headers_and_body_record_handling(self):
+        self.write("Blueprint.roc", (
+            'config = [Environment("dev", [\n'
+            '\tCommand("roc-stable", "nix#rocpkgs.0.1.0"),\n'
+            f'\tRocPackages(["{CLI_URL}"]),\n'
+            '])]\n'
+        ))
+        single_script = (
+            "#!/usr/bin/env roc-stable\n"
+            f'app [main!] {{ cli: platform "{CLI_URL}", roc: "0.1.0" }}\n'
+            'main! = |_| { roc: "0.2.0" }\n'
+        )
+        multi_script = (
+            "#!/usr/bin/env roc-stable\n"
+            "app [main!] {\n"
+            f'\tcli: platform "{CLI_URL}",\n'
+            '\troc: "0.1.0",\n'
+            "}\n"
+            'main! = |_| { roc: "0.2.0" }\n'
+        )
+        single_product = (
+            f'app [main!] {{ cli: platform "{CLI_URL}" }}\n'
+            'main! = |_| { roc: "0.1.0" }\n'
+        )
+        multi_product = (
+            "app [main!] {\n"
+            f'\tcli: platform "{CLI_URL}",\n'
+            "}\n"
+            'main! = |_| { roc: "0.1.0" }\n'
+        )
+        for s_src, p_src in [(single_script, single_product), (multi_script, multi_product)]:
+            self.write("scripts/run.roc", s_src)
+            self.write("custom/app.roc", p_src)
+            self.invoke()
+
+        # Both single-line and multi-line forbidden product pins fail identically
+        for bad_product in [
+            f'app [main!] {{ cli: platform "{CLI_URL}", roc: "0.1.0" }}\nmain! = |_| Ok({{}})\n',
+            f'app [main!] {{\n\tcli: platform "{CLI_URL}",\n\troc: "0.1.0",\n}}\nmain! = |_| Ok({{}})\n',
+        ]:
+            self.write("custom/app.roc", bad_product)
+            report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
+            self.assertEqual([(i["path"], i["rule"]) for i in report["issues"]], [("custom/app.roc", "pins/no-compiler-pin")])
+
+    def test_discovers_new_top_level_dirs_and_honors_exclusions(self):
+        self.write("Blueprint.roc", (
+            'import pf.Recipes\n'
+            'config = [Environment("dev", [Programs([Fetch("roc-stable", Recipes.roc_release("0.1.0"))])])]\n'
+        ))
+        self.write("brand_new_dir/sub/tool.roc", f'app [main!] {{ cli: platform "{CLI_URL}", roc: "0.1.0" }}\nmain! = |_| Ok({{}})\n')
+        self.write("tests/fixtures/pinned.roc", 'package [Bad] { roc: "0.1.0" }\n')
+        self.write("vendor/third_party.roc", 'platform "v" requires {} exposes [] packages { roc: "0.1.0" } provides {}\n')
+        # Ignored default directories should never trigger findings
+        self.write(".git/pinned.roc", 'package [Ignored] { roc: "0.1.0" }\n')
+        self.write("dist/pinned.roc", 'package [Ignored] { roc: "0.1.0" }\n')
+        self.write("target/pinned.roc", 'package [Ignored] { roc: "0.1.0" }\n')
+        self.write("node_modules/pinned.roc", 'package [Ignored] { roc: "0.1.0" }\n')
+
+        report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
+        paths = [i["path"] for i in report["issues"]]
+        self.assertEqual(paths, ["brand_new_dir/sub/tool.roc", "tests/fixtures/pinned.roc", "vendor/third_party.roc"])
+
+        # Repeatable --exclude globs exclude fixtures and vendor while still catching brand_new_dir
+        report2 = json.loads(self.invoke(
+            expected=1,
+            extra=("--format", "json", "--exclude", "tests/fixtures/**", "--exclude", "vendor/**"),
+        ).stdout)
+        self.assertEqual([i["path"] for i in report2["issues"]], ["brand_new_dir/sub/tool.roc"])
+
+        # Excluding brand_new_dir too makes the repo pass
+        self.invoke(extra=("--exclude", "tests/fixtures/**", "--exclude", "vendor/**", "--exclude", "brand_new_dir/**"))
+
+    def test_reports_all_script_product_and_legacy_file_violations_together(self):
+        self.write("Blueprint.roc", (
+            'config = [Environment("dev", [\n'
+            '\tCommand("roc-stable", "nix#rocpkgs.0.1.0"),\n'
+            f'\tRocPackages(["{CLI_URL}"]),\n'
+            '])]\n'
+        ))
+        self.write("scripts/bad_all.roc", (
+            "#!/usr/bin/env roc\n"
+            f'app [main!] {{\n\tcli: platform "{UNDECLARED_URL}",\n\troc: "0.2.0",\n}}\n'
+            'main! = |_| Ok({})\n'
+        ))
+        self.write("scripts/no_shebang.roc", (
+            f'app [main!] {{ cli: platform "{CLI_URL}" }}\n'
+            'main! = |_| Ok({})\n'
+        ))
+        self.write("apps/pinned.roc", f'app [main!] {{ cli: platform "{CLI_URL}", roc: "0.1.0" }}\nmain! = |_| Ok({{}})\n')
+        self.write(".roc-version", "0.1.0\n")
+        self.write(".github/roc-nightly.json", '{"tag":"0.1.0"}\n')
+
+        result = self.invoke(expected=1, extra=("--format", "json"))
+        report = json.loads(result.stdout)
+        self.assertTrue(report["complete"])
+        observed = [(i["path"], i["rule"]) for i in report["issues"]]
+        self.assertEqual(observed, [
+            (".roc-version", "pins/legacy-file"),
+            (".github/roc-nightly.json", "pins/legacy-file"),
+            ("apps/pinned.roc", "pins/no-compiler-pin"),
+            ("scripts/bad_all.roc", "pins/shebang"),
+            ("scripts/bad_all.roc", "pins/compiler-pin"),
+            ("scripts/bad_all.roc", "pins/roc-packages"),
+            ("scripts/no_shebang.roc", "pins/shebang"),
+            ("scripts/no_shebang.roc", "pins/compiler-pin"),
+        ])
+
+        # Text output includes file-specific diagnostics for each violation
+        text = self.invoke(expected=1).stdout
+        for needle in [
+            ".roc-version:",
+            ".github/roc-nightly.json:",
+            "apps/pinned.roc:",
+            "scripts/bad_all.roc:",
+            "scripts/no_shebang.roc:",
+            UNDECLARED_URL,
+        ]:
+            self.assertIn(needle, text)
+
+    def test_explicit_compiler_blueprint_and_scripts_dir_options(self):
+        # Explicit --compiler without Blueprint.roc passes cleanly
+        self.write("tools/scripts/run.roc", (
+            "#!/usr/bin/env roc-stable\n"
+            f'app [main!] {{ cli: platform "{CLI_URL}", roc: "0.1.0" }}\n'
+            'main! = |_| Ok({})\n'
+        ))
+        self.invoke(extra=("--compiler", "0.1.0", "--scripts-dir", "tools/scripts"))
+
+        # Explicit --blueprint file is read and enforced
+        self.write("alt/Blueprint.roc", (
+            'config = [Environment("dev", [\n'
+            '\tCommand("roc-stable", "nix#rocpkgs.0.1.0"),\n'
+            f'\tRocPackages(["{HTTP_URL}"]),\n'
+            '])]\n'
+        ))
+        report = json.loads(self.invoke(
+            expected=1,
+            extra=("--blueprint", "alt/Blueprint.roc", "--scripts-dir", "tools/scripts", "--format", "json"),
+        ).stdout)
+        self.assertEqual([(i["path"], i["rule"]) for i in report["issues"]], [("tools/scripts/run.roc", "pins/roc-packages")])
+
+    def test_incomplete_syntax_symlinks_and_bad_cli_flags_exit_2(self):
+        self.write("Blueprint.roc", 'config = [Environment("dev", [Command("roc-stable", "nix#rocpkgs.0.1.0")])]\n')
+        self.write("apps/broken.roc", "x = [\n")
+        report = json.loads(self.invoke(expected=2, extra=("--format", "json")).stdout)
+        self.assertFalse(report["complete"])
+        (self.root / "apps/broken.roc").unlink()
+
+        # Symlink inside workspace fails closed unless excluded
+        (self.root / "apps/link").symlink_to(self.root / "apps", target_is_directory=True)
+        self.assertIn("symlink", self.invoke(expected=2).stderr)
+        self.invoke(extra=("--exclude", "apps/link/**"))
+        (self.root / "apps/link").unlink()
+
+        # Invalid option combinations exit 2
+        for bad in [
+            ("--config", "Blueprint.roc"),
+            ("--definition", "repository_policy"),
+            ("--path", "apps/main.roc"),
+            ("--exclude", "[invalid]"),
+            ("--scripts-dir", "../outside"),
+            ("--blueprint", "/abs/Blueprint.roc"),
+            ("--compiler", "bad tag with spaces"),
+        ]:
+            with self.subTest(bad=bad):
+                self.invoke(expected=2, extra=bad)
 
 
 if __name__ == "__main__":

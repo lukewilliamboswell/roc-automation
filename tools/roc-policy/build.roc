@@ -1,6 +1,6 @@
 app [main!] {
-	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.25.0/CZsY7tYZwR3rj9kYbpaCfxki2yVAaRL8bBwMLvB2xkbA.tar.zst",
-	roc: "nightly-2026-10-15-38e6c42",
+	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	roc: "0.1.0",
 }
 
 import cli.Cmd
@@ -14,7 +14,11 @@ import cli.Stderr
 # separate build keeps policy utilities independent of the controller toolchain.
 # Optional argument selects one release system; no arguments build all systems.
 main! = |args| {
-	requested = args.map(OsStr.display)
+	raw_requested = args.map(OsStr.display)
+	requested = match raw_requested {
+		["--", .. as rest] => rest
+		_ => raw_requested
+	}
 	compiler = Env.var_str!("ROC")?
 	Path.create_all!("dist")?
 	release_targets = [
@@ -42,7 +46,7 @@ main! = |args| {
 				"--target=${target.roc}",
 				"--output=${output}",
 			].map(OsStr.from_str),
-		).exec_cmd!()?
+		).call!()?
 	}
 	Ok({})
 }

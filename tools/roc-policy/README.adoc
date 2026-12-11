@@ -17,16 +17,16 @@ dependencies; `src/ConstantData.adoc` documents its supported subset.
 
 == Develop
 
-Use nightly `nightly-2026-10-15-38e6c42`, independently of this repository's
+Use Roc `0.1.0`, independently of this repository's
 controller-tooling compiler. From the repository root:
 
 [source,sh]
 ----
-export ROC=/path/to/nightly-2026-10-15-38e6c42/roc
+export ROC=/path/to/roc-0.1.0/roc
 export ROC_CACHE_DIR=/tmp/roc-policy-cache
 "$ROC" check tools/roc-policy/main.roc
 python3 tools/roc-policy/vendor/typos/verify.py
-for suite in constants public_docs text_policy typo_data test_accounting path_glob sha256 embedded_profiles policy_plan; do
+for suite in constants public_docs text_policy typo_data test_accounting path_glob sha256 embedded_profiles policy_plan compiler_pins; do
     "$ROC" test "tools/roc-policy/test_$suite.roc"
 done
 "$ROC" tools/roc-policy/build.roc -- aarch64-darwin

@@ -1,6 +1,6 @@
 app [main!] {
-	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.25.0/CZsY7tYZwR3rj9kYbpaCfxki2yVAaRL8bBwMLvB2xkbA.tar.zst",
-	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/2.1.0-rc.1/6dvNG3Q2mx53i4YPJN2ZGK98WdXnBMMuceAmDsCq7BEd.tar.zst",
+	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/7.0.0/AQYo9jyEyvvZDqbburZzjF2v1H2Ei1PSsipXYeQypWyh.tar.zst",
 }
 import src/TestAccounting
 main! = |_| Ok({})
@@ -32,7 +32,8 @@ expect TestAccounting.verify_locations(expected, "/root/A.roc", "All (1) tests p
 expect TestAccounting.verify_locations(expected, "A.roc", locations).is_err()
 expect TestAccounting.verify_locations(expected, "/root/A.roc", "PASS: /root/A.roc:nope\nAll (1) tests passed in 1 ms.").is_err()
 expect TestAccounting.verify_locations(expected, "/root/A.roc", "PASS: /root/A.roc:0\nAll (1) tests passed in 1 ms.").is_err()
-expect TestAccounting.verify_locations(expected, "/root/A.roc", "PASS: A.roc:1\nAll (1) tests passed in 1 ms.").is_err()
+expect TestAccounting.verify_locations(expected, "/root/A.roc", "PASS: A.roc:1\nAll (1) tests passed in 1 ms.") == Ok([])
+expect TestAccounting.verify_locations(expected, "/root/A.roc", "PASS: :1\nAll (1) tests passed in 1 ms.").is_err()
 expect TestAccounting.verify_locations(expected, "/root/A.roc", "PASS: /root/A.roc:1").is_err()
 expect TestAccounting.verify_locations({ ..expected, tests: [] }, "/root/A.roc", locations).is_err()
 expect TestAccounting.verify_locations(expected, "/root/colon:A.roc", "PASS: /root/colon:A.roc:1\nAll (1) tests passed in 1 ms.") == Ok([])
