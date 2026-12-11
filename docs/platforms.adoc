@@ -1,73 +1,77 @@
 = Maintain a platform
 
 A platform follows the same model as a package: the same environment, layout,
-examples archive and three workflows, and no compiler pin in the platform or its examples. This
-chapter covers what a platform adds, which is a native host. A host brings
-generated bindings, a target matrix, and build inputs that are too expensive or
-too sensitive to rebuild on every pull request.
+examples archive and three workflows, with no compiler pin in the platform or
+its examples. What a platform adds is a native host, which brings generated bindings,
+a target matrix, and build inputs that are too slow or sensitive to rebuild on
+every pull request.
 
 [#risk-native-targets]
 == Risks and controls for native targets
 
-A cross-compiled host can link but fail on its advertised OS, and stale glue
-can disagree with the compiler's ABI. Treat native execution and interface
-identity as separate evidence. Check generated bindings against the selected
-nightly, bind native inputs to their source and target, and run the exact bundles
-on every supported runner. Include a consumer link/run test rather than relying
-on archive presence. The target matrix establishes those exercised combinations;
-it does not establish that native host code or FFI behavior is memory-safe or
-that every downstream application is compatible.
+A cross-compiled host can link cleanly yet fail on its advertised OS, and stale
+glue can drift from the compiler's ABI. Treat native execution and interface
+identity as separate checks: regenerate bindings against the selected nightly,
+bind native inputs to their source and target, and run the exact bundles on
+every supported runner with a consumer link/run test. Passing the target matrix
+proves those exercised combinations work; it does not prove native host or FFI
+code is memory-safe or that every downstream application is compatible.
 
 == Host bindings
 
-A host is compiled against bindings that `roc glue` generates from
+Hosts compile against bindings that `roc glue` generates from
 `platform/main.roc`: a Zig, Rust or C description of the types and entry points
-the Roc side expects. The compiler generates them, so a new nightly can change
-them when nothing in the repository changed.
+Roc expects. Because the compiler generates them, a new nightly can change them
+even when repository source has not moved.
 
-The bindings are committed. The host build reads the committed file and never
-runs `roc glue` itself, so a host builds the same way on every runner and a
-reviewer sees every change to the interface as a diff.
+Commit the generated bindings. The host build reads the committed file and never
+runs `roc glue` itself, so every runner builds the same interface and reviewers
+see every ABI change as a normal diff.
 
 === Check the bindings in pull-request CI
 
-`ci.yml` has one job that regenerates the bindings with the latest nightly and
+`ci.yml` includes a job that regenerates bindings with the latest nightly and
 requires the committed file to match:
 
-. Obtain the glue specification that belongs to the resolved nightly, from that
-  nightly's source archive, and verify the archive's digest.
+. Fetch the glue specification for the resolved nightly from that nightly's
+  archive and verify its digest.
 . Run `roc glue <spec> <output directory> platform/main.roc` with the latest
   nightly.
 . Run `git diff --exit-code` on the committed bindings.
 
-This check runs on pull requests and on pushes to the default branch. It does
-not run in `nightly.yml`: a released host is fixed, and what
-xref:workflows.adoc#nightly-compatibility[nightly compatibility] asks is whether
-applications still build and run against it.
+This check runs on pull requests and pushes to the default branch, never in
+`nightly.yml`, because a released host is immutable and
+xref:workflows.adoc#nightly-compatibility[nightly compatibility] asks only
+whether applications still build and run against it.
 
-The job is part of the required aggregate check. When a nightly changes the
-generated bindings, every open pull request fails this job until the bindings
-are upgraded. That is intended: the default branch should not accept changes on
-top of an interface that no longer matches the compiler.
+Include this job in the required aggregate check. When a nightly changes
+generated bindings, open pull requests fail until the bindings are updated,
+preventing `main` from accepting code against an out-of-date ABI.
 
 === Upgrade the bindings
 
-Regenerating the bindings is a manual task, because a changed interface usually
-needs host code to change with it.
+Regenerating bindings is manual because interface changes usually require host
+edits too:
 
-. Run the bindings script with its update flag, using the latest nightly.
-. Review the diff. A changed layout or signature needs matching host changes.
+. Run the bindings script with its update flag using the latest nightly.
+. Review the diff and update host code for any changed layout or signature.
 . Build the host for every target and run the examples.
-. Open a pull request containing the bindings and any host changes. Merge after
-  `ci.yml` passes.
-. If the released platform no longer works with the new nightly,
-  `nightly.yml` has already reported it. Release a new platform version.
+. Open a pull request with the bindings and host changes and merge once `ci.yml`
+  passes.
+. If the released platform broke on the new nightly, `nightly.yml` has already
+  flagged it; publish a new platform release.
 
 == Cross-compile once, run on every target
 
-A platform advertises a set of targets, and each workflow validates all of
-them. The usual shape is one builder job that cross-compiles for every target,
-followed by a matrix of runner jobs that execute the result on each one.
+A platform advertises a target list, and CI validates every one of them. The
+standard layout is one builder job that cross-compiles all targets, followed by
+a matrix of runner jobs that execute the exact resulting bundle on each target.
+
+Platforms using this single-builder cross-compile layout can call the shared
+`release-package.yml` workflow directly by setting `platform-build-task`,
+`platform-bundle-dir`, `builder-runner` and `test-runners`. See
+xref:workflows.adoc#a-platform-release-workflow[A platform's release workflow]
+for the exact caller inputs and limits.
 
 .One builder, a matrix of runners
 [mermaid]
@@ -87,141 +91,122 @@ flowchart LR
 
 === The builder job
 
-* One job, on one runner, cross-compiles the host for every supported target.
-  A single toolchain version then produces every host, and the expensive work
-  happens in one place where its cache is easy to manage.
-* It assembles the hosts with the locked linker inputs and bundles once, with
-  the repository's own bundle command. The shared
+* One job on one runner cross-compiles the host for every supported target, so a
+  single toolchain version produces every host and its cache lives in one place.
+* It combines the built hosts with the locked linker inputs and creates the
+  bundle with the repository's own bundle command. The shared
   xref:actions.adoc#release-package-platform[`release-package`] utility then
-  runs the examples against the working tree, and its
-  `build VERSION --platform-bundle DIR` checks that bundle, names it, and writes
-  the examples archive, documentation and notes beside it. `dist/` is uploaded
-  as a workflow artifact.
-* Where a target cannot be cross-compiled, because it needs an SDK or a
-  toolchain that exists on one operating system only, that host is built by a
-  job on that system and handed to the builder as an artifact. This is the
-  exception to plan around, not the default.
+  tests the working-tree examples, and `build VERSION --platform-bundle DIR`
+  checks that bundle, names it and writes the examples archive, documentation and
+  notes beside it before uploading `dist/` as an artifact.
+* When a target cannot be cross-compiled because its SDK or toolchain only runs
+  on one OS, build that host in a dedicated job on that OS and pass it to the
+  builder as an artifact. Plan for that as an exception, not the default.
 
 === The runner jobs
 
 * One job per supported target downloads the bundle and runs applications
-  against it. A runner job never rebuilds the host or the bundle, so every
-  target tests the same bytes, and those are the bytes a release publishes.
-  `blueprint run release-test -- test-archive` runs the archived examples,
-  unchanged, against the bundle served from a loopback address with an empty
-  package cache, as a first user would fetch it. Blueprint and the utility run
-  on Windows too, so the Windows runners use the same task.
-* One aggregate job requires every runner job to have passed. Its name is the
-  required status check.
-* Every target the platform's `targets` section lists has a runner that
-  executes it: `macos-15-intel` for `x64mac`, `macos-15` for `arm64mac`,
-  `ubuntu-24.04` and `ubuntu-24.04-arm` for the Linux targets, `windows-2025`
-  for `x64win`. A target without one is cross-compiled only, and the
-  platform's README says so beside its list of supported targets, so that a
-  user can tell a target that was linked and run from one that only compiled.
+  against it without rebuilding the host or bundle, so every target tests the
+  exact bytes a release will publish. `blueprint run release-test -- test-archive`
+  runs the archived examples unchanged against the bundle served over loopback
+  with an empty package cache, matching a first-time user. Blueprint and
+  `release-package` run natively on Windows as well, so Windows runners execute
+  the same task.
+* An aggregate job requires every runner job to pass and acts as the required
+  status check.
+* Every target listed under `targets` in `platform/main.roc` needs an executing
+  runner: `macos-15-intel` for `x64mac`, `macos-15` for `arm64mac`,
+  `ubuntu-24.04` and `ubuntu-24.04-arm` for Linux targets, and `windows-2025`
+  for `x64win`. Mark any target without a runner as cross-compiled only right
+  beside the supported-targets list in the platform's README.
 
-The purpose of the matrix is narrow: to show that the host and the linker
-inputs for each target link and run correctly there. Cross-compilation proves a
-host compiles for a target; only running on that target proves that it links,
-starts, and talks to the operating system as expected.
+The matrix proves one narrow thing: that the host and linker inputs actually
+link, launch and talk to the operating system on each target. Cross-compilation
+alone only proves the host compiled.
 
 === What the runners run
 
-Run the examples. They exercise the platform through its public API the way an
-application does, and between them they usually reach enough of the host to
-show that a target works. They are already written, already have recorded
-expected output, and are what a user will try first.
+Run the examples. They exercise the public platform API the way real apps do,
+already carry recorded expected outputs, and match what users try first.
 
-Add dedicated tests where the examples leave a gap: a host service no example
-uses, a code path that differs per operating system, a failure that should be
-reported in a particular way. Keep them few and aimed at the host, because
-everything in the matrix runs once per target.
+Add dedicated host tests only where examples leave gaps: an unused host service,
+an OS-specific branch or a specific error path. Keep them lean because every
+matrix test runs once per target.
 
-What does not belong in the matrix is anything that does not depend on the
-target. Unit tests of pure Roc code, formatting and the static checks run once,
-on one runner.
+Leave target-independent work out of the matrix: pure Roc unit tests, formatting
+and static checks run once on a single runner.
 
 === Runner environments
 
-* State each runner's runtime needs in the workflow: a display server, a
-  software GPU, an audio sink, a browser. A simulated environment is reported as
-  simulated; it is not evidence about the real one.
-* An example that can be built but not run on a hosted runner is built and
-  checked, and its expected-output specification records that it is not run.
+* Declare each runner's runtime needs in the workflow (display server, software
+  GPU, audio sink or browser) and label simulated environments as simulated so
+  nobody mistakes them for real hardware evidence.
+* When an example can compile on a hosted runner but cannot run there, still
+  check and build it and record the skip explicitly in its expected-output spec.
 
-The native toolchains come from `Blueprint.roc`, as described in
-xref:environment.adoc#declare-the-environment[Declare the environment], so a
-contributor and every CI job compile the host with the same versions.
+Declare native toolchains in `Blueprint.roc`
+(xref:environment.adoc#declare-the-environment[Declare the environment]) so
+local contributors and CI runners compile hosts with the same versions.
 
 == Several platforms in one repository
 
-A repository that publishes more than one platform, such as a web platform and
-a native platform that share an engine, gives each its own root, its own bundle
-and its own examples archive, as in
+A repository publishing multiple platforms (for instance, a web platform and a
+native platform sharing an engine) gives each its own root, bundle and examples
+archive, following
 xref:workflows.adoc#several-bundles-in-one-release[Several bundles in one release].
-Sharing an engine does not make two platform APIs or their application roots
-interchangeable. Give examples separate roots and package URLs even when they
-share application modules.
+A shared engine never makes two platform APIs or application roots
+interchangeable: keep separate example roots and package URLs even when they
+share helper modules.
 
 == Template repositories
 
-A template's examples are the product: they are what a user copies. A template
-follows the model without exception. Its examples depend on the working tree by
-relative path, and each release's examples archive is the starter a user
-downloads.
+In a template repository, the examples are the product users copy. Follow the
+exact same model: examples depend on the working tree by relative path, and each
+release's examples archive is the starter users download.
 
 == Native build inputs
 
-Platforms need native builds before Roc can link an application, and native
-builds are where CI time goes. A maintainer has a limited budget of runner
-minutes and of patience, and spends it well only by planning what gets built
-when, and by watching how that changes as the project grows. This section is
-about building each thing once, reusing it until it changes, and testing and
-publishing the same bytes.
+Native builds dominate platform CI time. Build each artifact once, reuse it
+until its inputs actually change, and test and publish those exact bytes.
 
 === No binary blobs in the repository
 
-As a general rule, a platform repository does not commit binaries. A committed
-library or object file has no visible origin: a reviewer cannot tell what
-source it came from, what built it, or whether it changed for a reason.
+Do not commit built binaries to a platform repository. A committed library or
+object file hides its source commit, build recipe and reason for changing.
 
-Binaries such as linker inputs are built by their own workflow, independent of
-ordinary CI, and published as an immutable release that carries:
+Build native binaries such as linker inputs in their own workflow outside
+ordinary CI and publish them as an immutable release containing:
 
-* the archives for every supported target;
-* a build-provenance attestation for each of them;
-* the licenses of everything inside; and
-* an SBOM.
+* the `.tar` archives for every supported target;
+* a GitHub build-provenance attestation for each archive, manifest and SBOM
+  sidecar;
+* licenses for everything included; and
+* per-target artifact-bound SBOM sidecars (schema version 3 of
+  `actions/publish-build-inputs`).
 
-The software supply chain can then be followed and verified end to end: from a
-source commit, through the workflow run that built it, to the exact bytes a
-platform links.
+That gives an auditable chain from source commit through workflow run to the
+exact bytes a platform links.
 
-Routine use goes through content hashes. The repository commits a lock that
-names each archive, its release and its SHA-256, and every build verifies the
-bytes against that lock. A hash check is local and fast, it makes the archives
-safe to cache, and it needs no network service. The attestation API is reserved
-for the moments that need it: admitting a new release into the lock, auditing
-one, or an end user who wants to verify what they downloaded. It is not called
-on every build.
-xref:artifact-verification.adoc#separate-admission-from-routine-use[Separate admission from routine use]
-sets out that division.
+Routine builds verify content hashes locally. The repository commits a lock
+naming each archive, release and SHA-256, and every build checks downloaded or
+cached bytes against that lock with
+xref:actions.adoc#fetch-build-inputs[`actions/fetch-build-inputs`]. Local hash
+checks are fast, make caching safe and need no network attestation service.
+Reserve the attestation API for adopting a new release into the lock, auditing
+an existing one or end-user verification; see
+xref:artifact-verification.adoc#separate-admission-from-routine-use[Separate admission from routine use].
 
-There are exceptions. A platform may depend on libraries that another project
-already publishes, for example the prebuilt libraries of a graphics library it
-wraps. Those may be vendored in the repository, so that builds do not make
-repeated network calls on someone else's project. A vendored binary records
-where it came from: the upstream project, the release, the download URL, its
-hash and its license. It is the upstream project's published artifact,
-unmodified, and never something the repository built and then committed.
+One narrow exception applies when a platform wraps prebuilt libraries published
+by another project (such as a graphics library). You may vendor those unmodified
+upstream binaries to avoid hammering third-party hosts in CI, provided you
+record the upstream project, release version, download URL, SHA-256 and license.
+Never commit binaries built by your own repository.
 
 === Two releases, three build steps
 
-A platform's host and its Roc source usually change together and are released
-together: one platform release holds both. Linker inputs are different. They
-change rarely, cost the most to build, and are published as their own release.
-
-So there are two kinds of release, and three things that are built:
+A platform's host and Roc source usually change and ship together in one platform
+release. Linker inputs change rarely, take longest to build and ship in their
+own immutable release.
 
 [cols="1,2,2",options="header"]
 |===
@@ -232,56 +217,54 @@ So there are two kinds of release, and three things that are built:
 | Download the locked archives and verify their hashes. Never rebuild them.
 
 | The host, such as `libhost.a`
-| As part of the platform release
-| Build it in its own job, and skip that job when the host's fingerprint has not changed.
+| Part of the platform release
+| Build in its own job, skipping compilation when the host fingerprint matches cache.
 
 | The platform bundle
-| The platform release: the Roc source with the host and linker inputs
-| Assemble from the outputs above and test. Bundling compiles nothing native.
+| The platform release: Roc source plus host and linker inputs
+| Assemble from the outputs above and test. Bundling compiles no native code.
 |===
 
-The host is not given a release lifecycle of its own. It is given a job of its
-own. The point of the separation is that each step can be skipped when its
-inputs have not changed.
+Giving the host its own fingerprinted job (without a separate release lifecycle)
+lets CI skip each expensive step whenever its inputs stay unchanged.
 
 === Skip what has not changed
 
-Compute a content fingerprint of everything that can affect the host: its
-source, generated bindings, dependency versions, toolchain, target and build
-options. Use the fingerprint as a cache key.
+Hash everything that can affect the host (source files, generated bindings,
+dependency versions, toolchain, target and build flags) and use that fingerprint
+as the cache key:
 
-* When the fingerprint matches a cached build, the host job restores it and
-  finishes in seconds. A pull request that touches only Roc source, examples or
-  documentation compiles no native code.
-* When it does not match, the job builds the host and saves it under the new
+* On a cache hit, the host job restores the archives in seconds, so PRs editing
+  only Roc source, examples or docs compile no native code.
+* On a cache miss, the job rebuilds the host and stores it under the new
   fingerprint.
-* Later jobs take the host as an artifact from that job. They do not know or
-  care whether it was built or restored.
+* Downstream jobs take the host artifact without caring whether it was built or
+  restored.
 
+See
 xref:platforms.adoc#keep-rebuild-selection-narrow-and-complete[Keep rebuild selection narrow and complete]
-says what a fingerprint must include. A cache is storage, not a source of
-trust: restored bytes come from the same repository's own earlier job, and
-anything that crosses a release boundary is verified against a locked hash.
+for what belongs in a fingerprint. Treat cache as storage, never as trust:
+cached hosts come from the same repository's own earlier jobs, and anything
+crossing a release boundary is verified against a locked hash.
 
-Separate steps and caches pay off beyond runner minutes. A failure points at
-the step that failed. A contributor without the native toolchain can still work
-on the Roc side. Review is easier when a pull request shows which step it
-invalidated.
+Separate steps also clarify failures, let contributors edit Roc code without
+installing native toolchains, and make PR diffs immediately show which build
+layer changed.
 
 === Watch what CI costs
 
-Record stage durations and investigate slow routine pull requests. Check for
-fingerprints that include unrelated files, changing cache keys, duplicated
-builds and unnecessary matrix jobs. Run the expensive native matrix when its
-inputs change and before a release; use the cached path for other changes.
+Track stage durations and investigate slow routine PRs. Common culprits are
+over-broad fingerprints, unstable cache keys, duplicate builds and needless
+matrix jobs. Run expensive native rebuilds when their inputs change and before
+releases; keep routine edits on the cached path.
 
-`libhost.a` and `host.lib` are host outputs, not linker-input release assets.
-Operating-system import libraries, runtime libraries, interface stubs and
-resource objects required by `platform/main.roc` are linker inputs, even when
-the platform repository holds their generation recipes. Classify by ownership
-and invalidation, not by the fact that the final link receives the file.
+`libhost.a` and `host.lib` are host outputs, whereas OS import libraries,
+runtime libraries, interface stubs and resource objects required by
+`platform/main.roc` are linker inputs even when the platform repository owns
+their generation recipes. Classify files by ownership and invalidation trigger,
+not by the fact that the final link uses them.
 
-Choose the smallest lifecycle that fits the project:
+Pick the smallest lifecycle that fits the project:
 
 [cols="1,2",options="header"]
 |===
@@ -291,46 +274,44 @@ Choose the smallest lifecycle that fits the project:
 | Bundle source. No native producer.
 
 | Package with a test-only host
-| Build the host in a read-only job of `ci.yml`. It is never published.
+| Build the host in a read-only job of `ci.yml`. Never publish it.
 
 | Platform with a small host and no external inputs
 | Build the host in its own fingerprinted job, bundle once, test the bundle, then publish those bytes.
 
 | Platform with expensive external inputs
-| The same, with the linker inputs released independently and consumed through a reviewed lock.
+| Same flow, with linker inputs released independently and consumed through a reviewed lock.
 |===
 
-An existing binary is not a verified artifact until its build recipe, digest and
-target coverage are established. An explicit source build remains valid.
+An existing binary is unverified until its build recipe, digest and target
+coverage are documented; an explicit source build always remains valid.
 
 == Separate the artifacts by what can invalidate them
 
-All of these files can eventually reach a linker, but they have different owners
-and rebuild triggers. Name the categories explicitly in scripts, locks and docs.
+Although these files all feed into a link, they have distinct owners and rebuild
+triggers. Name each category explicitly in scripts, locks and docs.
 
-[cols=",,",options="header",]
+[cols=",,",options="header"]
 |===
-|Artifact |What it contains |What requires a new build
-|Project host and engine outputs, such as `libhost.a`, `libengine.a` or a Wasm host library |Compiled project implementation for a target |Relevant source, generated inputs, dependency versions, toolchain, target ABI or build options change
-|External linker inputs, such as import libraries, runtime link files and macOS `.tbd` files |The external libraries or interfaces used by the final application link |Their upstream inputs, target contract, generation recipe or required interface catalog changes
-|Roc platform bundle |Platform API source plus the selected target outputs and linker inputs |Package source or selected input bytes change
-|Application root and companion modules |An application targeting a particular platform API and URL |Application source or selected package URL changes
+| Artifact | What it contains | What requires a new build
+| Project host and engine outputs (`libhost.a`, `libengine.a`, Wasm host library) | Compiled project implementation for a target | Relevant source, generated inputs, dependency versions, toolchain, target ABI or build options change
+| External linker inputs (import libraries, runtime link files, macOS `.tbd` files) | External libraries or interfaces needed by final application links | Upstream inputs, target contract, generation recipe or required interface catalog changes
+| Roc platform bundle | Platform API source plus selected host outputs and linker inputs | Package source or selected input bytes change
+| Application root and companion modules | An application targeting a specific platform API and URL | Application source or selected package URL changes
 |===
 
-A host edit can require new host archives while reusing the existing external
-linker inputs. Rebuild an engine archive only when its own inputs change; if a
-producer groups multiple outputs, document that granularity. A new nightly
-invalidates host outputs only when the compiler contributes to their build
-identity; a change to the generated bindings is handled as described in
-xref:platforms.adoc#host-bindings[Host bindings].
+A host edit often needs fresh host archives while keeping existing linker
+inputs untouched. Rebuild an engine archive only when its own inputs change,
+and document the grouping if a producer bundles several outputs. A new nightly
+invalidates host outputs only when the compiler enters their build identity;
+binding changes follow xref:platforms.adoc#host-bindings[Host bindings].
 
-For platforms that package macOS interfaces, review the required catalog before
-generating and validating `.tbd` files. That generation belongs inside the external linker-input
-cycle. When released separately, publish the generated files as immutable inputs.
-For a static host archive, these files normally serve Roc's final link rather
-than host compilation. A producer that itself links executables or shared libraries
-may also consume linker interfaces. Record its actual SDK, headers, interfaces and
-native build tools in its identity; do not assume the host build and the linker inputs have no dependencies.
+When packaging macOS interfaces, review the required symbol catalog before
+generating `.tbd` files inside the external linker-input cycle, and publish them
+as immutable inputs when released separately. Static host archives usually pass
+these interfaces to Roc's final link, though any producer that links executables
+or shared libraries consumes them directly, so record its real SDK, headers,
+interfaces and native tools in its build identity.
 
 [mermaid]
 ....
@@ -344,240 +325,220 @@ flowchart TD
     T --> R[Publish tested bundles and example headers]
 ....
 
-An unresolved symbol during the application link is evidence to investigate.
-Confirm the library, symbol and supported target before changing the catalog;
-missing project symbols, mismatched archives and ABI errors can produce similar
-failures. Do not invent an export or expand the catalog automatically to make a
-test pass. Producer validation can catch mistakes earlier, but a successful host
-build alone does not establish that Roc can link the final application.
+Treat an unresolved symbol during application linking as a bug to diagnose.
+Verify the library, symbol and target before touching the catalog, because
+missing project symbols, mismatched archives and ABI errors look similar. Never
+auto-expand the catalog just to make CI green. Producer checks catch mistakes
+early, but only linking a real Roc application proves the final link succeeds.
 
 == Make content identity the ordinary consumer contract
 
-Commit reviewed lock data with each dependency selection. Include the artifact
-name, target, exact release location, cryptographic digest such as SHA-256, byte
-size, and expected archive contents or extraction boundaries. Record available source
-revision and producer build-input fingerprint separately from the archive digest.
-The fingerprint answers whether a build can be reused; the digest identifies the
-exact bytes a consumer accepts. Neither a version label nor a fingerprint alone
-verifies a downloaded archive.
+Commit reviewed lock data for every dependency selection: artifact name, target,
+exact release location, SHA-256 digest, byte size and extraction boundaries.
+Keep source revision and producer `input_fingerprint` separate from the archive
+digest: the fingerprint decides whether a build is current, while the digest
+authorizes the exact bytes. Neither a version tag nor a fingerprint verifies a
+downloaded file.
 
-Recompute freshness fingerprints where the repository owns or vendors the producer
-inputs, such as its own host source. For external binaries, consumers verify the
-reviewed selection, digest, target and inventory; they need not fetch upstream
-source or install its toolchain to recompute the producer's fingerprint. Recorded
-producer metadata remains a claim subject to the chosen provenance policy.
+Recompute freshness fingerprints for inputs the repository owns or vendors (such
+as host source). For external binaries, verify the reviewed selection, digest,
+target and inventory without pulling upstream source or toolchains to recompute
+the producer's fingerprint; producer metadata stays a claim governed by your
+provenance policy.
 
-Final Roc bundles have a compiler-defined content identity: preserve the hash
-that `roc bundle` puts in the filename, and use one filename in both localhost
-and published URLs. Roc uses its
-base58-encoded BLAKE3 hash to verify the downloaded bundle. An additional SHA-256
-in release metadata is useful but cannot replace that URL hash. See the
+Final Roc bundles carry compiler-defined content identities: keep the base58
+BLAKE3 hash filename that `roc bundle` writes in both loopback and published
+URLs so Roc verifies downloads automatically. An extra SHA-256 in release
+metadata helps operators but never replaces that URL hash (see the
 https://github.com/roc-lang/roc/blob/8d6e3a360087038712d72bc090eaccf586cd83f7/src/bundle/bundle.zig#L266-L275[Roc bundle implementation]
-and https://github.com/roc-lang/roc/blob/8d6e3a360087038712d72bc090eaccf586cd83f7/src/bundle/download.zig#L42-L63[download contract].
-Application users consuming that bundle need no separate native-input fetcher.
+and https://github.com/roc-lang/roc/blob/8d6e3a360087038712d72bc090eaccf586cd83f7/src/bundle/download.zig#L42-L63[download contract]).
+End users consuming that bundle need no separate native-input fetcher.
 
-Resolve locked artifacts from cache, mirror or release URL and verify size and
-digest before extraction. Stage the complete declared inventory with bounded
-sizes and portable regular-file paths; reject aliases, special files and missing
-runtime or license files. Do not trust an extracted tree merely because its
-archive verified. Required unavailable or stale inputs fail rather than silently
-rebuilding or selecting another release.
+Use xref:actions.adoc#fetch-build-inputs[`actions/fetch-build-inputs`] to fetch,
+verify and atomically stage locked `.tar` archives from cache or release URLs
+(or local `candidate-archives` overrides during development). It checks byte
+size and SHA-256 before extraction, enforces bounded portable regular-file paths
+(rejecting aliases, symlinks, special files and collisions), and fails closed on
+missing, corrupt or stale inputs (`expected-fingerprint`) instead of silently
+rebuilding or switching releases.
 
-The reviewed lock authorizes bytes; a checksum from the same mutable download
-location does not. Follow
+The committed lock authorizes bytes, never a checksum downloaded beside them from
+a mutable location. Follow
 xref:artifact-verification.adoc#separate-admission-from-routine-use[artifact admission]
-when selecting new inputs. Routine hash checks are local, including cache hits,
-and need no attestation service. An uncached download still needs a source of bytes.
+when adopting new inputs. Routine local hash checks run on cache hits too and
+need no attestation API.
 
 == Publish provenance without confusing it with integrity
 
-Publish provenance binding the artifact digest to its producer, workflow and
-source revision. Verify those expected identities when adopting an input;
-follow xref:artifact-verification.adoc#appropriate-attestation-use[the attestation policy]
-for audit and offline verification. A packaging workflow attests to assembly,
-not to how a downloaded dependency was compiled. Preserve original producer
-evidence; neither provenance nor hashes prove reproducible builds or correctness.
+Publish provenance binding each artifact digest to its producer, workflow and
+source commit, and verify those identities at adoption following
+xref:artifact-verification.adoc#appropriate-attestation-use[the attestation policy].
+A packaging workflow attests to assembly, not to how an upstream dependency was
+compiled, so keep original producer evidence intact. Neither hashes nor
+provenance prove reproducible builds or bug-free code.
 
-Publish dependency releases with unique immutable identities, validated archives,
-lock data, licenses and available provenance. Enable and verify hosting-service
-immutability. Stage all assets in a draft, read back the complete inventory and
-verify the tag before publication. An interrupted draft can resume with identical
-bytes; changed candidates or incomplete published immutable releases require a
-new identity. Revalidate starters when their final URLs change.
+Publish dependency releases under unique immutable tags with validated archives,
+lock data, licenses, SBOM sidecars and provenance. Enable hosting-service
+immutability, upload everything into a draft, read back every asset and verify
+the tag before publishing. Interrupted drafts can resume with identical bytes;
+changed candidates or incomplete published releases require a new tag.
+Revalidate starter templates whenever final URLs change.
 
 === Publish a pull-request candidate without granting it release authority
 
-When a linker-input release must precede merge, an unprivileged same-repository
-PR workflow builds, tests and attests it. A reviewed default-branch publisher
-verifies the producer run, source, manifest, attestations and final bytes without
-executing candidate code. It can add only the generated lock in a lease-guarded,
-GitHub-signed commit. Merging that reviewed lock adopts the branch-built release;
-do not rebuild or relabel it after merge.
+When a linker-input release must exist before merge, an unprivileged
+same-repository PR workflow builds, tests and attests it (including schema
+version 3 per-target artifact-bound SBOM sidecars when declared). A reviewed
+default-branch publisher verifies the producer run, source, manifest, SBOM
+subject bindings, attestations and final bytes without running candidate code,
+then adds only the generated lock in a lease-guarded, GitHub-signed commit.
+Merging that reviewed lock adopts the branch-built release permanently.
 
-`actions/publish-build-inputs` implements this boundary. Its wrapper exposes only
-a PR number and pins the controller to a full SHA. Component build identities and
-input snapshots are inert producer claims preserved in the lock; the publisher
-validates their structure, while read-only producer/admission jobs own build
-equivalence checks. Source and final-byte admission still apply to the complete
-manifest. See
+`actions/publish-build-inputs` enforces this split, exposing only the PR number
+and pinning its controller to a full SHA. Schema-2/3 `component_builds` and
+schema-3 `sbom_sidecars` metadata pass into the lock as inert producer records;
+the publisher validates their structure and subject bindings while read-only
+producer and admission jobs handle build equivalence checks. See
 xref:linker-input-releases.adoc#publish-linker-inputs-from-a-pull-request[the producer and publisher contract]
-for schema, recovery, review and merge requirements.
+for schema, recovery, review and merge rules.
 
 == Choose the correct maintainer path
 
-Use the smallest lifecycle that corresponds to the changed ownership boundary:
+Pick the smallest lifecycle matching what changed:
 
 [cols="1,2",options="header"]
 |===
 | Change | Required maintainer action
 
-| Roc source, examples, tests, docs, or an unrelated workflow
-| Ordinary pull-request validation using the committed host and linker-input locks. No native dependency release.
+| Roc source, examples, tests, docs or an unrelated workflow
+| Ordinary pull-request CI using committed host caches and linker-input locks. No native dependency release.
 
 | A new nightly breaks the released platform
-| `nightly.yml` reports it. Fix the source and release a new platform version. Native inputs are rebuilt only if the compiler contributes to their fingerprint.
+| `nightly.yml` reports it. Fix the source and release a new platform version; rebuild native inputs only if the compiler enters their fingerprint.
 
-| A new nightly changes the generated host bindings
-| xref:platforms.adoc#upgrade-the-bindings[Upgrade the bindings], with any host change, in one pull request.
+| A new nightly changes generated host bindings
+| xref:platforms.adoc#upgrade-the-bindings[Upgrade the bindings] alongside any host changes in one pull request.
 
-| Host implementation, host dependency, host toolchain, host ABI, or exported project symbol
-| The host job rebuilds, because its fingerprint changed. The new host ships in the next platform release. Reuse the existing linker inputs unless their own inputs changed.
+| Host implementation, host dependency, host toolchain, host ABI or exported project symbol
+| The host job rebuilds automatically because its fingerprint changed; the new host ships in the next platform release while reusing existing linker inputs.
 
-| Linker-input source, upstream binary, interface catalog, resource source, generation recipe, target matrix, or toolchain
-| Build the complete linker-input candidate on a same-repository pull-request branch, then run the trusted publisher and review its signed lock commit.
+| Linker-input source, upstream binary, interface catalog, resource source, generation recipe, target matrix or toolchain
+| Build the complete linker-input candidate on a same-repository PR branch, run the trusted publisher and review its signed lock commit.
 
-| `Blueprint.lock`, where it is part of a build-input fingerprint
-| The same producer and publisher cycle, in the pull request that changes the lock.
+| `Blueprint.lock` when included in a build-input fingerprint
+| Run the same producer and publisher cycle inside the PR that updates the lock.
 
 | `platform/main.roc` linker entries
-| Check classification first. A new project implementation symbol normally changes the host; a new external library or interface normally changes linker inputs. Validate that every referenced released path exists for every advertised target.
+| Check ownership first: a new project symbol belongs in the host, while a new external library or interface belongs in linker inputs. Confirm every referenced path exists for every advertised target.
 
 | Platform release
-| Require a current linker-input lock, build or restore the host, assemble once, exercise applications on every target, and publish the exact tested bundles.
+| Require a current linker-input lock, build or restore the host, assemble once, test on every target and publish the exact tested bundles.
 |===
 
-For a stale linker-input lock, stage the material change in a same-repository
-pull request first. An unprivileged producer run at that head can build, test
-and attest a candidate without publishing. Then dispatch the trusted publisher
-*from the default branch* with the pull-request number. It reruns the producer
-at the exact head, verifies the candidate, publishes the immutable linker-input
-release, and adds a signed lock-only commit to the pull request. Revalidate the
-updated pull request against the released lock before merging. A platform bundle
-is a separate, later release that uses the selected lock.
-xref:linker-input-releases.adoc#publish-linker-inputs-from-a-pull-request[Publish linker inputs from a pull request]
-defines the admission and review checks.
+When a linker-input lock goes stale, open a same-repository pull request with
+the material change first. An unprivileged producer run on that PR builds, tests
+and attests a candidate without publishing. Then dispatch the trusted publisher
+*from the default branch* with the PR number: it reruns the producer at that
+exact head, verifies the candidate, publishes the immutable release and pushes a
+signed lock-only commit to the PR. Revalidate the updated PR against the lock
+before merging. The platform bundle ships in a separate, later release using
+that lock; see
+xref:linker-input-releases.adoc#publish-linker-inputs-from-a-pull-request[Publish linker inputs from a pull request].
 
-An input fingerprint mismatch must be explicit. For a host, the read-only host
-job simply builds it, because host source commonly changes with the pull
-request. For a locked linker-input release, routine
-validation fails with instructions to run the producer and publisher cycle. It
-must not bootstrap a replacement as a side effect of a cache miss. An implicit
-rebuild would substitute unreviewed bytes for the dependency the lock selects,
-make results depend on whichever runner missed its cache, and hide that the
-declared dependency is stale.
+Keep fingerprint mismatches explicit. Hosts rebuild directly in the read-only
+host job because host code changes routinely in PRs. Stale linker-input locks
+fail routine CI with instructions to run the producer/publisher cycle. Never
+auto-rebuild on a cache miss, which would silently swap in unreviewed bytes
+and make CI depend on cache state.
 
 == Keep routine pull requests ignorant of production
 
-Routine consumers need only the lock schema, a downloader/cache, digest and archive
-validation, and the selected extracted files. They do not need a native SDK,
-linker-input generator, publication token, attestation lookup, or knowledge of how
-the archives were produced. Keep producer jobs in their own workflow and path
-scope; do not call them from general CI merely to populate a cache.
+Routine consumers need only the lock file,
+xref:actions.adoc#fetch-build-inputs[`actions/fetch-build-inputs`] (or an
+equivalent verified downloader/cache) and the staged files. They need no native
+SDK, linker-input generator, write token, attestation API or knowledge of how
+archives were built. Keep producer workflows scoped to their own triggers and
+paths; never call them from ordinary CI just to warm a cache.
 
-Every cache read is untrusted until the archived bytes match the locked size and
-SHA-256. A cache miss downloads the exact locked release asset. A download failure
-fails the job. A digest mismatch removes or ignores the bad entry and fails closed;
-it never selects another release. Extraction and manifest checks happen after the
-archive hash succeeds and before files become visible to the build.
+Treat every cache read as untrusted until its bytes match the locked size and
+SHA-256. A cache miss fetches the exact locked asset; a download error fails the
+job; a digest mismatch discards the bad entry and fails closed without falling
+back to another release. Archive checks run after hashing and before files reach
+the build directory.
 
-Derive cache keys from the locked content identity rather than a branch, workflow
-run, or mutable release label. This prevents unrelated revisions from sharing a
-slot merely because their human-readable names match and makes identical reviewed
-bytes reusable across PRs. Still rehash a cache hit: cache keys select storage but
-do not authenticate its contents, and a poisoned, truncated, or incorrectly
-restored entry can otherwise bypass the download-time check.
+Key caches by locked content identity instead of branch, run ID or mutable tag
+so identical reviewed bytes reuse safely across PRs and unrelated revisions
+never collide. Still rehash every cache hit, because cache keys locate storage
+without authenticating bytes.
 
 == Preserve reviewed history and authority
 
-Use merge commits for pull requests whose evidence names exact commits. A merge
-commit keeps the attested producer commit and the publisher's signed lock-only
-commit reachable under their original identities. Squashing manufactures a
-different commit and discards that correspondence. A maintainer may still tidy
-an ordinary development branch before review; the automation must not depend on
-history being rewritten after it has bound evidence to a SHA.
+Use merge commits for pull requests whose evidence binds exact commit SHAs so
+both the attested producer commit and the publisher's signed lock commit stay
+reachable under their original IDs. Squashing mints a new commit and breaks that
+link. Maintainers can still clean up a branch before running publication;
+automation just never relies on rewriting history afterward.
 
-Keep the authorities distinct:
+Keep authorities separated:
 
-* producer and ordinary validation jobs may execute candidate code and are
-  read-only;
-* the trusted publisher job invokes only its full-SHA-pinned shared action,
-  with release and lock-write permission;
-* the platform release publisher consumes already selected dependencies and
-  publishes only explicitly dispatched, tested platform bundles.
+* producer and routine validation jobs execute candidate code and hold read-only
+  permissions;
+* the trusted linker-input publisher runs only its full-SHA-pinned shared action
+  with release and lock-write permissions;
+* the platform release publisher consumes admitted dependencies and publishes
+  only explicitly dispatched, tested platform bundles.
 
-This split is what makes running candidate build code acceptable: a compromise
-of that job cannot write a release or a branch. The publisher has powerful
-credentials, so it accepts only inert declared files and never executes the pull
-request. Least-privilege permissions reduce what is possible if the pinned
-action or the hosting account is compromised; they do not make unreviewed code
-safe to run in that job.
+Because candidate code runs only in read-only jobs, a compromised build cannot
+publish a release or edit a branch. Because the publisher holds write tokens, it
+never runs PR code and reads only inert declared files. Least-privilege
+permissions limit blast radius if a pinned action or account is compromised,
+without making unreviewed code safe to execute in privileged jobs.
 
-A shared action is tried from a reviewed roc-automation pull request by pinning
-the caller to that pull request's full commit SHA. A branch name or abbreviated
-SHA is never pinned. If review changes the shared implementation, pin the new
-commit and repeat the trial.
+To test a shared action from a reviewed `roc-automation` pull request, pin the
+caller to that PR's full commit SHA (never a branch or short SHA) and update the
+pin if review changes the commit.
 
 == Keep rebuild selection narrow and complete
 
-Producers computing reuse identities must include every input that can affect an output:
-relevant source paths and contents, generated inputs, dependency locks, build
-recipes, tool versions, target configuration and build flags. Record file paths
-and modes as needed to distinguish renames, deletions and symlinks. Validate the
-permitted source-file kinds. Include relevant environment and SDK identities;
-an unpinned runner image or ambient library can change output without a source edit.
-Where the toolchain comes from Blueprint, `Blueprint.lock` is one of those inputs,
-so a lock update that changes the toolchain makes the selected outputs stale.
-Use a versioned fingerprint recipe and compare the same input definitions.
-A whole-commit identity, together with the non-source inputs above, is a conservative
-starting point, but causes needless rebuilds for unrelated edits. Narrow the source
-selection only after testing the input inventory.
-Include the source revision separately for traceability.
+Any producer computing a reuse fingerprint must hash every input that can alter
+its output: relevant source paths and contents, generated inputs, dependency
+locks (including `Blueprint.lock` when Blueprint supplies the toolchain), build
+recipes, tool versions, target settings, build flags and relevant SDK/runner
+identities. Include file paths and modes to catch renames, deletions and
+symlinks, and validate allowed file kinds. Use a versioned fingerprint recipe so
+comparisons stay consistent. Starting with a whole-commit identity is safe but
+noisy; narrow the file list only after testing both invalidation directions, and
+keep the source revision separately for traceability.
 
-Treat workflow triggers and fingerprints as different controls. Path filters
-decide when to run a producer audit; fingerprints decide whether the selected
-published outputs still correspond to current inputs. A test-harness edit may
-justify rerunning an audit without requiring a new dependency release. Trace shared
-scripts and generated inputs transitively so a narrow filter cannot hide a real
-build change. For repository-owned inputs, record the published fingerprint in lock
-data or a digest-bound manifest so a shallow checkout can compare current inputs
-without fetching an old producer commit. A stale host blocks reuse; PR validation
-may explicitly build a new candidate in a read-only job without publishing it.
+Separate workflow path filters from fingerprints. Path filters choose when to
+run a producer audit; fingerprints decide whether published outputs still match
+current inputs. Trace shared scripts and generated files transitively so narrow
+filters never miss real build changes. Store the published fingerprint in the
+lock or manifest so shallow checkouts can compare it locally without fetching
+old commits. A stale host blocks cache reuse; PR CI simply rebuilds it in its
+read-only job without publishing.
 
-For a narrowed fingerprint, require meaningful checks for both directions: a relevant source, tool pin or
-build-option change invalidates reuse, while an unrelated example or documentation
-change preserves it. Check archive digest rejection and target/path confinement.
-Exercise final linking against reused artifacts; a selector test alone does not
+Test narrowed fingerprints in both directions: editing a relevant source file,
+tool pin or flag must invalidate reuse, while editing an unrelated example or
+doc must preserve it. Test archive digest rejection and path confinement too,
+and exercise final linking against reused artifacts, because a selector check alone never
+proves the final application links.
 
 == Keep final release preparation small
 
-Once the linker inputs are locked and the host job has built or restored the
-host, the rest of the release needs only the latest nightly to bundle and link
-applications, the artifact verification step, and the runtime dependencies of
-its tests. It downloads and hash-verifies the locked linker inputs. SDK
-generators belong in the linker-input producer; a stale lock sends the
-maintainer back to that cycle.
+Once linker inputs are locked and the host job has built or restored the host,
+final release preparation needs only the latest nightly to bundle and link
+applications, artifact verification and test runtime dependencies. Fetch and
+verify locked linker inputs directly; keep SDK generators in the linker-input
+producer so a stale lock sends maintainers back to that cycle.
 
-Bundle once, then pass those exact archives to the target runners. Each runner
-serves the applicable bundles on a loopback address and runs the archived
-examples against them, as in
-xref:examples.adoc#build-and-test-the-exact-archive[Build and test the exact archive].
-Validate every advertised target before publication. Check package size limits
-and target contents early, so that publication does not discover that a bundle
-cannot carry its advertised hosts.
+Bundle once, then hand those exact archives to every target runner so each
+serves the bundles over loopback and runs archived examples against them
+(xref:examples.adoc#build-and-test-the-exact-archive[Build and test the exact archive]).
+Validate every advertised target and check bundle size limits early before
+publication.
 
-Keep preparation, validation and publication connected by recorded artifact
-digests and the exact source SHA. Record archive digests, dependency identities,
-and source revisions in the release evidence. Use the notes to identify the
-tested compiler and link to the evidence readers need.
-The remaining steps are those of every release; see
+Link preparation, validation and publication with recorded artifact digests and
+exact source SHAs, naming the tested compiler and evidence links in release
+notes. The remaining steps match every release; see
 xref:workflows.adoc#the-order-of-a-release[The order of a release].

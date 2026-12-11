@@ -2,47 +2,48 @@
 
 The shared nightly answers one question: does the latest published product
 release work with the latest Roc nightly on every supported release target?
-Consumers use `.github/workflows/nightly-compatibility.yml` at a reviewed full
-SHA. Their caller supplies the schedule and native prerequisites; the shared
-runner owns selection, archive validation, compilation, execution, diagnostics
-and reporting.
+Consumers call `.github/workflows/nightly-compatibility.yml` at a reviewed full
+SHA. The caller supplies the schedule and native prerequisites; the shared
+runner handles selection, archive validation, compilation, execution,
+diagnostics and reporting.
 
-Compiler-pin changes belong to maintainers during downstream pull-request work.
-This nightly does not change pins, open upgrade pull requests, merge changes,
-publish releases or test unreleased development examples.
+Maintainers update compiler pins during downstream pull-request work. This
+nightly leaves pins untouched and never opens upgrade pull requests, merges
+changes, publishes releases or runs unreleased development examples.
 
 [#risk-compatibility-verdicts]
 == Risks and controls for compatibility verdicts
 
-Independent moving lookups can test different release/compiler pairs, and one
-passing target can hide another target's failure or missing result. Resolve the
-pair once and require complete matching evidence. The shared runner verifies
+Independent moving lookups can test different release/compiler pairs across
+targets, and one passing target can mask another target's failure or missing
+result. The shared workflow resolves the release and compiler pair once, checks
 asset identity, runs the immutable suite, and aggregates every declared target
-for the same run and attempt. Missing or interrupted evidence cannot close the
-compatibility issue. Launch errors remain setup failures rather than synthetic
-exit codes that a case could accept; signal termination cannot match an ordinary
-exit expectation. Header admission checks actual dependency fields, ignoring
-comments and rejecting compiler constraints or ambiguous syntax. Regression
-fixtures cover these states and hosted tests
-exercise native execution. The dashboard is a dated snapshot; a stopped publisher
-cannot update its colour. A pass covers the declared examples and targets only.
+from the same run and attempt. Missing or interrupted evidence cannot close the
+compatibility issue. Launch failures stay setup failures instead of turning into
+synthetic exit codes that a case could accept, and signal termination never
+matches an ordinary exit expectation. Header admission inspects actual
+dependency fields, ignores comments, and rejects compiler constraints or
+ambiguous syntax. Regression fixtures cover these states, and hosted tests
+exercise native execution. The dashboard is a dated snapshot whose badge retains
+its last colour if publication stops. A pass covers only the declared examples
+and targets.
 
-Build metadata may select one admitted switch: `--fuzz` for fuzz instrumentation
-or `--specialize=yes` for development specialization. It cannot replace the
-compiler, output path or other compiler arguments; combinations and duplicates
-are rejected. Runner tests verify both admitted switches reach only the build
-command and that output and backend selection remain owned by the runner. Cases with unstable
-fuzzer statistics explicitly opt out of stderr comparison while preserving its raw
-bytes. Stdout and the normal exit code remain assertions. Signals, timeouts and
-output limits cannot satisfy an expected failure code. Regression tests cover these
-boundaries, and hosted Linux and Apple Silicon smoke tests exercise a published
-fuzzing platform with clean replay, one-second search and an expected exit 77.
+Build metadata may select one admitted switch: `--fuzz` for fuzz
+instrumentation or `--specialize=yes` for development specialization. It cannot
+replace the compiler, output path or other compiler arguments, and combinations
+or duplicates fail validation. Runner tests verify that admitted switches reach
+only `roc build`, keeping output and backend selection under runner control.
+Cases with unstable fuzzer statistics can opt out of stderr comparison while
+still keeping raw stderr bytes; stdout and the normal exit code remain checked.
+Signals, timeouts and output limits never satisfy an expected failure code.
+Hosted Linux and Apple Silicon smoke tests exercise a published fuzzing platform
+with clean replay, a one-second search and an expected exit 77.
 
 == Configure the caller
 
-Keep one caller for the product release suite. A Roc package uses one Linux
-runner. A platform names every supported release runner. One archive can cover
-several bundles through its declared release dependencies.
+Keep one caller per product release suite. A pure Roc package uses one Linux
+runner, while a platform names every supported release runner. A single archive
+can cover several bundles through its declared release dependencies.
 
 [source,yaml]
 ----
@@ -71,147 +72,136 @@ jobs:
       runners: '["ubuntu-24.04"]'
 ----
 
-The permission ceiling permits the separate report job. Selection, tests and
-aggregation reduce it to `contents: read`; only reporting has `issues: write`.
-No secrets are inherited. The caller runs only on schedule or manual dispatch
-on the actual default branch. The shared concurrency group serializes runs, so
-an older failure cannot race a newer passing report.
+The job-level ceiling allows the separate reporting job to manage the tracking
+issue. Selection, target tests and aggregation restrict themselves to
+`contents: read`; only reporting requests `issues: write`, and no secrets are
+inherited. The caller runs only on schedule or manual dispatch from the default
+branch. A shared concurrency group serializes runs so an older failure cannot
+overwrite a newer passing report.
 
 `runners` accepts a unique, non-empty JSON array drawn from `ubuntu-22.04`,
 `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`, `macos-15-intel`, `macos-26`,
-`windows-2022` and `windows-2025`. `macos-15-intel` runs the `x64mac` target
-natively, and the Windows labels run native x64 executables. Name the complete
-release matrix: a target no runner executes contributes no evidence, so it is
-cross-compiled only. Windows uses the same archive admission, compiler diagnostics,
-case deadlines and aggregate evidence contract as Linux and macOS; the runner
-adds the native `.exe` suffix automatically.
+`windows-2022` and `windows-2025`. `macos-15-intel` runs `x64mac` natively, and
+the Windows images run native x64 executables. List the complete release matrix:
+any target omitted from `runners` produces no runtime evidence. Windows follows
+the same archive admission, compiler diagnostics, case deadlines and aggregate
+evidence rules as Linux and macOS, with the runner adding `.exe` automatically.
 
-Independent internal pins can select an old engine or an installer without the
-consumer's reviewed Blueprint checksums even when current source tests pass.
-The shared workflow and its composite action use `$/actions/...` references,
-which GitHub resolves from the containing file's repository and commit, without
-checking out workspace files. The consumer's one full workflow SHA therefore
-fixes selection, execution, aggregation, the installer registry and reporting.
-A consumer cannot shadow these actions with files in its checkout. External
-actions retain full SHA pins. Source regressions enforce this composition;
-hosted consumer tests exercise the real nested installation and archived games.
-Unknown Blueprint versions and wrong digests still fail admission. This workflow
-targets GitHub.com; self-repository references are unavailable on GitHub Enterprise
-Server. A complete native runtime verdict is still required for compatibility.
+The shared workflow and its composite action reference internal actions with
+`$/actions/...`, which GitHub resolves from the workflow's own repository and
+commit without reading workspace files. One full workflow SHA in the caller
+therefore pins selection, execution, aggregation, the installer registry and
+reporting, preventing workspace files from shadowing shared actions. External
+actions stay pinned to full SHAs. Source tests check this composition, and
+hosted consumer tests exercise real nested installs and archived suites. Unknown
+Blueprint versions and wrong digests still fail admission. Because
+self-repository references are unavailable on GitHub Enterprise Server, this
+workflow targets GitHub.com.
 
-For native prerequisites, `setup-command` is a JSON argv array, for example
+For native prerequisites, `setup-command` takes a JSON argv array such as
 `["blueprint", "run", "nightly-prerequisites"]`. It runs from the event commit's
-checkout in the read-only test job; it must provision dependencies, not rebuild
-the package or replace archived examples. `install-blueprint: true` installs the
-consumer's verified Blueprint, and `install-kai: true` the Kai release the
-consumer's `Kaifile.roc` names, for a command such as
-`["kai", "run", "nightly-prerequisites"]`; set at most one.
-`install-nix: true` explicitly enables Nix for an environment that needs it.
-Leave all three false for a runner that needs none.
-Repositories with a selected-actions policy need to approve the nested pinned
-Kai action only when they enable `install-kai`.
-Toolchain installation precedes the prerequisite command. Windows prerequisites
-must use native tools through `setup-command`, such as a checked-in Python setup
-script. Nix is not a Windows prerequisite backend. Requesting either shared
-installer on Windows fails explicitly.
-For a mixed matrix, keep both installers disabled and let a portable setup script
-select the native provisioning steps for each operating system. A prerequisite
-failure is a setup failure, never a compatibility pass.
+checkout inside the read-only test job and should only provision dependencies;
+it must never rebuild the package or replace archived examples. Set at most one
+of `install-blueprint: true` (to install the repository's verified Blueprint) or
+`install-kai: true` (to install the Kai release named in `Kaifile.roc`, for a
+command such as `["kai", "run", "nightly-prerequisites"]`). Set
+`install-nix: true` only when the environment needs Nix; leave all three false
+otherwise. Repositories with a selected-actions policy need to allow the nested
+pinned Kai action only when enabling `install-kai`. Toolchain installation runs
+before `setup-command`. Windows jobs must provision native prerequisites through
+`setup-command` (for instance, a checked-in Python script) because Nix does not
+run on Windows and requesting either shared installer on Windows fails. For a
+mixed matrix, keep both installers off and let a portable setup script pick the
+right steps per OS. Any prerequisite error counts as a setup failure.
 
-`blueprint-core-version: '0.12.0'` is a narrow alternative for published
-Blueprint applications whose configuration needs that release's Core package.
-It requires an empty `setup-command` and is accepted only in the read-only test
-phase. The wrapper constructs an argv array for the Core helper from its own
-pinned action source, with the selected compiler's absolute path. The normal
-runner then executes it without tokens in its managed empty cache before
-building archived examples. The helper admits the fixed public Core asset with
-official `roc unbundle` and full-file verification; no caller script or receipt
-can substitute another source. This works on native Windows without requesting
-either shared installer. See
+`blueprint-core-version: '0.12.0'` is a narrow option for published Blueprint
+applications that need that release's Core package. It requires an empty
+`setup-command` and runs only in the read-only test phase. The wrapper builds an
+argv array pointing to the pinned Core helper with the selected compiler's
+absolute path, and the runner executes it without tokens inside its managed
+empty cache before compiling archived examples. The helper admits the fixed
+public Core asset with official `roc unbundle` and full-file verification, so no
+caller script or receipt can swap in another source. This works on native
+Windows without enabling either shared installer. See
 xref:security-model.adoc#blueprint-core-bootstrap[Core bootstrap admission].
 
-`test-environment` is a JSON array of public name/value records, for example
-`[{"name":"DISPLAY","value":":99"}]`, for a headless native test environment.
-Reserved compiler, cache and Actions variables cannot be overridden. Names and
-duplicates are checked without regard to case, including Windows `Path`,
-`PATHEXT`, `SystemRoot` and `COMSPEC`. These
-values are not secrets. Setup scripts must arrange any display server's
-lifetime and redirected output explicitly; exporting a variable inside the
-setup child does not change the runner's environment.
+`test-environment` accepts a JSON array of public name/value records, such as
+`[{"name":"DISPLAY","value":":99"}]`, for headless native test setups. Reserved
+compiler, cache and Actions variables cannot be overridden, and names and
+duplicates are checked case-insensitively (including Windows `Path`, `PATHEXT`,
+`SystemRoot` and `COMSPEC`). Treat these values as public, never as secrets.
+Setup scripts must manage any display server's lifetime and output redirection
+explicitly, since exporting variables inside a child setup process does not
+alter the runner's environment.
 
-The action has a fixed 300-second compiler deadline, a 600-second prerequisite
-deadline and a default 10-second deadline per example case. `case-timeout-ms`
-can select 1–300000 milliseconds. The matrix job has a 60-minute overall limit.
-Each command has a 10 MB capture budget; timeout and output-limit results keep
-the partial bytes captured before cancellation and terminate child processes.
-On Windows, basic-cli manages the complete child tree in a Windows Job Object;
-on Unix, it manages a process group. CI tests that a timed-out example cannot
-leave a descendant running, alongside successful compilation and execution with
-the real compiler on both supported Windows images.
-The compiler and every example run without `GH_TOKEN` or `GITHUB_TOKEN`.
+The action enforces a 300-second compiler deadline, a 600-second prerequisite
+deadline and a default 10-second deadline per example case (`case-timeout-ms`
+accepts 1–300000 milliseconds). Each matrix job has a 60-minute overall limit.
+Every command has a 10 MB output capture budget; timeouts and output-limit
+interruptions preserve partial bytes captured before cancellation and terminate
+the child tree (a Windows Job Object on Windows, a process group on Unix). CI
+verifies that timed-out examples leave no stray descendants behind alongside
+real-compiler execution on both Windows images. The compiler and all examples
+run with `GH_TOKEN` and `GITHUB_TOKEN` cleared.
 
 == Keep compatibility cases bounded
 
-The archived cases verify published behavior and expected output. A package
-that demonstrates fuzzing or benchmarks supplies a small smoke mode for those
-examples, with at most one second of workload execution per target. That budget
-excludes compiler checks and builds. The runner's default ten-second case
-deadline is a safety limit for ordinary examples, not a recommended fuzzing
-duration or permission to put a campaign in the suite. An interrupted case is
-incomplete evidence, even if it ran for its allotted wall time.
+Archived cases check published behavior and expected output. Any package that
+demonstrates fuzzing or benchmarks should expose a smoke mode capped at one
+second of workload execution per target, excluding compiler checks and builds.
+The runner's 10-second default case deadline guards against hangs in ordinary
+examples; it is never a budget for a search campaign, and an interrupted case
+counts as incomplete evidence even if it ran its full wall time.
 
-Routine PR CI verifies working-tree builds and smoke execution. This shared
-nightly verifies the published release on the selected compiler. Sustained fuzz
-searches and statistically meaningful benchmark runs belong in separate
-schedule/manual jobs, as
+Routine PR CI verifies working-tree builds and smoke runs, while this nightly
+verifies the published release on the selected compiler. Longer fuzz searches
+and measured benchmarks belong in separate scheduled or manual jobs, as
 xref:optional-workflows.adoc#fuzzing[Fuzzing] and
-xref:optional-workflows.adoc#benchmarks[Benchmarks] describe. Their failures
-remain visible in their own runs; they neither replace nor alter this runner's
-compatibility verdict. In particular, a daily search of Roc builtins can catch
-upstream regressions without making release examples run a ten-minute campaign.
+xref:optional-workflows.adoc#benchmarks[Benchmarks] describe. Those runs report
+their own failures independently and never replace or modify this runner's
+verdict.
 
 == Select one immutable pair
 
-The selection job resolves the latest Roc nightly and the most recently
-published final numeric product release, such as `0.13.2` or `v1.2.3`. It
-excludes drafts, prereleases and auxiliary tags such as `tools-*`, `runtime-*`
-and `linker-inputs-*`. Release lists are paginated; an incomplete listing is an
-error. All targets receive the same `selection.json`, never separate moving
-lookups. Compiler execution verifies the installed version names that nightly.
+The selection job resolves the latest Roc nightly and the newest published final
+numeric product release, such as `0.13.2` or `v1.2.3`. Drafts, prereleases and
+auxiliary tags (`tools-*`, `runtime-*`, `linker-inputs-*`) are excluded, and
+release lists are paginated so an incomplete listing fails explicitly. Every
+target receives the same `selection.json` instead of making independent lookups,
+and compiler execution confirms that the installed binary reports that nightly.
 
 The compiler is installed with
 xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`],
 which admits the platform archive only when its size and SHA-256 match the
-selected tag's official release metadata, and verifies restored cache entries
-the same way. A failed download, missing identity or changed bytes cannot
-become a compatibility pass. A target that starts after another target on the
-same system has saved the archive restores it instead of downloading it. The
-xref:security-model.adoc#compilers[compiler trust boundary] still trusts
-GitHub's release metadata rather than claiming upstream build provenance.
+selected tag's published release metadata and re-verifies restored cache entries
+the same way. A failed download, missing digest or modified byte stream can
+never produce a pass. Once one target saves the verified archive, subsequent
+targets on the same platform reuse it from cache. As
+xref:security-model.adoc#compilers[compiler admission] notes, this trusts
+GitHub's release metadata and makes no upstream build-provenance claim.
 
-The selected release must contain exactly one
-`<package-name>-examples-<release-tag>.zip`. `package-name` defaults to the
-repository name. Missing examples on the newest product release are an error,
-not permission to silently test an older product release. A repository with no
-final release has no compatibility result; its workflow fails selection with
-the reason visible in the log and does not modify the compatibility issue.
+The selected release must publish exactly one
+`<package-name>-examples-<release-tag>.zip` (`package-name` defaults to the
+repository name). If the newest final release lacks an examples archive,
+selection fails loudly instead of falling back to an older release. If a
+repository has no final release yet, selection fails with the reason in the log
+and leaves the tracking issue untouched.
 
-Selection records the release ID, asset ID, length and GitHub's SHA-256 digest.
-Targets download by that asset ID and check length and digest before extracting
-or executing anything. This binds the tested bytes to that selection; GitHub
-release metadata is not an independent provenance attestation. Roc verifies
-the content identities in the archived dependency URLs when fetching bundles.
+Selection records the release ID, asset ID, byte length and GitHub's SHA-256
+digest. Targets download by asset ID and check both length and digest before
+extracting or running anything, binding the tested bytes to the selection. Roc
+checks the content hashes in archived dependency URLs when fetching bundles.
 
-Manual `nightly-tag` or `release-tag` inputs reproduce a historical combination.
-A run with either override never opens or closes the issue about the latest
-pair. Use `report-issue: false` for an explicit diagnostic-only caller.
+Pass `nightly-tag` or `release-tag` manually to reproduce a historical pair. Any
+run with either override never opens or closes the latest-pair tracking issue.
+Set `report-issue: false` for a diagnostic-only caller.
 
 == Publish the suite contract
 
-Build and test the same archive before publishing it, as
-xref:examples.adoc#build-and-test-the-exact-archive[Build and test the exact archive]
-describes. The canonical ZIP has one root named after its filename without
-`.zip`, ordinary Unix regular files and directories, and these contents:
+Build and test the exact archive before publishing it, following
+xref:examples.adoc#build-and-test-the-exact-archive[Build and test the exact archive].
+The canonical ZIP has one root directory named after the archive without `.zip`,
+ordinary Unix regular files and directories, and this layout:
 
 [source,text]
 ----
@@ -223,14 +213,14 @@ describes. The canonical ZIP has one root named after its filename without
     ... sibling modules and data ...
 ----
 
-Every member stays under that root. Links, traversal, duplicates, encrypted
-members, file/directory collisions and ambiguous filenames are rejected before
-extraction. The ZIP is at most 50 MB, expands to at most 100 MB, and has at most
-10000 members. Member paths use ASCII letters, digits, dots, underscores,
-hyphens and directory separators; no empty, `.` or `..` component is allowed.
+Every member must stay under that root. Links, traversal, duplicates, encrypted
+entries, file/directory collisions and ambiguous filenames fail admission before
+extraction. The ZIP is capped at 50 MB compressed, 100 MB expanded and 10,000
+members. Member paths may use ASCII letters, digits, dots, underscores, hyphens
+and `/` separators, with no empty, `.` or `..` components.
 
-`spec.json` is a versioned, explicit test plan. Required case fields remain
-explicit even when their value is empty:
+`spec.json` is an explicit, versioned test plan where required case fields stay
+present even when empty:
 
 [source,json]
 ----
@@ -254,170 +244,190 @@ explicit even when their value is empty:
 }
 ----
 
-`release` must match the selection. Dependencies are immutable published bundle
-URLs belonging to that repository and tag. Each application directly names at
-least one declared bundle in its header and has no compiler constraint: it must
-be able to meet a newer compiler without editing the archived source. The runner
-accepts canonical `app [entrypoints] { alias: platform "URL", package: "URL" }`
-headers, including whitespace and line comments. Dependency URLs in comments or
-application bodies do not count; duplicate fields, escaped header strings and
-unsupported header syntax fail admission. It never changes an archived file, substitutes the working-tree bundle or runs a
-formatter. An empty package cache starts each target's test.
+`release` must match the selected tag, and `dependencies` must list immutable
+published bundle URLs belonging to that repository and tag. Every application
+must directly reference at least one declared bundle in its header and must omit
+any compiler constraint so it can meet newer compilers without source edits. The
+runner accepts canonical `app [entrypoints] { alias: platform "URL", package: "URL" }`
+headers with whitespace and line comments; URLs inside comments or bodies do not
+count, and duplicate fields, escaped header strings or unsupported syntax fail
+admission. The runner never edits archived files, substitutes working-tree
+bundles or runs a formatter, and every target starts with an empty package cache.
 
-The suite contains 1–100 unique application paths under `examples/`, with
-1–100 uniquely named cases per application. The runner checks and builds each
-application once with the selected compiler, then runs each recorded case and
-compares stdout, stderr and exit code exactly. A failed application does not
-prevent diagnostics for later applications. Declared cases are the execution
-inventory; maintainers review the suite for representative coverage before
-publishing it. Passing is not a claim of security compliance or complete API
-coverage.
+A suite holds 1–100 unique application paths under `examples/`, each with 1–100
+uniquely named cases. The runner checks and builds each application once with
+the selected compiler, then runs every recorded case and compares stdout, stderr
+and exit code byte for byte. One failing application still allows later
+applications to produce diagnostics. Maintainers review the suite for
+representative coverage before publishing; a passing run verifies only the
+declared cases.
 
-An application may add `target`, such as `wasm32`, and `run`, a JSON argv array
-for its runtime. Native applications omit both. A non-native target requires a
-runtime command containing `{executable}`; `{suite}` names the extracted root.
-For example, a Wasm platform can supply
+Non-native applications may set `target` (such as `wasm32`) and `run`, a JSON
+argv array for the runtime command containing `{executable}` (and optionally
+`{suite}` for the extracted root). Native applications omit both. For example, a
+Wasm platform can specify
 `"target":"wasm32", "run":["node","{suite}/runtime/check.mjs","{executable}"]`.
-The runtime helper and fixtures belong to the immutable archive; native setup
-installs its tools. The shared runner still owns checking, compilation, timeout,
-stdout/stderr capture and exact case comparison. The runtime must exercise the
-built artifact and exit after its assertions; merely building a cart or opening
-a window does not establish behavioral compatibility.
+The runtime helper and fixtures live inside the immutable archive while
+`setup-command` installs host tools. The shared runner still owns checking,
+building, deadlines, stream capture and case comparison. The runtime must
+actually exercise the built artifact and exit after its assertions—merely
+building a cart or opening a window proves nothing about runtime behavior.
 
-An application may add `build_args: ["--fuzz"]` to link a fuzz target, or
-`build_args: ["--specialize=yes"]` to enable lambda-set specialization with the
-development backend, for example to avoid a compiler defect in unspecialized
-lowering. Missing or empty `build_args` keeps the ordinary build. Other arguments,
-combinations and duplicates are rejected. These arguments affect `roc build` only,
-never `roc check`. Fuzz builds use `--opt=speed`, since fuzz instrumentation
-requires the LLVM backend; ordinary and specialized examples keep `--opt=dev`.
+An application may set `build_args: ["--fuzz"]` to link a fuzz target or
+`build_args: ["--specialize=yes"]` to enable lambda-set specialization on the
+development backend (useful when working around a compiler bug in unspecialized
+lowering). Omitting `build_args` or leaving it empty runs an ordinary build;
+other flags, combinations and duplicates are rejected. `build_args` applies only
+to `roc build`, never `roc check`. Fuzz builds use `--opt=speed` because fuzz
+instrumentation requires LLVM, whereas ordinary and specialized builds keep
+`--opt=dev`.
 
-A case may add `stderr_match: "ignore"` for unstable libFuzzer diagnostics, with
-`stderr: ""`. Missing `stderr_match` or `"exact"` retains exact stderr comparison;
-other policies are rejected. Both streams are always captured and displayed, and
-stdout and the normal exit code are compared exactly in every mode. Seed replay
-also goes through libFuzzer and can print varying diagnostics. A target that must
-find a failure records `exit_code: 77`; a signal or interruption cannot match it.
-The working-tree `test-examples --update` command preserves the selected policy
-and leaves ignored stderr empty instead of recording volatile statistics.
+A case may set `stderr_match: "ignore"` alongside `stderr: ""` for unstable
+libFuzzer diagnostics. Omitting `stderr_match` or setting `"exact"` keeps exact
+stderr comparison; other values are rejected. Both streams are always captured
+and printed, and stdout plus the normal exit code are still compared exactly.
+Seed replay also runs through libFuzzer and can vary its stderr output. A target
+expected to find a failure records `exit_code: 77`; signals and interruptions
+never match it. Locally, `test-examples --update` preserves `stderr_match` and
+leaves ignored stderr empty instead of saving noisy stats.
 
-A case may add `skip: {"reason":"...","issue":"https://github.com/..."}`.
-The app is still checked and built, and the skip is visible. Any skip prevents
-a complete pass and prevents closing the compatibility issue. Prefer a runnable
-headless test where possible. A suite with no executed cases is never compatible.
+A case may declare `skip: {"reason":"...","issue":"https://github.com/..."}`.
+The runner still checks and builds the app and prints the skip visibly, but any
+skip blocks a complete pass and prevents closing the tracking issue. Use a
+runnable headless test wherever possible; a suite with zero executed cases is
+never compatible.
 
 == Preserve diagnostics on happy and unhappy paths
 
-Compiler stdout and stderr are always displayed, including after exit code 0.
-Warnings remain nonfatal by default. Successful compilation does not imply that
-it was warning-free. The runner owns compiler execution instead of delegating
-it to a driver that might discard captured success output.
+Compiler stdout and stderr are always saved and printed, even when a command
+exits 0. Current Roc exits with status 2 on a warning-only check or build, which
+fails the published-examples gate. Diagnostic artifacts preserve compiler output
+and warnings on both passing and failing runs; a passing run means every check
+and build exited 0, without claiming zero advisory output. Because the runner
+invokes the compiler directly, no wrapper can swallow output from successful
+commands.
 
-Each target artifact, `compatibility-<runner>`, retains raw stdout and stderr,
+Each target artifact (`compatibility-<runner>`) keeps raw stdout and stderr,
 command arguments, working directory, process status (normal exit, signal or
-I/O error), exit code, signal number, launch-error details, interruption flags and
-stdin, public environment, deadlines and expected output for failing cases.
-The ZIP inventory is retained too. Console rendering escapes workflow-command
-markers, carriage returns and terminal escapes; raw files preserve the original
-bytes. Compiler diagnostics and example stderr are separate: expected example
-stderr is compared with the case's specification. When a check or build reports
-a package download failure, the nightly runner retries that command after one
-second and then after three seconds. Each attempt has its own logs. An example's
-cases require both a successful check and a successful build.
+I/O error), exit code, signal number, launch error, interruption flags, stdin,
+public environment, deadlines, expected output for failing cases and the ZIP
+inventory. Console output escapes workflow-command markers, carriage returns and
+terminal escapes while raw files keep the exact bytes. Compiler diagnostics stay
+separate from example stderr, which is compared against the case spec.
 
-The `nightly-compatibility-summary-<attempt>` artifact contains `summary.json`:
-the selected identities, per-target results, counts and aggregate verdict. The
-job summary links the meaning of the verdict to the diagnostic artifacts.
-Artifacts are retained for 14 days. Download useful evidence before retention
-expires; the run link and selected versions allow a later manual reproduction.
+When `roc check` or `roc build` fails with a package download error, the nightly
+runner retries that command after 1 second and again after 3 seconds (three
+attempts total), keeping separate logs for each attempt. The action's bootstrap
+step applies the same bounded retry policy (up to three attempts with 1-second
+and 3-second backoff on explicit download failure diagnostics) when building the
+compatibility runner with the tooling compiler. Example cases run only after
+both `roc check` and `roc build` exit 0.
+
+The `nightly-compatibility-summary-<attempt>` artifact stores `summary.json`
+with the selected identities, per-target results, counts and aggregate verdict.
+Artifacts are kept for 14 days; download anything needed for long-term
+investigation before expiry, or reproduce the pair manually with the recorded
+tags.
 
 [cols="2,3,3",options="header"]
 |===
 | Result | Meaning | Follow-up
-| `compatible` | Every target ran cases and passed, without skips | No compatibility action; review any compiler warnings
-| `incompatible` | A compiler check/build or recorded example assertion failed | Inspect per-target diagnostics; fix the compiler/package issue and publish a compatible patch release when needed
-| `dependency-fetch-failed` | A compiler package fetch failed on all three attempts | Inspect the command stderr for the package URL and rerun all jobs
+| `compatible` | Every target checked, built (exit 0) and passed all cases with no skips | No compatibility action; review retained compiler diagnostics if needed
+| `incompatible` | A compiler check/build (including warning-only exit 2) or recorded example assertion failed | Inspect per-target diagnostics; fix the compiler or package issue and publish a patch release when needed
+| `dependency-fetch-failed` | A compiler package download failed on all three attempts | Inspect command stderr for the package URL and rerun all jobs
 | `setup-failed` | Selection, archive validation, prerequisites or target evidence failed | Repair setup or release packaging; rerun all jobs
-| `test-timeout` / `output-limit` | Execution was interrupted; compatibility is unknown | Inspect partial logs; repair the hang/noise or adjust a justified deadline
-| `not-tested` | Cases were skipped or no complete execution was established | Resolve the documented skips or missing work; rerun all targets
+| `test-timeout` / `output-limit` | Execution was interrupted; compatibility is unknown | Inspect partial logs; fix the hang or noisy output, or adjust a justified deadline
+| `not-tested` | Cases were skipped or complete execution was not established | Resolve documented skips or missing targets; rerun all jobs
 |===
 
-Test failures keep the workflow red after evidence is uploaded. Reporting a
-failure does not turn it green. Matrix fail-fast is disabled, so a failing
-target does not cancel the others. A missing, duplicate, stale-attempt or
-mismatched result cannot produce a passing aggregate. Rerun all jobs when
-retrying a matrix; a successful old target is not current-attempt evidence.
+Any test failure keeps the workflow red after uploading diagnostics, and
+reporting a failure never turns the run green. Matrix fail-fast stays off so one
+failing target cannot cancel the rest. Missing, duplicate, stale-attempt or
+mismatched target results prevent a passing aggregate; always rerun all jobs
+when retrying a matrix, because an earlier attempt's green target cannot count
+toward the current attempt.
 
-Only an established compatibility failure opens or updates the one tracking
-issue. Only a complete current-attempt pass on every target closes it.
-Dependency fetch failures without other confirmed failures, infrastructure
-failures, cancellation, timeouts and skipped cases leave that issue alone. The privileged report job executes only the pinned shared reporting
-action; it receives outcome and selected tags, never archive diagnostics or
-repository code.
+Only a confirmed compatibility failure opens or updates the single tracking
+issue, and only a complete current-attempt pass on every target closes it.
+Dependency fetch errors (without other failures), infrastructure errors,
+cancellations, timeouts and skipped cases leave the issue untouched. The
+privileged report job runs only the pinned shared reporting action and receives
+only the outcome and selected tags—never archive diagnostics or repository code.
 
 == Read the downstream dashboard
 
-The README's compatibility column reads the fixed verdict gate of the newest
-eligible shared workflow, checks its immutable caller still uses the configured
-pin, and links to the run. Scheduled runs qualify. A default-branch manual run
-also qualifies when its successful shared `Track release compatibility` job
-proves both effective selectors were empty. The pinned job's guard excludes
-historical release/compiler overrides. The dashboard validates its exact name,
-shared-workflow origin and run, attempt and source identities, alongside the
-verdict; a local lookalike job cannot establish this proof.
+The README's compatibility column reads the verdict gate of the newest eligible
+shared workflow run, confirms its immutable caller still uses the configured
+pin, and links directly to the run. Scheduled runs qualify. A default-branch
+manual run also qualifies when its `Track release compatibility` job succeeded,
+proving both effective selectors were empty (the pinned job's guard skips
+historical overrides). The dashboard checks the job's exact name, shared
+workflow origin, run ID, attempt and source SHA so a local lookalike job cannot
+spoof selector proof.
+
+For scheduled runs, the dashboard preserves a passing compatibility verdict even
+when `Track release compatibility` fails, provided every active job (selection,
+target runs and `Compatibility verdict`) succeeded and at most the unselected
+`Published examples` or `Published examples with Kai` matrix sibling was
+skipped. In that state, the badge stays green and the dashboard detail explicitly
+calls out the failed reporting job so maintainers can inspect the run. Manual
+dispatches remain strict and still require `Track release compatibility` to
+succeed before qualifying.
 
 The collector scans up to 50 recent runs in API order, skipping historical or
-otherwise unproven manual runs so they cannot hide an older eligible result.
-If none qualifies, the result stays unknown. A manual run with reporting disabled,
-failed reporting or setup failure before a reportable verdict has no selector
-proof and cannot replace eligible evidence. Empty selectors mean latest when
-selection ran, subject to the same 48-hour freshness window as scheduled runs.
+unproven manual runs so they never shadow an older eligible result. If none
+qualifies, the status stays unknown. A manual run with reporting disabled,
+failed reporting or a setup failure before a reportable verdict lacks selector
+proof and cannot replace eligible evidence. Both scheduled and qualifying manual
+runs share a 48-hour freshness window.
 
-Verification requires the canonical single-job caller
-shown above: one literal job-level `uses`, optional `with` and `permissions`,
-and no local jobs, conditional or matrix on that call. Other caller shapes
-remain unverified. GitHub must record the exact resolved shared workflow path
-and SHA; every verdict job must belong to the same run, attempt and source SHA.
-Job and step display names alone cannot establish the origin of a verdict. Each
-snapshot marks passes older than 48 hours stale.
-This age check runs at publication time: if Documentation stops deploying,
-static badges retain their last colour. Check the snapshot date and investigate
-publication when it is over 48 hours old before relying on a green result. Development CI,
-pin-updater success and weekly floating-input checks are outside this contract.
-An adoption or infrastructure message means compatibility has not been verified,
-and states the follow-up. Manual historical probes do not replace eligible
-results. The independent revision column tells maintainers which automation
-SHAs need review and upgrade.
+Verification requires the canonical single-job caller shown above: one literal
+job-level `uses`, optional `with` and `permissions`, and no local jobs,
+conditionals or matrices on that call. Other caller shapes stay unverified.
+GitHub must report the exact resolved shared workflow path and SHA, and every
+verdict job must share the same run, attempt and source SHA; job and step names
+alone prove nothing about origin.
+
+Each snapshot marks passes older than 48 hours stale at publication time. If the
+Documentation workflow stops deploying, static badges keep their last colour, so
+check the snapshot date whenever it is over 48 hours old before trusting green.
+Development CI, pin-updater runs and weekly floating-input checks sit outside
+this contract. Any adoption or infrastructure message means compatibility is
+unverified and states what to fix. The separate revision column shows which
+automation SHAs need review and upgrade.
 
 == Run the utility directly
 
-The source entry point is `scripts/release_compatibility.roc`, behind
-`blueprint run release-compatibility -- <phase>`. The tools build also produces
-static Linux `release-compatibility-<system>` executables; adoption of a released
-binary follows xref:artifact-verification.adoc#verify-released-artifacts[Verify released artifacts]. New
-artifacts become available only when a maintainer releases the tools.
+The source entrypoint is `scripts/release_compatibility.roc`, invoked locally
+with `blueprint run release-compatibility -- <phase>`. The tools release also
+builds static Linux `release-compatibility-<system>` executables; verify any
+adopted binary following
+xref:artifact-verification.adoc#verify-released-artifacts[Verify released artifacts].
 
-The phases are `select`, `test` and `aggregate`, using the same `RA_*` environment
-contract as `actions/release-compatibility/action.yml`. `RA_DIRECTORY` must be a
-new private directory for each invocation. `select` needs `GH_TOKEN`,
-`GITHUB_REPOSITORY`, `RA_NIGHTLY`, `RA_RELEASE`, `RA_PACKAGE` and `RA_RUNNERS`.
-`test` needs `RA_SELECTION`, `RA_RUNNER`, the actual `RA_COMPILER` executable,
-`RA_SETUP`, `RA_ENVIRONMENT`, `RA_CASE_TIMEOUT_MS`, `RA_PYTHON`,
-`RA_ARCHIVE_HELPER`, `GITHUB_RUN_ID` and
-`GITHUB_RUN_ATTEMPT`. `aggregate` needs `RA_SELECTION`, `RA_ARTIFACTS`,
-`RA_TEST_RESULT` and the same run identity. `GITHUB_OUTPUT` is an existing output
-file; aggregation also writes `GITHUB_STEP_SUMMARY`.
+The three phases are `select`, `test` and `aggregate`, using the same `RA_*`
+environment contract as `actions/release-compatibility/action.yml`:
 
-The utility and action use `gh` and Python 3.10 or later on Linux, macOS and
-Windows. `RA_PYTHON` names the Python executable and `RA_ARCHIVE_HELPER` names
-the companion `release-compatibility-archive.py` artifact from the same tools
-release as the utility. Verify both files against that release's admitted
-checksums. When running from source, use `actions/release-compatibility/archive.py`
-from the same reviewed commit instead.
-The Python standard library verifies SHA-256, inspects ZIP metadata and extracts
-regular bytes, avoiding platform-dependent shell archive tools. Archive admission
-rejects Windows device names, alternate data streams, trailing dots and
-case-insensitive file or parent-directory collisions on every host. No archived
-code is imported by the helper. The action builds the utility with its fixed tooling compiler before
-installing the selected floating package compiler; consumer Blueprint evaluation
-is optional and limited to native prerequisite setup.
+`select`:: Requires `GH_TOKEN`, `GITHUB_REPOSITORY`, `RA_NIGHTLY`, `RA_RELEASE`,
+`RA_PACKAGE` and `RA_RUNNERS`.
+`test`:: Requires `RA_SELECTION`, `RA_RUNNER`, the actual `RA_COMPILER`
+executable, `RA_SETUP`, `RA_ENVIRONMENT`, `RA_CASE_TIMEOUT_MS`, `RA_PYTHON`,
+`RA_ARCHIVE_HELPER`, `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`.
+`aggregate`:: Requires `RA_SELECTION`, `RA_ARTIFACTS`, `RA_TEST_RESULT`,
+`GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`, and writes `GITHUB_STEP_SUMMARY`.
+
+Every phase requires a fresh private `RA_DIRECTORY` and an existing
+`GITHUB_OUTPUT` file.
+
+The utility and action need `gh` and Python 3.10+ on Linux, macOS and Windows.
+`RA_PYTHON` points to the Python executable and `RA_ARCHIVE_HELPER` points to
+the matching `release-compatibility-archive.py` artifact from the same tools
+release (verify both against that release's checksums; when running from source,
+use `actions/release-compatibility/archive.py` from the same commit). Using the
+Python standard library for SHA-256 checks, ZIP inspection and extraction avoids
+platform-specific archive quirks. Archive admission rejects Windows device
+names, alternate data streams, trailing dots and case-insensitive file or
+directory collisions on every OS, and the helper never imports archived code.
+The action bootstraps the utility with its fixed tooling compiler (retrying
+transient package download failures up to three times with 1-second and 3-second
+backoff) before installing the selected floating package compiler; consumer
+Blueprint evaluation stays optional and limited to native prerequisite setup.
