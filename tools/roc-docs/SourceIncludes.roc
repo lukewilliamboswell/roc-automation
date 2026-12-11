@@ -161,7 +161,7 @@ SourceIncludes :: [].{
 			}
 			return Ok(Str.join_with($tagged, "\n").concat("\n"))
 		}
-		selection = AsciiDoc.select_include(source, settings)
+		selection = AsciiDoc.select_include(source, settings, {})
 		if !selection.problems.is_empty() {
 			return Err("invalid listing include selection: ${Str.inspect(selection.problems)}")
 		}

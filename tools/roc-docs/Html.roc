@@ -29,8 +29,8 @@ Html :: [].{
 	}
 
 	plain : List(Markdown.Inline) -> Str
-	plain = |inlines| Str.join_with(
-		inlines.map(
+	plain = |items| Str.join_with(
+		items.map(
 			|inline| match inline {
 				Text(text) | InlineCode(text) => text
 				Strong(children) | Emphasis(children) | Strikethrough(children) => plain(children)
@@ -123,11 +123,11 @@ Html :: [].{
 		Ok($result)
 	}
 
-	source = |language, source| {
+	source = |language, code| {
 		Str.join_with(
-			CodeHighlight.highlight(language, source).map(
+			CodeHighlight.highlight(language, code).map(
 				|span| {
-					text = escape(SyntaxHighlight.text(source, span))
+					text = escape(SyntaxHighlight.text(code, span))
 					if (span.category == Trivia) text else "<span class=\"syntax-${SyntaxHighlight.name(span.category)}\">${text}</span>"
 				},
 			),

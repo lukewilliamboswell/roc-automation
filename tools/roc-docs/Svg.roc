@@ -13,7 +13,7 @@ Svg :: [].{
 		if source.contains("<?") or source.contains("<!") {
 			return Err("SVG declarations and processing instructions are unsupported")
 		}
-		parsed = Xml.parse_str(source).map_err(|_| "invalid prepared SVG XML")?
+		parsed = Xml.parse_str(source, {}).map_err(|_| "invalid prepared SVG XML")?
 		if parsed.root.name() != Ok("svg") or parsed.root.attribute("xmlns") != Ok("http://www.w3.org/2000/svg") {
 			return Err("prepared SVG requires an svg root")
 		}

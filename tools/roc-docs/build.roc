@@ -1,6 +1,6 @@
 app [main!] {
-	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.26.0-rc2/Gj3zVDr3qrQa6aTh7Z1zgUfe9NeBE6R76T5ho3xrc8af.tar.zst",
-	roc: "nightly-2026-10-28-bad769b",
+	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	roc: "0.1.0",
 }
 
 import cli.Cmd
@@ -45,7 +45,7 @@ main! = |args| {
 				"--target=${target.roc}",
 				"--output=${output}",
 			].map(OsStr.from_str),
-		).exec!()?
+		).call!()?
 	}
 	Ok({})
 }

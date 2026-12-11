@@ -6,7 +6,7 @@ owns the supported source and presentation contract.
 
 == Build and test the executable
 
-Use compiler `nightly-2026-10-28-bad769b`. Package URLs in the app headers pin
+Use compiler `0.1.0`. Package URLs in the app headers pin
 the renderer dependencies. Keep Roc commands sharing a package cache sequential.
 The build driver uses `--opt=interpreter` and produces `--opt=speed` executables;
 compilation requires substantially more memory than rendering.

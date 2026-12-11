@@ -121,7 +121,7 @@ base_attributes = |options, backend| [{ name: "docs-version", value: options.ver
 
 parse = |files, file, options, backend| {
 	source = if (backend == "pdf") ":backend-html5!:\n:backend-html5-doctype-article!:\n:basebackend-html!:\n${file.source}" else file.source
-	document = AsciiDoc.parse_with(source, { includes: files, attributes: base_attributes(options, backend), max_depth: 32, expand_includes: True }).map_err(|e| "${file.path}: ${Str.inspect(e)}")?
+	document = AsciiDoc.parse_str(source, { includes: files, attributes: base_attributes(options, backend), max_depth: 32, expand_includes: True }).map_err(|e| "${file.path}: ${Str.inspect(e)}")?
 	# The document title is separately represented in roc-parser's AST.
 	title = inline_plain(document.title)?
 	attrs = AsciiDoc.attributes(header_attributes(files, file, options, backend)?)
@@ -148,7 +148,7 @@ header_attributes = |files, file, options, backend| {
 		}
 	}
 	probe = "${Str.join_with($header, "\n")}\n\nroc-docs header attributes\n"
-	document = AsciiDoc.parse_with(probe, { includes: files, attributes: base_attributes(options, backend), max_depth: 32, expand_includes: True }).map_err(|e| Str.inspect(e))?
+	document = AsciiDoc.parse_str(probe, { includes: files, attributes: base_attributes(options, backend), max_depth: 32, expand_includes: True }).map_err(|e| Str.inspect(e))?
 	match document.blocks.first() {
 		Ok(AsciiDoc.Block.Rich(n)) => Ok(AsciiDoc.materialize_attributes(n.attrs))
 		_ => Ok(base_attributes(options, backend))
@@ -473,7 +473,7 @@ inline = |source, attrs, state| {
 	location = source_location(source, state)
 	protected = protect_code(source, attrs).map_err(|e| "${location}: inline: ${e}")?
 	html = AsciiDoc.render_inline_attributes(protected.text, attrs)
-	xml = Xml.parse_str("<root>${html.replace_each("<br>", "<br/>").replace_each("&nbsp;", "&#160;")}</root>").map_err(|e| "${location}: unsupported AsciiDoc inline representation: ${Str.inspect(e)}")?
+	xml = Xml.parse_str("<root>${html.replace_each("<br>", "<br/>").replace_each("&nbsp;", "&#160;")}</root>", {}).map_err(|e| "${location}: unsupported AsciiDoc inline representation: ${Str.inspect(e)}")?
 	nodes = match xml.root {
 		Xml.Node.Element(e) => e.children
 		_ => []
@@ -530,7 +530,7 @@ protect_code = |source, attrs| {
 }
 
 inline_plain = |html| {
-	xml = Xml.parse_str("<root>${html.replace_each("&nbsp;", "&#160;")}</root>").map_err(|_| "invalid rendered document title")?
+	xml = Xml.parse_str("<root>${html.replace_each("&nbsp;", "&#160;")}</root>", {}).map_err(|_| "invalid rendered document title")?
 	Ok(xml.root.text())
 }
 
@@ -635,7 +635,7 @@ markdown = |files, entry, options| {
 	var $diagrams = DiagramAdapter.empty_cache
 	var $manual = entry.source
 	for file in files.keep_if(|f| f.path.ends_with(".md") and !f.path.contains("/")) {
-		adapted = DiagramAdapter.markdown({ blocks: Markdown.parse_str(file.source), path: file.path, ordinal: 0, cache: $diagrams, depth: 0 }).map_err(DiagramAdapter.message)?
+		adapted = DiagramAdapter.markdown({ blocks: Markdown.parse_str(file.source, {}), path: file.path, ordinal: 0, cache: $diagrams, depth: 0 }).map_err(DiagramAdapter.message)?
 		$diagrams = adapted.cache
 		prepared_source = if (adapted.ordinal == 0) file.source else MarkdownExport.serialize(adapted.blocks)?
 		if file.path == entry.path {
@@ -741,7 +741,7 @@ html_blocks = |input, state, depth| {
 					caption = if (title == "") "" else "<figcaption>Figure ${$state.figure.to_str()}. ${title}</figcaption>"
 					$text = "<figure class=\"diagram\"><img src=\"${Html.escape(DiagramAdapter.href(diagram))}\" alt=\"${Html.escape(if (n.title == "") "Diagram" else n.title)}\">${caption}</figure>"
 				} else {
-					code = Markdown.parse_str(prepared.text).keep_oks(
+					code = Markdown.parse_str(prepared.text, {}).keep_oks(
 						|b| match b {
 							Code(c) => Ok(c)
 							_ => Err(NotCode)
@@ -764,7 +764,7 @@ html_blocks = |input, state, depth| {
 					),
 					"",
 				)
-				rendered = Html.blocks(Markdown.parse_str(markdown_table), []).map_err(|e| Str.inspect(e))?
+				rendered = Html.blocks(Markdown.parse_str(markdown_table, {}), []).map_err(|e| Str.inspect(e))?
 				$state = { ..$state, table_count: $state.table_count + (if (title == "") 0 else 1) }
 				caption = if (title == "") "" else "<caption>Table ${$state.table_count.to_str()}. ${title}</caption>"
 				$text = rendered.replace_each("<table>", "<table>${caption}<colgroup>${cols}</colgroup>")

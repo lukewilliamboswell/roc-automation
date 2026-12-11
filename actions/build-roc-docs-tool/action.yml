@@ -26,11 +26,11 @@ runs:
       uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
       with:
         path: dist/roc-docs-${{ steps.target.outputs.system }}
-        key: roc-docs-speed-${{ steps.target.outputs.system }}-nightly-2026-10-28-bad769b-${{ hashFiles('tools/roc-docs/**/*.roc', 'tools/roc-docs/*.css', 'tools/roc-docs/*.js', 'tools/roc-docs/vendor/**') }}
+        key: roc-docs-speed-${{ steps.target.outputs.system }}-0.1.0-${{ hashFiles('tools/roc-docs/**/*.roc', 'tools/roc-docs/*.css', 'tools/roc-docs/*.js', 'tools/roc-docs/vendor/**') }}
     - if: steps.cache.outputs.cache-hit != 'true'
       uses: $/actions/setup-roc-nightly
       with:
-        nightly-tag: nightly-2026-10-28-bad769b
+        nightly-tag: 0.1.0
     - if: steps.cache.outputs.cache-hit != 'true'
       name: Build the optimized native renderer once
       shell: bash

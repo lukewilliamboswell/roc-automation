@@ -147,8 +147,66 @@ class RendererTests(unittest.TestCase):
         for face in ['Inter-Regular', 'Inter-Bold', 'Inter-Italic', 'FiraCode-Regular']:
             self.assertIn(face, fonts)
         self.assertNotIn('FiraCode-Italic', fonts)
+    @unittest.skipUnless(shutil.which('pdftotext') and shutil.which('pdffonts'), 'Poppler independent reader')
+    def test_pdf_uses_genuine_bold_italic_in_both_nesting_orders_and_links(self):
+        source = (
+            '# Prose styles {#prose-styles}\n\n'
+            'RegularLabel **BoldLabel** *ItalicLabel* ***TripleCombined*** '
+            '**_StrongOuterCombined_** _**ItalicOuterCombined**_ '
+            '[***LinkedCombined***](#prose-styles) '
+            '`UprightCodeLabel` *`ItalicCodeLabel`* **`BoldCodeLabel`** ***`CombinedCodeLabel`***.\n'
+        )
+        output, _ = self.run_doc(source)
+        pdf = output/'manual.pdf'
+        text = subprocess.check_output(['pdftotext', str(pdf), '-'], text=True)
+        combined = ['TripleCombined', 'StrongOuterCombined', 'ItalicOuterCombined', 'LinkedCombined']
+        codes = ['UprightCodeLabel', 'ItalicCodeLabel', 'BoldCodeLabel', 'CombinedCodeLabel']
+        for label in ['RegularLabel', 'BoldLabel', 'ItalicLabel', *combined, *codes]:
+            self.assertIn(label, text)
+        fonts = subprocess.check_output(['pdffonts', str(pdf)], text=True)
+        for face in ['Inter-Regular', 'Inter-Bold', 'Inter-Italic', 'Inter-BoldItalic', 'Merriweather-Bold', 'FiraCode-Regular']:
+            self.assertIn(face, fonts)
+        self.assertNotIn('FiraCode-Italic', fonts)
+        self.assertNotIn('FiraCode-BoldItalic', fonts)
+        # Verify logical structure retains Strong, Em, Link and Code with no Quote substitute.
+        raw = pdf.read_bytes()
+        blobs = [raw]
+        for match in re.finditer(rb'stream\r?\n(.*?)\r?\nendstream', raw, re.S):
+            try:
+                blobs.append(zlib.decompress(match.group(1)))
+            except Exception:
+                pass
+        decompressed = b'\n'.join(blobs)
+        for tag in (b'/S /Strong', b'/S /Em', b'/S /Link', b'/S /Code'):
+            self.assertIn(tag, decompressed)
+        self.assertNotIn(b'/S /Quote', decompressed)
+        if shutil.which('pdftohtml'):
+            subset_prefixes = {}
+            for line in fonts.splitlines()[2:]:
+                parts = line.split()
+                if parts and '+' in parts[0]:
+                    prefix, name = parts[0].split('+', 1)
+                    subset_prefixes[name] = prefix
+            xml_out = subprocess.check_output(['pdftohtml', '-xml', '-stdout', str(pdf)], text=True)
+            xml_out = xml_out[xml_out.index('<pdf2xml'):]
+            xml_out = re.sub(r'</?pdf2xml[^>]*>', lambda m: m.group(0), xml_out)
+            # Strip Poppler's stray 'link to page N' text before <page> tags if any.
+            xml_out = re.sub(r'(<pdf2xml[^>]*>)[^<]*(<page)', r'\1\2', xml_out)
+            xml_out = re.sub(r'(</page>)[^<]*(<page)', r'\1\2', xml_out)
+            root = ET.fromstring(xml_out)
+            specs = {spec.attrib['id']: spec.attrib.get('family', '') for spec in root.findall('.//fontspec')}
+            runs = [(''.join(el.itertext()), specs.get(el.attrib.get('font', ''), '')) for el in root.findall('.//text')]
+            bi_prefix = subset_prefixes['Inter-BoldItalic']
+            mono_prefix = subset_prefixes['FiraCode-Regular']
+            for label in combined:
+                matched = [family for content, family in runs if label in content]
+                self.assertTrue(matched and all(family.startswith(bi_prefix + '+') for family in matched), (label, matched, bi_prefix))
+            for label in codes:
+                matched = [family for content, family in runs if label in content]
+                self.assertTrue(matched and all(family.startswith(mono_prefix + '+') for family in matched), (label, matched, mono_prefix))
     def test_unsupported_glyph_still_rejects_before_publication(self):
         for name, source in [('prose', '# Missing glyph\n\n🦄\n'),
+                             ('bold-italic', '# Missing glyph\n\n***🦄***\n'),
                              ('inline', '# Missing glyph\n\n`🦄`\n'),
                              ('listing', '# Missing glyph\n\n```text\n🦄\n```\n')]:
             with self.subTest(name=name):
