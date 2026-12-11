@@ -2,6 +2,8 @@ app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/7.0.0/AQYo9jyEyvvZDqbburZzjF2v1H2Ei1PSsipXYeQypWyh.tar.zst",
 }
+import src/HostPath
+import src/Options
 import src/TestAccounting
 main! = |_| Ok({})
 
@@ -46,3 +48,40 @@ expect {
 	inv = TestAccounting.inventory("A.roc", "# café\r\nexpect True".to_utf8())?
 	TestAccounting.verify_locations(inv, "/root/A.roc", "PASS: /root/A.roc:2\nAll (1) tests passed in 1 ms.") == Ok([])
 }
+
+# HostPath normalization, Windows drive/verbatim paths, and CRLF compiler output
+expect HostPath.portable("/tmp/work") == "/tmp/work"
+expect HostPath.portable("\\\\?\\C:\\Users\\runner\\work") == "C:/Users/runner/work"
+expect HostPath.portable("\\\\?\\UNC\\server\\share\\work") == "//server/share/work"
+expect HostPath.portable("C:\\Users\\runner\\work") == "C:/Users/runner/work"
+expect HostPath.unverbatim("\\\\?\\C:\\Users\\runner\\roc.exe") == "C:\\Users\\runner\\roc.exe"
+expect HostPath.unverbatim("\\\\?\\UNC\\server\\share\\roc.exe") == "\\\\server\\share\\roc.exe"
+expect HostPath.unverbatim("/usr/bin/roc") == "/usr/bin/roc"
+expect HostPath.to_native("C:/Users/runner/A.roc") == "C:\\Users\\runner\\A.roc"
+expect HostPath.to_native("//server/share/A.roc") == "\\\\server\\share\\A.roc"
+expect HostPath.to_native("/root/A.roc") == "/root/A.roc"
+expect ["/usr/bin/roc", "C:/roc/roc.exe", "C:\\roc\\roc.exe", "\\\\server\\share\\roc.exe"].all(HostPath.is_absolute)
+expect ["", "roc", "./roc", "C:roc.exe", "examples/A.roc", "\\\\"].all(|p| !HostPath.is_absolute(p))
+expect HostPath.child_name("/tmp/work", "/tmp/work/examples") == Ok("examples")
+expect HostPath.child_name("/", "/tmp") == Ok("tmp")
+expect HostPath.child_name("C:/Users/work", "C:/Users/work\\examples") == Ok("examples")
+expect HostPath.child_name("C:/Users/work", "\\\\?\\C:\\Users\\work\\examples") == Ok("examples")
+expect HostPath.child_name("C:/", "C:\\examples") == Ok("examples")
+expect HostPath.child_name("/tmp/work", "/other/examples").is_err()
+expect HostPath.child_name("/tmp/work", "/tmp/work/a\\b").is_err()
+expect HostPath.matches_child("/tmp/work", "examples/main.roc", "/tmp/work/examples/main.roc")
+expect HostPath.matches_child("C:/Users/work", "examples/main.roc", "\\\\?\\C:\\Users\\work\\examples\\main.roc")
+expect HostPath.matches_child("C:/", "examples/main.roc", "\\\\?\\C:\\examples\\main.roc")
+expect !HostPath.matches_child("C:/Users/work", "examples/cycle", "\\\\?\\C:\\Users\\work\\examples")
+expect Options.parse(["run-tests", "--compiler", "C:\\tools\\roc.exe"]).is_ok()
+expect Options.parse(["run-tests", "--compiler", "C:/tools/roc.exe"]).is_ok()
+expect Options.parse(["run-tests", "--compiler", "C:roc.exe"]).is_err()
+expect TestAccounting.verify_locations(expected, "C:\\root\\A.roc", "PASS: C:\\root\\A.roc:1\r\nAll (1) tests passed in 1 ms.\r\n") == Ok([])
+expect TestAccounting.verify_locations(expected, "C:/root/A.roc", "PASS: \\\\?\\C:\\root\\A.roc:1\r\nAll (1) tests passed in 1 ms. (cached)\r\n") == Ok([])
+expect TestAccounting.verify_locations(expected, "C:\\root\\A.roc", "PASS: c:/root/A.roc:1\nAll (1) tests passed in 1 ms.") == Ok([])
+expect {
+	inv = TestAccounting.inventory("examples/A.roc", "expect True".to_utf8())?
+	TestAccounting.verify_locations(inv, "C:\\root\\examples\\A.roc", "PASS: examples\\A.roc:1\r\nAll (1) tests passed in 1 ms.\r\n") == Ok([])
+}
+expect TestAccounting.verify_locations(expected, "C:A.roc", "PASS: C:A.roc:1\nAll (1) tests passed in 1 ms.").is_err()
+expect TestAccounting.summary_count("All (1) tests passed in 1 ms.\r\n1 failed\r\n").is_err()

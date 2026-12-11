@@ -25,7 +25,7 @@ RepositoryBuild :: [].{
 	run! : List(Str) => Try({}, Str)
 	run! = |args| {
 		options = BuildOptions.parse(args)?
-		workspace = Path.canonicalize!(Path.utf8(options.workspace)).map_err(|e| Str.inspect(e))?
+		workspace = BuildFiles.portable(Path.canonicalize!(Path.utf8(options.workspace)).map_err(|e| Str.inspect(e))?)?
 		workspace_text = Path.to_str(workspace).map_err(|_| "workspace must be UTF-8")?
 		if !BuildOptions.safe_text(workspace_text) {
 			return Err("workspace path must not contain controls")

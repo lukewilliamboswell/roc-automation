@@ -39,12 +39,14 @@ ROC_POLICY_BINARY="$PWD/dist/roc-policy-aarch64-darwin" \
 ROC_POLICY_TEST_COMPILER="$ROC" python3 tools/roc-policy/tests/test_cli.py -v
 ----
 
-The optional build argument chooses `x86_64-linux`, `aarch64-linux` or
-`aarch64-darwin`; omitting it builds all three targets. Linux binaries link
-statically with musl. The build script never publishes. The source-free Python
-test harness uses only the standard library and runs the utility with a
-nonexistent `PATH`; only its optional real-compiler tests need
-`ROC_POLICY_TEST_COMPILER`.
+The optional build argument chooses `x86_64-linux`, `aarch64-linux`,
+`aarch64-darwin` or `x86_64-windows`; omitting it builds all four targets. On
+Windows, run the commands in Git Bash with `python` instead of `python3`; the
+build writes `dist/roc-policy-x86_64-windows.exe`, which the tools release
+publishes as `roc-policy-x86_64-windows`. Linux binaries link statically with
+musl. The build script never publishes. The source-free Python test harness uses
+only the standard library and runs the utility with a nonexistent `PATH`; only
+its optional real-compiler tests need `ROC_POLICY_TEST_COMPILER`.
 
 `release-tools.yml` builds on native target runners, runs every module test
 suite, tests each exact final artifact in a separate job with no checkout,

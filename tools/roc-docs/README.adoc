@@ -16,7 +16,7 @@ directory and at `.docs-out/project.pdf`. Built with Roc `0.1.0` and
 * link:https://lukewilliamboswell.github.io/roc-automation/roc-docs.html[Utility reference]: commands, supported sources, typography, images and diagrams.
 * link:https://lukewilliamboswell.github.io/roc-automation/documentation.html[Authoring guide]: write and publish one coherent manual.
 * link:https://lukewilliamboswell.github.io/roc-automation/maintain-roc-docs.html[Renderer maintenance]: build, test, architecture and fonts.
-* link:https://github.com/lukewilliamboswell/roc-automation/releases[Releases]: executables for Linux x86-64, Linux ARM64 and Apple Silicon.
+* link:https://github.com/lukewilliamboswell/roc-automation/releases[Releases]: executables for Linux x86-64, Linux ARM64, Apple Silicon and Windows x64.
 
 The reference and maintenance sources live in
 link:../../docs/roc-docs.adoc[docs/roc-docs.adoc] and

@@ -107,15 +107,15 @@ class Page(HTMLParser):
 
 def check(prepared, site, pdf=None, independent_reader=False, markdown=False):
     prepared, site = Path(prepared), Path(site)
-    manifest = json.loads((prepared/'manifest.json').read_text())
+    manifest = json.loads((prepared/'manifest.json').read_text(encoding='utf-8'))
     if manifest['schema_version'] not in (1, 3):
         raise ValueError('Unknown preparation schema')
     parsed = {}
     totals = {'pages':0, 'code_blocks':0, 'tables':0, 'headings':0, 'images':0, 'links':0}
     for entry in manifest['pages']:
-        inventory = markdown_inventory((prepared/entry['input']).read_text())
+        inventory = markdown_inventory((prepared/entry['input']).read_text(encoding='utf-8'))
         page = Page()
-        page.feed((site/entry['output']).read_text())
+        page.feed((site/entry['output']).read_text(encoding='utf-8'))
         if inventory['code'] != [digest(s.encode()) for s in page.code]:
             raise ValueError(f"Source bytes changed in {entry['output']}")
         if len(inventory['headings']) != page.headings or len(page.ids) != len(set(page.ids)):
@@ -171,7 +171,7 @@ def check(prepared, site, pdf=None, independent_reader=False, markdown=False):
         check_markdown_index(site, [entry['output'] for entry in manifest['pages']])
         totals['markdown_pages'] = len(manifest['pages'])
     # The combined PDF Markdown carries the source inventories independently of HTML.
-    manual = markdown_inventory((prepared/manifest['manual']['input']).read_text())
+    manual = markdown_inventory((prepared/manifest['manual']['input']).read_text(encoding='utf-8'))
     coverage = manifest['coverage'] if manifest['schema_version'] == 1 else {'code_blocks':[], 'tables':[]}
     if coverage['code_blocks'] and manual['code'] != [b['sha256'] for b in coverage['code_blocks']]:
         raise ValueError('Combined manual source blocks differ from original AsciiDoc bytes')
@@ -261,7 +261,7 @@ def check_markdown_page(site, route, expected, html):
     path = site / name
     if not path.is_file():
         raise ValueError(f'Missing published Markdown: {name}')
-    actual = markdown_inventory(path.read_text(), nested_fences=True)
+    actual = markdown_inventory(path.read_text(encoding='utf-8'), nested_fences=True)
     if actual['code'] != expected['code']:
         raise ValueError(f'Markdown source bytes changed in {name}')
     if [heading_label(h) for h in actual['headings']] != [heading_label(h) for h in expected['headings']]:
@@ -288,11 +288,11 @@ def check_markdown_page(site, route, expected, html):
             raise ValueError(f'Unresolved Markdown local link {name}: {destination}')
         if target.fragment:
             if relative.endswith('.md'):
-                linked = markdown_inventory(resolved.read_text(), nested_fences=True)
+                linked = markdown_inventory(resolved.read_text(encoding='utf-8'), nested_fences=True)
                 ids = linked['ids'] + re.findall(r'(?m)^<a id="([^"]+)"></a>\s*$', linked['visible'])
             elif relative.endswith('.html'):
                 page = Page()
-                page.feed(resolved.read_text())
+                page.feed(resolved.read_text(encoding='utf-8'))
                 ids = page.ids
             else:
                 continue
@@ -305,7 +305,7 @@ def check_markdown_index(site, routes):
     if not index.is_file():
         raise ValueError('Missing Markdown discovery index llms.txt')
     expected = {route.removesuffix('.html') + '.md' for route in routes}
-    links = markdown_destinations(index.read_text())
+    links = markdown_destinations(index.read_text(encoding='utf-8'))
     found = {unquote(urlsplit(link).path).rsplit('/', 1)[-1] for link in links}
     if not expected.issubset(found):
         raise ValueError('Markdown discovery index omits chapters')

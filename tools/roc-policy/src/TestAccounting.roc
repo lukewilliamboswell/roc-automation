@@ -1,3 +1,4 @@
+import HostPath
 import parser.RocSyntax
 
 ## Inventories static expects and compares runner evidence without executing it.
@@ -41,7 +42,7 @@ TestAccounting :: [].{
 	## line evidence from human output, not span receipts or compiler provenance.
 	verify_locations : FileInventory, Str, Str -> Try(List(Issue), Str)
 	verify_locations = |expected, absolute_path, output| {
-		if !absolute_path.starts_with("/") or absolute_path.contains("\n") or absolute_path.contains("\r") {
+		if !HostPath.is_absolute(absolute_path) or absolute_path.contains("\n") or absolute_path.contains("\r") {
 			return Err("location matching requires a single-line absolute source path")
 		}
 		checked = inventory(expected.path, expected.source.to_utf8())?
@@ -54,7 +55,8 @@ TestAccounting :: [].{
 		reported_total = summary_count(output)?
 		var $locations = []
 		var $total = 0.U64
-		for line in output.split_on("\n") {
+		for raw_line in output.split_on("\n") {
+			line = raw_line.drop_suffix("\r")
 			if line.starts_with("PASS: ") {
 				$total = $total + 1
 				location = line.drop_prefix("PASS: ")
@@ -68,7 +70,7 @@ TestAccounting :: [].{
 				if path.is_empty() or path.contains("\r") or path.contains("\n") {
 					return Err("compiler PASS location must include a source path")
 				}
-				if path == absolute_path or path == expected.path {
+				if HostPath.same_source(path, absolute_path, expected.path) {
 					$locations = $locations.append(number)
 				}
 			}
@@ -99,10 +101,11 @@ TestAccounting :: [].{
 	## Callers must independently enforce the compiler process exit status.
 	summary_count : Str -> Try(U64, Str)
 	summary_count = |output| {
-		if output.contains("\u(001b)") or output.split_on("\n").any(|line| line.starts_with("FAIL: ") or line.ends_with(" failed")) {
+		raw_lines = output.split_on("\n").map(|line| line.drop_suffix("\r"))
+		if output.contains("\u(001b)") or raw_lines.any(|line| line.starts_with("FAIL: ") or line.ends_with(" failed")) {
 			return Err("test summary must be uncolored and successful")
 		}
-		lines = output.split_on("\n").keep_if(|line| !line.trim().is_empty())
+		lines = raw_lines.keep_if(|line| !line.trim().is_empty())
 		summaries = lines.keep_if(|line| line.starts_with("All ("))
 		line = match summaries {
 			[one] => one

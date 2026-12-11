@@ -1,0 +1,2 @@
+# The renderer and roc fmt require LF sources; keep Windows checkouts LF too.
+* text=auto eol=lf

@@ -15,6 +15,7 @@ concurrency:
   group: release-tools-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  # Every asset is named roc-policy-<system>; Blueprint adds .exe on Windows.
   policy-build:
     name: Build policy utility (${{ matrix.system }})
     strategy:
@@ -27,6 +28,8 @@ jobs:
             system: aarch64-linux
           - runner: macos-15
             system: aarch64-darwin
+          - runner: windows-2025
+            system: x86_64-windows
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -34,14 +37,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./actions/setup-roc-nightly
+      - id: roc
+        uses: ./actions/setup-roc-nightly
         with:
           nightly-tag: 0.1.0
       - name: Check policy source and unit tests
         shell: bash
+        env:
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
           set -euo pipefail
-          python3 tools/roc-policy/vendor/typos/verify.py
+          "$PYTHON" tools/roc-policy/vendor/typos/verify.py
           roc check tools/roc-policy/main.roc
           roc fmt --check tools/roc-policy
           for suite in constants public_docs text_policy typo_data test_accounting path_glob sha256 embedded_profiles policy_plan compiler_pins; do
@@ -50,16 +56,24 @@ jobs:
       - name: Build the native release artifact
         shell: bash
         env:
+          ROC: ${{ steps.roc.outputs.roc }}
           SYSTEM: ${{ matrix.system }}
         run: |
           set -euo pipefail
-          ROC="$(command -v roc)" roc tools/roc-policy/build.roc -- "$SYSTEM"
+          roc tools/roc-policy/build.roc -- "$SYSTEM"
+      - name: Name the tested Windows executable as its release asset
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: cp "dist/roc-policy-$SYSTEM.exe" "dist/roc-policy-$SYSTEM"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: policy-tool-${{ matrix.system }}
           if-no-files-found: error
           path: dist/roc-policy-${{ matrix.system }}
 
+  # Every asset is named roc-docs-<system>; Blueprint adds .exe on Windows.
   docs-build:
     name: Build documentation utility (${{ matrix.system }})
     strategy:
@@ -72,6 +86,8 @@ jobs:
             system: aarch64-linux
           - runner: macos-15
             system: aarch64-darwin
+          - runner: windows-2025
+            system: x86_64-windows
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -80,18 +96,24 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./actions/build-roc-docs-tool
+      - name: Name the tested Windows executable as its release asset
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: cp "dist/roc-docs-$SYSTEM.exe" "dist/roc-docs-$SYSTEM"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-tool-${{ matrix.system }}
           if-no-files-found: error
           path: dist/roc-docs-${{ matrix.system }}
 
-  # The Linux executables of the release utility come from build-tools. Apple
-  # Silicon maintainers, and platform repositories testing their examples on
-  # Intel macOS and Windows, run the same utility, so it is built natively
-  # there too. Every
-  # asset is named release-package-<system>, so one Blueprint recipe fetches it
-  # on any system; Blueprint adds .exe where Windows needs it.
+  # The Linux executables of the release and compatibility utilities come from
+  # build-tools. Apple Silicon maintainers, and platform repositories testing
+  # their examples on Intel macOS and Windows, run release-package natively too,
+  # and the Windows leg also builds release-compatibility-x86_64-windows. Every
+  # asset is named <tool>-<system>, so one Blueprint recipe fetches it on any
+  # system; Blueprint adds .exe where Windows needs it.
   release-package-build:
     name: Build release utility (${{ matrix.system }})
     strategy:
@@ -133,6 +155,23 @@ jobs:
           name: release-package-tool-${{ matrix.system }}
           if-no-files-found: error
           path: dist/release-package-${{ matrix.system }}
+      - name: Build the native Windows compatibility runner
+        if: matrix.system == 'x86_64-windows'
+        shell: bash
+        env:
+          SYSTEM: ${{ matrix.system }}
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          set -euo pipefail
+          roc build scripts/release_compatibility.roc --opt=size --output="dist/release-compatibility-$SYSTEM$SUFFIX"
+          "dist/release-compatibility-$SYSTEM$SUFFIX" > /dev/null 2>&1 || test $? = 2
+          mv "dist/release-compatibility-$SYSTEM$SUFFIX" "dist/release-compatibility-$SYSTEM"
+      - if: matrix.system == 'x86_64-windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-compatibility-tool-${{ matrix.system }}
+          if-no-files-found: error
+          path: dist/release-compatibility-${{ matrix.system }}
 
   build:
     name: Build the tools
@@ -168,6 +207,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-package-tool-*
+          merge-multiple: true
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-compatibility-tool-*
           merge-multiple: true
           path: dist
       - name: Include documentation renderer font notices and standalone tests
@@ -362,6 +406,18 @@ jobs:
           cp "tools/dist/release-package-$SYSTEM" "$RUNNER_TEMP/$EXECUTABLE"
           chmod +x "$RUNNER_TEMP/$EXECUTABLE"
           ROC_RELEASE_PACKAGE_BINARY="$RUNNER_TEMP/$EXECUTABLE" "$PYTHON" -m unittest discover -s tools/compatibility-tests/tests -p test_release_package_examples.py -v
+      - name: Test the exact native Windows compatibility runner
+        if: matrix.system == 'x86_64-windows'
+        env:
+          SYSTEM: ${{ matrix.system }}
+          PYTHON: ${{ matrix.python }}
+          ROC_COMPATIBILITY_ARCHIVE_HELPER: ${{ github.workspace }}/tools/dist/release-compatibility-archive.py
+        run: |
+          set -euo pipefail
+          cp "tools/dist/release-compatibility-$SYSTEM" "$RUNNER_TEMP/release-compatibility.exe"
+          chmod +x "$RUNNER_TEMP/release-compatibility.exe"
+          ROC_COMPATIBILITY_BINARY="$RUNNER_TEMP/release-compatibility.exe" "$PYTHON" -m unittest discover -s tools/compatibility-tests/tests -p test_compatibility_archive.py -v
+          ROC_COMPATIBILITY_BINARY="$RUNNER_TEMP/release-compatibility.exe" "$PYTHON" -m unittest discover -s tools/compatibility-tests/tests -p test_release_compatibility.py -v
 
   policy-test:
     name: Test exact policy artifact (${{ matrix.system }})
@@ -376,6 +432,8 @@ jobs:
             system: aarch64-linux
           - runner: macos-15
             system: aarch64-darwin
+          - runner: windows-2025
+            system: x86_64-windows
     runs-on: ${{ matrix.runner }}
     permissions: {}
     steps:
@@ -385,11 +443,12 @@ jobs:
         with:
           name: tools
           path: tools
+      # Windows starts the asset under the .exe name Blueprint gives it.
       - name: Verify every release artifact and test the native policy binary
         shell: bash
         env:
           SYSTEM: ${{ matrix.system }}
-          ROC_POLICY_BINARY: ${{ github.workspace }}/tools/dist/roc-policy-${{ matrix.system }}
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
           set -euo pipefail
           cd tools/dist
@@ -400,7 +459,13 @@ jobs:
           fi
           chmod +x "roc-policy-$SYSTEM"
           cd ../..
-          python3 tools/policy-tests/test_cli.py -v
+          ROC_POLICY_BINARY="$GITHUB_WORKSPACE/tools/dist/roc-policy-$SYSTEM"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "$ROC_POLICY_BINARY" "$RUNNER_TEMP/roc-policy.exe"
+            ROC_POLICY_BINARY="$RUNNER_TEMP/roc-policy.exe"
+          fi
+          export ROC_POLICY_BINARY
+          "$PYTHON" tools/policy-tests/test_cli.py -v
 
   docs-test:
     name: Test exact documentation artifact (${{ matrix.system }})
@@ -415,6 +480,8 @@ jobs:
             system: aarch64-linux
           - runner: macos-15
             system: aarch64-darwin
+          - runner: windows-2025
+            system: x86_64-windows
     runs-on: ${{ matrix.runner }}
     permissions: {}
     steps:
@@ -422,11 +489,12 @@ jobs:
         with:
           name: tools
           path: tools
+      # Windows starts the asset under the .exe name Blueprint gives it.
       - name: Verify and test the exact native documentation binary
         shell: bash
         env:
           SYSTEM: ${{ matrix.system }}
-          ROC_DOCS_BINARY: ${{ github.workspace }}/tools/dist/roc-docs-${{ matrix.system }}
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
           set -euo pipefail
           cd tools/dist
@@ -437,8 +505,14 @@ jobs:
           fi
           chmod +x "roc-docs-$SYSTEM"
           cd ../..
-          python3 tools/docs-tests/test_cli.py -v
-          python3 tools/docs-tests/test_build.py -v
+          ROC_DOCS_BINARY="$GITHUB_WORKSPACE/tools/dist/roc-docs-$SYSTEM"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "$ROC_DOCS_BINARY" "$RUNNER_TEMP/roc-docs.exe"
+            ROC_DOCS_BINARY="$RUNNER_TEMP/roc-docs.exe"
+          fi
+          export ROC_DOCS_BINARY
+          "$PYTHON" tools/docs-tests/test_cli.py -v
+          "$PYTHON" tools/docs-tests/test_build.py -v
 
   publish:
     name: Publish the tools

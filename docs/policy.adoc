@@ -3,10 +3,10 @@
 
 `roc-policy` is a precompiled, read-only source-policy utility for repository
 conventions that compiler diagnostics, formatting and behavioral tests do not
-cover. The tools release ships binaries for x86_64 Linux, ARM64 Linux and Apple
-Silicon macOS, with Linux binaries statically linked against musl. Downstream
-repositories run the released executable directly—no Roc compiler, Python, Git
-or Nix installation is needed for source checking.
+cover. The tools release ships binaries for x86_64 Linux, ARM64 Linux, Apple
+Silicon macOS and x86_64 Windows, with Linux binaries statically linked against
+musl. Downstream repositories run the released executable directly—no Roc
+compiler, Python, Git or Nix installation is needed for source checking.
 
 [#risk-policy-evidence]
 == Risks and controls for source-policy evidence

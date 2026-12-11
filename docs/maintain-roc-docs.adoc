@@ -25,7 +25,10 @@ python3 tools/roc-docs/tests/test_cli.py
 python3 tools/roc-docs/tests/test_build.py
 ----
 
-Choose `x86_64-linux`, `aarch64-linux` or `aarch64-darwin` for your build host.
+Choose `x86_64-linux`, `aarch64-linux`, `aarch64-darwin` or `x86_64-windows`
+for your build host. On Windows, run these commands in Git Bash using `python`
+instead of `python3`; the build writes `dist/roc-docs-x86_64-windows.exe`, which
+the tools release publishes as `roc-docs-x86_64-windows`.
 The test runner checks for passing test and build summaries and accepts only
 allowlisted unreachable-code warnings from pinned dependencies; local warnings,
 other diagnostics and failed tests fail the run.

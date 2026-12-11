@@ -1,4 +1,5 @@
 import CompilerPins
+import HostPath
 import PathGlob
 import PolicyConfig
 
@@ -67,7 +68,7 @@ Options :: [].{
 		if !["text", "json"].contains($value.format) {
 			return Err("format must be text or json")
 		}
-		if command == "run-tests" and !$value.compiler.starts_with("/") {
+		if command == "run-tests" and !HostPath.is_absolute($value.compiler) {
 			return Err("run-tests requires --compiler with an absolute executable path")
 		}
 		if command == "check-pins" and $value.compiler != "" and !CompilerPins.valid_compiler_tag($value.compiler) {

@@ -10,8 +10,10 @@ runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner)
 class CompilerWarningsTests(unittest.TestCase):
     def test_build_requires_success_summary_and_only_known_dependency_warnings(self):
         diagnostic = '── ● unreachable code ─ ../../.cache/roc/packages/'+next(iter(runner.PACKAGES))+'/Module.roc:1:1\n'
+        win_diagnostic = '── ● unreachable code ─ C:\\Users\\runner\\AppData\\Local\\roc\\packages\\'+next(iter(runner.PACKAGES))+'\\Module.roc:1:1\n'
         output = diagnostic+'0 errors and 19 warnings found in 5m while successfully building:\n'
         self.assertTrue(runner.build_with_known_warnings(2, output))
+        self.assertTrue(runner.build_with_known_warnings(2, win_diagnostic+'0 errors and 19 warnings found in 5m while successfully building:\n'))
         self.assertTrue(runner.build_with_known_warnings(2, output.replace('19 warnings','1 warning')))
         self.assertFalse(runner.build_with_known_warnings(1, output))
         self.assertFalse(runner.build_with_known_warnings(2, output.replace('0 errors','1 errors')))
