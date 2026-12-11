@@ -10,16 +10,15 @@ the supported source and presentation contract.
 Build with Roc `0.1.0`. Package URLs in `tools/roc-docs/main.roc` pin every
 renderer dependency (`roc-pdf 0.4.0`, `roc-font 0.2.2`, `roc-graph-layout 0.4.0`,
 `roc-parser 7.0.0`, `roc-deflate 0.4.0-rc4` and `basic-cli 0.28.1`). Run Roc
-commands that share a package cache sequentially. The build driver runs under
-`--opt=interpreter` and compiles `--opt=speed` binaries; compiling needs much
-more memory than rendering.
+commands that share a package cache sequentially. The build driver compiles
+`--opt=speed` binaries; compiling needs much more memory than rendering.
 
 [source,sh]
 ----
 export ROC=/absolute/path/to/roc
 "$ROC" fmt --check tools/roc-docs
 python3 tools/roc-docs/tests/run_roc_tests.py
-"$ROC" --opt=interpreter tools/roc-docs/build.roc -- x86_64-linux
+"$ROC" tools/roc-docs/build.roc -- x86_64-linux
 export ROC_DOCS_BINARY="$PWD/dist/roc-docs-x86_64-linux"
 python3 tools/roc-docs/tests/test_cli.py
 python3 tools/roc-docs/tests/test_build.py

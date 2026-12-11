@@ -46,7 +46,7 @@ runs:
         set -euo pipefail
         roc fmt --check tools/roc-docs
         "$PYTHON" tools/roc-docs/tests/run_roc_tests.py
-        roc --opt=interpreter tools/roc-docs/build.roc -- "$SYSTEM"
+        roc tools/roc-docs/build.roc -- "$SYSTEM"
     - name: Test the exact renderer without a compiler on its PATH
       shell: bash
       env:
