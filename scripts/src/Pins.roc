@@ -42,7 +42,7 @@ Token : [Word(Str), Text(Str), Mark(U8)]
 tokenize : List(U8), List(U8), List(Token) -> List(Token)
 tokenize = |bytes, word, tokens|
 	match bytes {
-		[] => if word.is_empty() tokens else tokens.append(Word(Str.from_utf8_lossy(word)))
+		[] => if (word.is_empty()) tokens else tokens.append(Word(Str.from_utf8_lossy(word)))
 		[byte, .. as rest] if (byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z') or (byte >= '0' and byte <= '9') or byte == '_' =>
 			tokenize(rest, word.append(byte), tokens)
 		_ if !word.is_empty() => tokenize(bytes, [], tokens.append(Word(Str.from_utf8_lossy(word))))
@@ -89,7 +89,7 @@ collect_stable_tags = |tokens, found|
 	}
 
 add_unique : List(Str), Str -> List(Str)
-add_unique = |items, value| if items.contains(value) items else items.append(value)
+add_unique = |items, value| if (items.contains(value)) items else items.append(value)
 
 command_tag : Str -> Try(Str, [NoStableCompiler])
 command_tag = |target| {
@@ -100,20 +100,20 @@ command_tag = |target| {
 	} else {
 		""
 	}
-	if valid_tag(tag) Ok(tag) else Err(NoStableCompiler)
+	if (valid_tag(tag)) Ok(tag) else Err(NoStableCompiler)
 }
 
 parse_recipe_tag : List(Token) -> Try((Str, List(Token)), [NoStableCompiler])
 parse_recipe_tag = |tokens|
 	match tokens {
 		[Word(_), Mark('.'), Word(recipe), Mark('('), Text(arg), Mark(')'), Mark(')'), .. as rest] if recipe == "roc_nightly" or recipe == "roc_release" =>
-			if valid_tag(arg) Ok((arg, rest)) else Err(NoStableCompiler)
+			if (valid_tag(arg)) Ok((arg, rest)) else Err(NoStableCompiler)
 		[Word(_), Mark('.'), Word(recipe), Mark('('), Text(arg), Mark(')'), Mark(','), Mark(')'), .. as rest] if recipe == "roc_nightly" or recipe == "roc_release" =>
-			if valid_tag(arg) Ok((arg, rest)) else Err(NoStableCompiler)
+			if (valid_tag(arg)) Ok((arg, rest)) else Err(NoStableCompiler)
 		[Word(recipe), Mark('('), Text(arg), Mark(')'), Mark(')'), .. as rest] if recipe == "roc_nightly" or recipe == "roc_release" =>
-			if valid_tag(arg) Ok((arg, rest)) else Err(NoStableCompiler)
+			if (valid_tag(arg)) Ok((arg, rest)) else Err(NoStableCompiler)
 		[Word(recipe), Mark('('), Text(arg), Mark(')'), Mark(','), Mark(')'), .. as rest] if recipe == "roc_nightly" or recipe == "roc_release" =>
-			if valid_tag(arg) Ok((arg, rest)) else Err(NoStableCompiler)
+			if (valid_tag(arg)) Ok((arg, rest)) else Err(NoStableCompiler)
 		[Word(_), Mark('.'), Word(_), Mark('('), Text(url), Mark(')'), Mark(')'), .. as rest] =>
 			match tag_from_url(url) {
 				Ok(tag) => Ok((tag, rest))
@@ -144,7 +144,7 @@ tag_from_url = |url| {
 		""
 	}
 	tag = rest.split_on("/").first() ?? ""
-	if valid_tag(tag) Ok(tag) else Err(NoStableCompiler)
+	if (valid_tag(tag)) Ok(tag) else Err(NoStableCompiler)
 }
 
 valid_tag : Str -> Bool
@@ -154,11 +154,11 @@ valid_tag = |tag| {
 		and bytes.all(
 			|b| (b >= 'a' and b <= 'z')
 				or (b >= 'A' and b <= 'Z')
-					or (b >= '0' and b <= '9')
-						or b == '.'
-							or b == '-'
-								or b == '_'
-									or b == '+',
+				or (b >= '0' and b <= '9')
+				or b == '.'
+				or b == '-'
+				or b == '_'
+				or b == '+',
 		)
 }
 

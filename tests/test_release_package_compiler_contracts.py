@@ -391,7 +391,8 @@ sys.exit(int(entry.get("code", 0)))
         self.assertEqual(report["outcome"], "passed")
         self.assertTrue(report["controls"][0]["passed"])
         self.assertTrue(report["cases"][0]["passed"])
-        self.assertIn("nightly-2026-10-09-258ab27", report["compiler_version"])
+        expected_version = subprocess.check_output([REAL_ROC, "version"], text=True).strip().removeprefix("Roc compiler version ")
+        self.assertEqual(report["compiler_version"], expected_version)
 
 
 if __name__ == "__main__":

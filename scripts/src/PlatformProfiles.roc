@@ -54,7 +54,7 @@ PlatformProfiles := [].{
 	latest_release : List(PublishedRelease) -> Try(PublishedRelease, [NoRelease])
 	latest_release = |releases| {
 		published = releases.keep_if(|release| !release.draft and release.published_at != "" and ReleasePackage.publishable_version(release.tag_name))
-		ordered = published.sort_with(|a, b| if a.published_at == b.published_at Same else if GitHub.sort([a.published_at, b.published_at]) == [b.published_at, a.published_at] Before else After)
+		ordered = published.sort_with(|a, b| if (a.published_at == b.published_at) Same else if (GitHub.sort([a.published_at, b.published_at]) == [b.published_at, a.published_at]) Before else After)
 		ordered.first().map_err(|_| NoRelease)
 	}
 

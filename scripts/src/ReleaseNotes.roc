@@ -67,7 +67,7 @@ ReleaseNotes := [].{
 	## Whether `url` is a valid base URL for resolving `xref:` links.
 	valid_xref_base : Str -> Bool
 	valid_xref_base = |url| {
-		scheme = if url.starts_with("https://") "https://" else if url.starts_with("http://") "http://" else ""
+		scheme = if (url.starts_with("https://")) "https://" else if (url.starts_with("http://")) "http://" else ""
 		if scheme == "" {
 			return Bool.False
 		}
@@ -294,7 +294,7 @@ convert_blocks = |lines, bindings, xref_base, used, out|
 					[fence, .. as after_fence] if is_repeated(fence, '=', 4) => {
 						collected = take_until_delimiter(after_fence, fence, [])?
 						inner = convert_blocks(collected.body, bindings, xref_base, used, [])?
-						quoted = inner.lines.map(|entry| if entry == "" ">" else "> ${entry}")
+						quoted = inner.lines.map(|entry| if (entry == "") ">" else "> ${entry}")
 						next_out = out.append("> [!${label}]").concat(quoted)
 						convert_blocks(collected.rest, bindings, xref_base, inner.used, next_out)
 					}
@@ -304,7 +304,7 @@ convert_blocks = |lines, bindings, xref_base, used, out|
 			if is_repeated(line, '=', 4) {
 				collected = take_until_delimiter(rest, line, [])?
 				inner = convert_blocks(collected.body, bindings, xref_base, used, [])?
-				quoted = inner.lines.map(|entry| if entry == "" ">" else "> ${entry}")
+				quoted = inner.lines.map(|entry| if (entry == "") ">" else "> ${entry}")
 				return convert_blocks(collected.rest, bindings, xref_base, inner.used, out.concat(quoted))
 			}
 			if is_table_header(line) {
@@ -558,7 +558,7 @@ collect_table_cells = |lines, cells, first_line_cells, open_cell|
 			} else if open_cell {
 				match cells {
 					[.. as prefix, last] => {
-						joined = if last == "" line.trim() else "${last} ${line.trim()}"
+						joined = if (last == "") line.trim() else "${last} ${line.trim()}"
 						collect_table_cells(rest, prefix.append(joined), first_line_cells, Bool.True)
 					}
 					[] => Err(InvalidTable("unexpected table line before first cell: ${line}"))
@@ -744,7 +744,7 @@ inline_loop = |bytes, prev, xref_base, out|
 			}
 			# External link `https://...[text]` or `http://...[text]` (or bare URL)
 			if !is_word_byte(prev) and (remaining.starts_with("https://") or remaining.starts_with("http://")) {
-				scheme_len = if remaining.starts_with("https://") 8 else 7
+				scheme_len = if (remaining.starts_with("https://")) 8 else 7
 				parsed = parse_external_link(bytes, scheme_len, xref_base)?
 				return inline_loop(parsed.after, parsed.last_byte, xref_base, out.concat(Str.to_utf8(parsed.rendered)))
 			}

@@ -1,7 +1,7 @@
 #!/usr/bin/env roc-stable
 app [main!] {
-	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.25.0/CZsY7tYZwR3rj9kYbpaCfxki2yVAaRL8bBwMLvB2xkbA.tar.zst",
-	roc: "nightly-2026-10-09-258ab27",
+	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	roc: "0.1.0",
 }
 
 import cli.Cmd
@@ -41,11 +41,12 @@ main! = |_args| {
 
 	Stdout.line!("\n== Scripts")?
 	# The modules without effects carry the tests of the scripts' logic.
-	for module_name in ["AppHeader", "Compatibility", "CompilerContracts", "DownstreamStatus", "GitHub", "NightlyReport", "Pins", "PublishRelease", "ReleaseNotes", "ReleasePackage", "Settings"] {
-		run!(["test", "scripts/src/${module_name}.roc"])?
+	# Check without cached IR so module tests do not poison subsequent app checks.
+	for module_name in ["AppHeader", "Compatibility", "CompilerContracts", "DownstreamStatus", "GitHub", "NightlyReport", "Pins", "PlatformProfiles", "PublishRelease", "ReleaseNotes", "ReleasePackage", "Settings"] {
+		run!(["test", "--no-cache", "scripts/src/${module_name}.roc"])?
 	}
 	for script in scripts {
-		run!(["check", script])?
+		run!(["check", "--no-cache", script])?
 	}
 	run!(["fmt", "--check", "scripts"])
 }
@@ -53,7 +54,7 @@ main! = |_args| {
 # Print a `roc-stable` command, then run it with inherited output.
 run! = |args| {
 	Stdout.line!("+ roc-stable ${Str.join_with(args, " ")}")?
-	Cmd.new("roc-stable").args(args.map(OsStr.from_str)).exec_cmd!()
+	Cmd.new("roc-stable").args(args.map(OsStr.from_str)).call!()
 }
 
 fail! = |message| {

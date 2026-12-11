@@ -9,7 +9,7 @@ read-only input mounts.
 
 == Build and test
 
-The fixed toolchain is Roc `nightly-2026-10-18-1df370f`. Compile the
+The fixed toolchain is Roc `0.1.0`. Compile the
 single source file, keeping its exact bytes, compiler archive, platform and
 transitive package archives pinned in the caller's build recipe:
 
@@ -33,20 +33,20 @@ alone do not prove those properties.
 |===
 | Frozen input | Original archive SHA-256
 
-| Roc Linux x86_64, `nightly-2026-10-18-1df370f`
-| `0821ea1a9772f921f0b4eb1cd400238abb59b0247db2810f0ea865426f782e9d`
+| Roc Linux x86_64, `0.1.0`
+| `40f3e43f762dbf18597201739a6f645badcd05edbf9ea353805c5453a9336cfd`
 
 | Roc macOS Apple Silicon, same version (refusal tests)
-| `0f5fe1d12714bf5fcc906dd5b00fd0ccd31dfb96bb82737b9d6f6ccc0e93c147`
+| `6143ed7eb2b5bebaefa6c4b48f97dede0e97644d4fde076b6258076cbecfc504`
 
-| basic-cli `0.26.0-rc2`, `Gj3zVDr3qrQa6aTh7Z1zgUfe9NeBE6R76T5ho3xrc8af.tar.zst`
-| `sha256-V3jm3ANU1ef7Wwcl7/jgTaPI1lYEnGO0PjzCdevvr4s=`
+| basic-cli `0.28.1`, `7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst`
+| `sha256-qrtLJLrKBPhmB7ZEvp9OyP83PeExua6pCeLsci6Qg1Y=`
 
 | HTTP `1.0.0`, `6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst` (platform build dependency)
 | `sha256-6e+qlQ5y9vds326vAEJFcvppsEumEnMjV6wEU2ePArQ=`
 |===
 
-Roc archives come from `roc-lang/nightlies` under the exact version's release;
+Roc archives come from `roc-lang/roc` under the exact version's release;
 platform archives come from `roc-lang/basic-cli` and `roc-lang/http` under the
 versions above. The source header contains the immutable platform URL. Seed
 both platform package bundles in Roc's package cache before an offline compile.

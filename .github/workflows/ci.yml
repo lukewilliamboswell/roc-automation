@@ -28,7 +28,7 @@ jobs:
           fetch-depth: 0
       - uses: ./actions/setup-roc-nightly
         with:
-          nightly-tag: nightly-2026-10-09-258ab27
+          nightly-tag: 0.1.0
       - id: build
         name: Build the shared runner using its native action bootstrap
         run: '"$PYTHON_COMMAND" actions/release-compatibility/bootstrap.py'
@@ -55,11 +55,14 @@ jobs:
         run: |
           "$TOOLING_COMPILER" build scripts/downstream_status.roc --output="$ROC_DOWNSTREAM_STATUS_BINARY"
           "$PYTHON_COMMAND" -m unittest discover -s tests -p test_downstream_status.py -v
+      - uses: ./actions/setup-roc-nightly
+        if: runner.os == 'Windows'
+        with:
+          nightly-tag: nightly-2026-10-09-258ab27
       - name: Build and execute a real Windows example with the fixed baseline compiler
         if: runner.os == 'Windows'
         env:
           ROC_COMPATIBILITY_BINARY: ${{ steps.build.outputs.directory }}/runner.exe
-          ROC_COMPATIBILITY_SMOKE_COMPILER: ${{ steps.build.outputs.directory }}/tooling/roc.exe
         run: '"$PYTHON_COMMAND" tests/run_compatibility_smoke.py'
       - uses: ./actions/setup-roc-nightly
         with:
@@ -89,7 +92,7 @@ jobs:
           persist-credentials: false
       - uses: ./actions/setup-roc-nightly
         with:
-          nightly-tag: nightly-2026-10-09-258ab27
+          nightly-tag: 0.1.0
       - id: build
         name: Build the shared runner with its tooling compiler
         run: python3 actions/release-compatibility/bootstrap.py
@@ -110,7 +113,7 @@ jobs:
           persist-credentials: false
       - uses: ./actions/setup-roc-nightly
         with:
-          nightly-tag: nightly-2026-11-18-a520eed
+          nightly-tag: 0.1.0
       - name: Check and build the downstream runner
         run: |
           roc fmt --check tools/downstream-regressions/main.roc
@@ -200,6 +203,8 @@ jobs:
           # retain the older explicit-version installation contract.
           - { runner: macos-15-intel, nix: 'false', version: '' }
           - { runner: windows-2025, nix: 'false', version: '' }
+          - { runner: ubuntu-24.04, nix: 'false', version: 0.12.0 }
+          - { runner: windows-2025, nix: 'false', version: 0.12.0 }
           - { runner: macos-15-intel, nix: 'false', version: 0.10.0 }
           - { runner: windows-2025, nix: 'false', version: 0.10.0 }
     runs-on: ${{ matrix.runner }}
@@ -234,7 +239,7 @@ jobs:
           install-nix: 'false'
           version: ${{ matrix.version }}
       - name: Evaluate known Core with the installed native CLI before providers
-        if: matrix.version == ''
+        if: matrix.version == '0.12.0'
         env:
           BLUEPRINT: ${{ steps.blueprint.outputs.blueprint-path }}
           BLUEPRINT_SYSTEM: ${{ steps.blueprint.outputs.system }}
@@ -262,13 +267,13 @@ jobs:
             blueprint --help
           fi
       - name: Install the fixed compiler only after the compiler-free native checks
-        if: matrix.version == ''
+        if: matrix.version == '0.12.0'
         uses: ./actions/setup-roc-nightly
         with:
           nightly-tag: nightly-2026-11-07-ad3a5d2
           cache: 'false'
       - name: Exercise explicit trusted-compiler Core admission in fresh source and IR caches
-        if: matrix.version == ''
+        if: matrix.version == '0.12.0'
         run: '"$PYTHON_COMMAND" tests/run_blueprint_core_smoke.py --compiler-mode'
   nightly-report-action:
     runs-on: ubuntu-24.04
@@ -314,7 +319,7 @@ jobs:
           persist-credentials: false
       - uses: ./actions/setup-roc-nightly
         with:
-          nightly-tag: nightly-2026-10-18-1df370f
+          nightly-tag: 0.1.0
       - name: Check the versioned source contract
         run: roc fmt --check tools/roc-build-runner
       - name: Run portable contract tests
@@ -541,7 +546,7 @@ jobs:
       # tools release builds it; consumers fetch that release through Blueprint.
       - uses: ./actions/setup-roc-nightly
         with:
-          nightly-tag: nightly-2026-10-09-258ab27
+          nightly-tag: 0.1.0
       - id: tool
         name: Build the release utility with the tooling compiler
         run: |
@@ -601,10 +606,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select a private tooling test cache
+        run: printf 'XDG_CACHE_HOME=%s/roc-scripts-cache\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: ./actions/setup-blueprint
         with:
           install-nix: 'true'
       - run: blueprint run check
+      - name: Recover the locked tooling compiler after cache corruption
+        run: |
+          set -euo pipefail
+          digest="$(blueprint lock show --json | jq -er '.fetched | map(select(.name == "roc-stable" and .system == "x86_64-linux")) | if length == 1 then .[0].sha256 else error("expected one tooling compiler archive") end')"
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          archive="$XDG_CACHE_HOME/blueprint/v1/artifacts/sha256/$digest"
+          test -f "$archive"
+          printf 'corrupt compiler cache fixture' > "$archive"
+          blueprint run compiler-version
+          printf '%s  %s\n' "$digest" "$archive" | sha256sum --check
   workflow-lint:
     runs-on: ubuntu-24.04
     steps:

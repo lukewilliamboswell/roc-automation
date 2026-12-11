@@ -138,7 +138,7 @@ CompilerContracts := [].{
 		if raw == "" or raw.contains("\n") or raw.contains("\r") or Str.to_utf8(raw).contains(0) {
 			return Err("invalid --output directory ${Str.inspect(raw)}: must be a non-empty single-line relative path")
 		}
-		trimmed = if raw.ends_with("/") and raw != "/" raw.drop_suffix("/") else raw
+		trimmed = if (raw.ends_with("/") and raw != "/") raw.drop_suffix("/") else raw
 		if trimmed.starts_with("/") or !ReleasePackage.valid_examples_entry("root", "root/${trimmed}") {
 			return Err("invalid --output directory ${Str.inspect(raw)}: must be a safe relative path without .. or absolute prefixes")
 		}
@@ -153,7 +153,7 @@ CompilerContracts := [].{
 		parts.fold(
 			{ current: "", acc: [] },
 			|state, part| {
-				next = if state.current == "" part else "${state.current}/${part}"
+				next = if (state.current == "") part else "${state.current}/${part}"
 				{ current: next, acc: state.acc.append(next) }
 			},
 		).acc
@@ -297,7 +297,7 @@ CompilerContracts := [].{
 	evaluate_case = |{ case_spec, control_report, argv, compiler, compiler_version, timeout_ms, execution, files }| {
 		combined = "${execution.stdout}\n${execution.stderr}"
 		missing_diagnostics = case_spec.required_diagnostics.keep_if(|fragment| !combined.contains(fragment))
-		control_note = if control_report.passed "" else "; referenced positive control '${case_spec.control}' also failed (${control_report.classification})"
+		control_note = if (control_report.passed) "" else "; referenced positive control '${case_spec.control}' also failed (${control_report.classification})"
 		verdict = if execution.timed_out or execution.status == "timeout" {
 			{ passed: Bool.False, classification: "timeout", reason: "case timed out after ${timeout_ms.to_str()} ms${control_note}" }
 		} else if execution.limited or execution.status == "output-limit" {
@@ -362,7 +362,7 @@ CompilerContracts := [].{
 		cases_total = cases.len()
 		cases_passed = cases.count_if(|entry| entry.passed)
 		cases_failed = cases_total - cases_passed
-		outcome = if controls_total > 0 and cases_total > 0 and controls_failed == 0 and cases_failed == 0 "passed" else "failed"
+		outcome = if (controls_total > 0 and cases_total > 0 and controls_failed == 0 and cases_failed == 0) "passed" else "failed"
 		{
 			schema_version: 1,
 			spec,

@@ -116,7 +116,7 @@ jobs:
           persist-credentials: false
       - uses: ./actions/setup-roc-nightly
         with:
-          nightly-tag: nightly-2026-10-09-258ab27
+          nightly-tag: 0.1.0
       - name: Build the native release artifact
         shell: bash
         env:
@@ -221,7 +221,7 @@ jobs:
             printf '\n## Compilers\n\n```\n'
             blueprint run compiler-version
             printf '```\n'
-            printf '\nPolicy utility compiler: 0.1.0\nDocumentation utility compiler: nightly-2026-10-28-bad769b\n'
+            printf '\nPolicy utility compiler: 0.1.0\nDocumentation utility compiler: 0.1.0\n'
           } > release-notes.md
       - id: inventory
         name: Record the tested asset inventory and digests
