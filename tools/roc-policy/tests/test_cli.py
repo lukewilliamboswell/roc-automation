@@ -2,9 +2,9 @@
 import json
 import hashlib
 import os
-import shlex
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -15,38 +15,63 @@ SOURCE = 'app [main!] { cli: platform "https://example.com/cli.tar.zst", ansi: "
 RULE = '{kind: Dependency, scope: "examples", name: "ansi", value: "../package/main.roc"}'
 
 
+def clean_env(extra=None):
+    base = {**os.environ, "PATH": "/nonexistent"} if os.name == "nt" else {"PATH": "/nonexistent"}
+    if extra:
+        base.update(extra)
+    return base
+
+
+def write_lf(path, content):
+    path.write_text(content, encoding="utf-8", newline="")
+
+
+def read_utf8(path):
+    return path.read_text(encoding="utf-8")
+
+
+def make_symlink(case, link, target, *, target_is_directory=False):
+    try:
+        link.symlink_to(target, target_is_directory=target_is_directory)
+    except OSError as error:
+        if os.name == "nt":
+            case.skipTest(f"Windows symlink creation unavailable: {error}")
+        raise
+
+
 class CliTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         (self.root / "examples").mkdir()
-        (self.root / "examples/main.roc").write_text(SOURCE)
+        write_lf(self.root / "examples/main.roc", SOURCE)
         self.configure(RULE)
 
     def configure(self, rules, extra="", prefix=""):
-        (self.root / "Blueprint.roc").write_text(prefix +
-            'repository_policy = {schema_version: 1, roots: ["examples"], rules: ['
-            + rules + ']' + extra + '}\n')
+        write_lf(
+            self.root / "Blueprint.roc",
+            prefix + 'repository_policy = {schema_version: 1, roots: ["examples"], rules: [' + rules + ']' + extra + '}\n',
+        )
 
     def invoke(self, command="check", expected=0, extra=(), env=None):
         result = subprocess.run(
             [str(BINARY), command, "--root", str(self.root), *extra],
-            capture_output=True, text=True,
-            env={"PATH": "/nonexistent", **(env or {})}, timeout=90,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=clean_env(env), timeout=90,
         )
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         return result
 
     def test_embedded_dictionary_and_license_without_source_files(self):
-        (self.root / "examples/main.roc").write_text(SOURCE + '# abandonned abbout\n')
+        write_lf(self.root / "examples/main.roc", SOURCE + '# abandonned abbout\n')
         self.configure('{kind: Spelling, scope: "examples", channels: [Comments]}')
         output = self.invoke(expected=1).stdout
         self.assertIn("abandonned", output)
         self.assertIn("abbout", output)
         result = subprocess.run([str(BINARY), "--licenses"], cwd=self.root,
-                                env={"PATH": "/nonexistent"}, capture_output=True,
-                                text=True, timeout=10)
+                                env=clean_env(), capture_output=True,
+                                text=True, encoding="utf-8", errors="replace", timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Permission is hereby granted", result.stdout)
         self.assertIn("THE SOFTWARE IS PROVIDED", result.stdout)
@@ -56,7 +81,7 @@ class CliTests(unittest.TestCase):
 
     def test_wrong_dependency_is_read_only_finding(self):
         path = self.root / "examples/main.roc"
-        path.write_text(SOURCE.replace("../package/main.roc", "https://example.com/old.tar.zst"))
+        write_lf(path, SOURCE.replace("../package/main.roc", "https://example.com/old.tar.zst"))
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
         self.assertIn("project/dependency", self.invoke(expected=1).stdout)
         self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
@@ -70,7 +95,7 @@ class CliTests(unittest.TestCase):
     def test_compiler_pin_policies(self):
         self.configure('{kind: NoCompilerPin, scope: "examples"}')
         self.invoke()
-        (self.root / "examples/main.roc").write_text(SOURCE.replace('ansi:', f'roc: "{PIN}", ansi:'))
+        write_lf(self.root / "examples/main.roc", SOURCE.replace('ansi:', f'roc: "{PIN}", ansi:'))
         self.invoke(expected=1)
         self.configure('{kind: CompilerPin, scope: "examples", value: "' + PIN + '"}')
         self.invoke()
@@ -78,14 +103,14 @@ class CliTests(unittest.TestCase):
     def test_imports_ignore_comments_strings_and_handle_alias_trivia(self):
         self.configure('{kind: ForbiddenImport, scope: "examples", name: "Internal"}')
         path = self.root / "examples/main.roc"
-        path.write_text(SOURCE + '# import Internal.Secret\ntext = "import Internal.Secret"\n')
+        write_lf(path, SOURCE + '# import Internal.Secret\ntext = "import Internal.Secret"\n')
         self.invoke()
-        path.write_text(path.read_text() + "import Internal .Secret as Secret\n")
+        write_lf(path, read_utf8(path) + "import Internal .Secret as Secret\n")
         self.assertIn("architecture/import-boundary", self.invoke(expected=1).stdout)
 
     def test_local_import_prefix(self):
         self.configure('{kind: ForbiddenImport, scope: "examples", name: "support/Internal"}')
-        (self.root / "examples/main.roc").write_text("import support/Internal/Secret\n")
+        write_lf(self.root / "examples/main.roc", "import support/Internal/Secret\n")
         self.invoke(expected=1)
 
     def test_no_vacuous_pass_when_scopes_match_nothing(self):
@@ -94,7 +119,7 @@ class CliTests(unittest.TestCase):
 
     def test_unicode_locations_and_json_spans(self):
         self.configure('{kind: ForbiddenImport, scope: "examples", name: "Internal"}')
-        (self.root / "examples/main.roc").write_text('# é🙂\nimport Internal.Secret\n')
+        write_lf(self.root / "examples/main.roc", '# é🙂\nimport Internal.Secret\n')
         report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
         self.assertTrue(report["complete"])
         issue = report["issues"][0]
@@ -111,11 +136,11 @@ class CliTests(unittest.TestCase):
 
     def test_config_references_field_access_puns_and_unrelated_code(self):
         prefix = 'shared = {scope: "examples", entry: "../package/main.roc"}\nrule_scope = shared.scope\nunused = |x| x + 1\n'
-        (self.root / "Blueprint.roc").write_text(prefix + 'repository_policy = {schema_version: 1, roots: [rule_scope], rules: [{kind: Dependency, scope: rule_scope, name: "ansi", value: shared.entry}]}\n')
+        write_lf(self.root / "Blueprint.roc", prefix + 'repository_policy = {schema_version: 1, roots: [rule_scope], rules: [{kind: Dependency, scope: rule_scope, name: "ansi", value: shared.entry}]}\n')
         self.invoke()
 
     def test_policy_inside_complete_blueprint_uses_shared_compiler_fact(self):
-        (self.root / "examples/main.roc").write_text(SOURCE.replace('ansi:', f'roc: "{PIN}", ansi:'))
+        write_lf(self.root / "examples/main.roc", SOURCE.replace('ansi:', f'roc: "{PIN}", ansi:'))
         self.configure('{kind: CompilerPin, scope: "examples/main.roc", value: shared.compiler}', prefix='app [config] { pf: platform "https://example.com/blueprint.tar.zst" }\nimport pf.Recipes\nshared = {compiler: "' + PIN + '"}\nconfig = [Environment("dev", [Programs([Fetch("roc-stable", Recipes.roc_nightly(shared.compiler))])])]\n')
         self.invoke()
 
@@ -125,7 +150,7 @@ class CliTests(unittest.TestCase):
             self.invoke(expected=2)
         for expression in ['make_config()', '{schema_version: 1 + 0, roots: [], rules: []}', 'later']:
             with self.subTest(expression=expression):
-                (self.root / "Blueprint.roc").write_text('later = repository_policy\nrepository_policy = ' + expression)
+                write_lf(self.root / "Blueprint.roc", 'later = repository_policy\nrepository_policy = ' + expression)
                 self.invoke(expected=2)
 
     def test_config_rejects_unknown_rule_and_irrelevant_options(self):
@@ -140,26 +165,27 @@ class CliTests(unittest.TestCase):
     def test_explicit_config_and_definition(self):
         (self.root / "Blueprint.roc").rename(self.root / "policy.roc")
         p = self.root / "policy.roc"
-        p.write_text(p.read_text().replace("repository_policy =", "settings ="))
+        write_lf(p, read_utf8(p).replace("repository_policy =", "settings ="))
         self.invoke(extra=("--config", "policy.roc", "--definition", "settings"))
 
     def test_empty_selection_missing_file_and_symlinks_fail(self):
         (self.root / "examples/main.roc").unlink()
         self.invoke(expected=2)
-        (self.root / "examples/cycle").symlink_to(self.root / "examples", target_is_directory=True)
+        make_symlink(self, self.root / "examples/cycle", self.root / "examples", target_is_directory=True)
         self.assertIn("symlink", self.invoke(expected=2).stderr)
 
     def test_escaping_symlink_and_special_file_fail(self):
         with tempfile.TemporaryDirectory() as outside:
-            (self.root / "examples/escape").symlink_to(outside, target_is_directory=True)
+            make_symlink(self, self.root / "examples/escape", outside, target_is_directory=True)
             self.invoke(expected=2)
         (self.root / "examples/escape").unlink()
-        os.mkfifo(self.root / "examples/input.roc")
-        self.assertIn("regular file", self.invoke(expected=2).stderr)
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(self.root / "examples/input.roc")
+            self.assertIn("regular file", self.invoke(expected=2).stderr)
 
     def test_spelling_channels_glossary_and_custom_words(self):
         path = self.root / "examples/main.roc"
-        path.write_text(SOURCE + '# teh frobnciate\ntext = "teh"\n')
+        write_lf(path, SOURCE + '# teh frobnciate\ntext = "teh"\n')
         self.configure('{kind: Spelling, scope: "examples", channels: [Comments], words: [{word: "frobnciate", replacement: "frobnicate"}]}')
         output = self.invoke(expected=1).stdout
         self.assertIn("teh", output)
@@ -168,30 +194,30 @@ class CliTests(unittest.TestCase):
         self.invoke()
 
     def test_phrases_across_doc_lines_and_prose(self):
-        (self.root / "examples/main.roc").write_text('## It is worth\n## noting this.\nx = 1\n')
+        write_lf(self.root / "examples/main.roc", '## It is worth\n## noting this.\nx = 1\n')
         self.configure('{kind: Phrase, scope: "examples", phrase: "worth noting", replacement: "state the fact", channels: [Comments, Prose]}')
         self.invoke(expected=1)
         (self.root / "examples/main.roc").unlink()
-        (self.root / "examples/usage.adoc").write_text("It is worth\nnoting this.")
+        write_lf(self.root / "examples/usage.adoc", "It is worth\nnoting this.")
         self.invoke(expected=1)
 
     def test_public_docs_modern_module(self):
         (self.root / "examples/main.roc").unlink()
         path = self.root / "examples/Thing.roc"
-        path.write_text('## A thing.\nThing := [].{\n  value = 1\n}\n')
+        write_lf(path, '## A thing.\nThing := [].{\n  value = 1\n}\n')
         self.configure('{kind: PublicDocs, scope: "examples"}')
         self.assertIn("documentation/public", self.invoke(expected=1).stdout)
-        path.write_text('## A thing.\nThing := [].{\n  ## Its value.\n  value = 1\n}\n')
+        write_lf(path, '## A thing.\nThing := [].{\n  ## Its value.\n  value = 1\n}\n')
         self.invoke()
 
     def test_required_exact_entrypoint_header_cannot_disappear(self):
         self.configure('{kind: CompilerPin, scope: "examples/main.roc", value: "' + PIN + '"}')
-        (self.root / "examples/main.roc").write_text("x = 1\n")
+        write_lf(self.root / "examples/main.roc", "x = 1\n")
         self.assertIn("project/header", self.invoke(expected=1).stdout)
 
     def test_structural_rules_cannot_silently_check_only_prose(self):
         (self.root / "examples/main.roc").unlink()
-        (self.root / "examples/usage.md").write_text("Hello")
+        write_lf(self.root / "examples/usage.md", "Hello")
         self.configure('{kind: PublicDocs, scope: "examples"}')
         self.invoke(expected=2)
 
@@ -207,18 +233,20 @@ class CliTests(unittest.TestCase):
 
     def test_unresolved_public_surface_is_incomplete_not_clean(self):
         self.configure('{kind: PublicDocs, scope: "examples"}')
-        (self.root / "examples/main.roc").write_text("module [Thing.*]\nimport Thing\n")
+        write_lf(self.root / "examples/main.roc", "module [Thing.*]\nimport Thing\n")
         report = json.loads(self.invoke(expected=2, extra=("--format", "json")).stdout)
         self.assertFalse(report["complete"])
         self.assertEqual(report["issues"][0]["rule"], "documentation/incomplete")
 
     def configure_v2(self, rules="", profiles="", overrides="", extra="", prefix=""):
-        (self.root / "Blueprint.roc").write_text(prefix +
-            'repository_policy = {schema_version: 2, roots: ["examples"], rules: [' + rules +
-            '], profiles: [' + profiles + '], overrides: [' + overrides + ']' + extra + '}\n')
+        write_lf(
+            self.root / "Blueprint.roc",
+            prefix + 'repository_policy = {schema_version: 2, roots: ["examples"], rules: [' + rules +
+            '], profiles: [' + profiles + '], overrides: [' + overrides + ']' + extra + '}\n',
+        )
 
     def test_schema2_named_rules_and_warning_threshold(self):
-        (self.root / "examples/main.roc").write_text(SOURCE + '# teh\n')
+        write_lf(self.root / "examples/main.roc", SOURCE + '# teh\n')
         rule = '{id: "project/spelling", kind: Spelling, channels: [Comments], level: Warning}'
         self.configure_v2(rule)
         report = json.loads(self.invoke(extra=("--format", "json")).stdout)
@@ -229,22 +257,22 @@ class CliTests(unittest.TestCase):
         self.invoke(expected=1)
 
     def test_schema2_warning_never_masks_incomplete_source(self):
-        (self.root / "examples/main.roc").write_text('value = [\n')
+        write_lf(self.root / "examples/main.roc", 'value = [\n')
         self.configure_v2('{id: "spelling", kind: Spelling, level: Warning}')
         report = json.loads(self.invoke(expected=2, extra=("--format", "json")).stdout)
         self.assertFalse(report["complete"])
         self.assertEqual(report["issues"][0]["level"], "error")
 
     def test_schema2_scoped_vocabulary_override_does_not_suppress_elsewhere(self):
-        (self.root / "examples/main.roc").write_text(SOURCE + '# teh\n')
+        write_lf(self.root / "examples/main.roc", SOURCE + '# teh\n')
         (self.root / "examples/fixtures").mkdir()
-        (self.root / "examples/fixtures/Sample.roc").write_text('# teh\nx = 1\n')
+        write_lf(self.root / "examples/fixtures/Sample.roc", '# teh\nx = 1\n')
         self.configure_v2('{id: "spelling", kind: Spelling, channels: [Comments]}', overrides='''{rule: "spelling", include: ["examples/fixtures/**"], reason: "Preserve upstream vocabulary", changes: {accepted_words: {add: ["teh"]}}}''')
         report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
         self.assertEqual([i["path"] for i in report["issues"]], ["examples/main.roc"])
 
     def test_schema2_phrase_instances_override_independently_and_order_wins(self):
-        (self.root / "examples/main.roc").write_text('# worth noting; obviously\nx = 1\n')
+        write_lf(self.root / "examples/main.roc", '# worth noting; obviously\nx = 1\n')
         rules = '{id: "phrases/one", kind: Phrase, phrase: "worth noting"}, {id: "phrases/two", kind: Phrase, phrase: "obviously"}'
         overrides = '{rule: "phrases/one", include: ["examples/**"], reason: "Quotation", changes: {level: Off}}, {rule: "phrases/one", reason: "Later global decision", changes: {level: Warning}}'
         self.configure_v2(rules, overrides=overrides)
@@ -252,7 +280,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual([(i["rule_id"], i["level"]) for i in report["issues"]], [("phrases/one", "warning"), ("phrases/two", "error")])
 
     def test_schema2_word_components_and_full_identifiers_are_separate(self):
-        (self.root / "examples/main.roc").write_text('tehThing = 1\notherTehThing = 2\n')
+        write_lf(self.root / "examples/main.roc", 'tehThing = 1\notherTehThing = 2\n')
         base = '{id: "spelling", kind: Spelling, channels: [Identifiers], %s}'
         self.configure_v2(base % 'accepted_identifiers: ["tehThing"]')
         report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
@@ -265,7 +293,7 @@ class CliTests(unittest.TestCase):
     def test_schema2_exclusions_prune_unreadable_or_invalid_generated_sources(self):
         (self.root / "examples/generated").mkdir()
         (self.root / "examples/generated/broken.roc").write_bytes(b'\xff [')
-        (self.root / "examples/generated/loop").symlink_to(self.root / "examples", target_is_directory=True)
+        make_symlink(self, self.root / "examples/generated/loop", self.root / "examples", target_is_directory=True)
         self.configure_v2('{id: "imports", kind: ForbiddenImport, name: "Internal"}', extra=', exclude: ["**/generated/**"]')
         self.invoke()
         explained = json.loads(self.invoke("explain-config", extra=("--path", "examples/generated/broken.roc")).stdout)
@@ -273,9 +301,9 @@ class CliTests(unittest.TestCase):
 
     def test_schema2_rule_exclusion_preserves_other_checks(self):
         (self.root / "examples/main.roc").unlink()
-        (self.root / "examples/Thing.roc").write_text('## A thing.\nThing := [].{\n## Its value.\nvalue = 1\n}\n')
+        write_lf(self.root / "examples/Thing.roc", '## A thing.\nThing := [].{\n## Its value.\nvalue = 1\n}\n')
         (self.root / "examples/fixtures").mkdir()
-        (self.root / "examples/fixtures/Sample.roc").write_text('# teh\nSample := [].{ value = 1 }\n')
+        write_lf(self.root / "examples/fixtures/Sample.roc", '# teh\nSample := [].{ value = 1 }\n')
         self.configure_v2('{id: "docs", kind: PublicDocs, exclude: ["**/fixtures/**"]}, {id: "spelling", kind: Spelling, channels: [Comments]}')
         report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
         self.assertEqual([(i["path"], i["rule_id"]) for i in report["issues"]], [("examples/fixtures/Sample.roc", "spelling")])
@@ -288,27 +316,27 @@ class CliTests(unittest.TestCase):
         self.assertEqual(len(data["profiles"][0]["sha256"]), 64)
         self.assertIn(data["profiles"][0]["sha256"], data["rules"][0]["origin"])
         self.assertEqual(data["rules"][0]["selection"], "outside rule selectors")
-        result = subprocess.run([str(BINARY), "list-profiles"], cwd=self.root, env={"PATH": "/nonexistent"}, capture_output=True, text=True, timeout=10)
+        result = subprocess.run([str(BINARY), "list-profiles"], cwd=self.root, env=clean_env(), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)[0]["name"], "roc-package")
 
     def vendored_profile(self, source):
         (self.root / ".policy").mkdir(exist_ok=True)
         path = self.root / ".policy/common.roc"
-        path.write_text(source)
+        write_lf(path, source)
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         return '{name: "org", path: ".policy/common.roc", definition: "profile", sha256: "' + digest + '"}', digest
 
     def test_schema2_pinned_vendored_profile_and_local_override(self):
         profile, digest = self.vendored_profile('profile = {schema_version: 2, rules: [{id: "spelling", kind: Spelling, channels: [Comments]}]}\n')
-        (self.root / "examples/main.roc").write_text(SOURCE + '# teh\n')
+        write_lf(self.root / "examples/main.roc", SOURCE + '# teh\n')
         self.configure_v2(profiles=profile, overrides='{rule: "org/spelling", reason: "Domain term", changes: {accepted_words: {add: ["teh"]}}}')
         self.invoke()
         data = json.loads(self.invoke("explain-config", extra=("--path", "examples/main.roc")).stdout)
         self.assertEqual(data["rules"][0]["options"]["accepted_words"], ["teh"])
         self.assertIn(digest, data["rules"][0]["origin"])
         self.assertIn("accepted_words", data["rules"][0]["trace"][-1])
-        (self.root / ".policy/common.roc").write_text('# changed\n' + (self.root / ".policy/common.roc").read_text())
+        write_lf(self.root / ".policy/common.roc", '# changed\n' + read_utf8(self.root / ".policy/common.roc"))
         self.assertIn("SHA-256 mismatch", self.invoke(expected=2).stderr)
 
     def test_schema2_profile_loader_rejects_symlinks_without_external_tools(self):
@@ -316,7 +344,7 @@ class CliTests(unittest.TestCase):
         path = self.root / ".policy/common.roc"
         saved = self.root / ".policy/real.roc"
         path.rename(saved)
-        path.symlink_to(saved)
+        make_symlink(self, path, saved)
         self.configure_v2(profiles=profile)
         self.assertIn("symlink", self.invoke(expected=2).stderr)
 
@@ -342,12 +370,12 @@ class CliTests(unittest.TestCase):
 
     def test_schema2_local_constants_and_field_access_survive_composition(self):
         prefix = 'facts = {compiler: "' + PIN + '", accepted: ["teh"]}\n'
-        (self.root / "examples/main.roc").write_text(SOURCE + '# teh\n')
+        write_lf(self.root / "examples/main.roc", SOURCE + '# teh\n')
         self.configure_v2('{id: "spelling", kind: Spelling, channels: [Comments], accepted_words: facts.accepted}', prefix=prefix)
         self.invoke()
 
     def test_schema2_exact_header_requirement_and_broad_helper_selection(self):
-        (self.root / "examples/main.roc").write_text('value = 1\n')
+        write_lf(self.root / "examples/main.roc", 'value = 1\n')
         self.configure_v2('{id: "pin", kind: CompilerPin, include: ["examples/main.roc"], value: "' + PIN + '"}')
         self.assertIn("project/header", self.invoke(expected=1).stdout)
         self.configure_v2('{id: "pin", kind: CompilerPin, include: ["examples/**/*.roc"], value: "' + PIN + '", require_match: False}')
@@ -368,7 +396,7 @@ class CliTests(unittest.TestCase):
         self.assertIn("aggregate require_match", self.invoke(expected=2).stderr)
 
     def prepare_tests(self):
-        (self.root / "examples/main.roc").write_text('add = |a, b| a + b\nexpect add(1, 2) == 3\nexpect add(2, 2) == 4\n')
+        write_lf(self.root / "examples/main.roc", 'add = |a, b| a + b\nexpect add(1, 2) == 3\nexpect add(2, 2) == 4\n')
         self.configure('')
         return json.loads(self.invoke("manifest").stdout)
 
@@ -387,22 +415,29 @@ class CliTests(unittest.TestCase):
         self.invoke("manifest", expected=2)
 
     def fake_compiler(self, body):
-        compiler = self.root / "runner.sh"
-        compiler.write_text("#!/bin/sh\n" + body + "\n")
-        compiler.chmod(0o755)
+        script = "import sys\n" + body + "\n"
+        if os.name == "nt":
+            # Windows starts a batch file, not a shebang script.
+            write_lf(self.root / "runner.py", script)
+            compiler = self.root / "runner.cmd"
+            write_lf(compiler, f'@"{sys.executable}" "%~dp0runner.py" %*\r\n')
+        else:
+            compiler = self.root / "runner.sh"
+            write_lf(compiler, f"#!{sys.executable}\n{script}")
+            compiler.chmod(0o755)
         return ("--compiler", str(compiler))
 
     def results_body(self, *locations, count=None, cached=False):
         count = len(locations) if count is None else count
         output = [f"PASS: {path}:{line}" for path, line in locations]
         output.append(f"All ({count}) tests passed in 0.1 ms." + (" (cached)" if cached else ""))
-        return "printf '%s\\n' " + " ".join(shlex.quote(line) for line in output)
+        return "\n".join(f"print({line!r})" for line in output)
 
     def test_runner_uses_verbose_locations_and_normal_caching(self):
         self.prepare_tests()
         path = (self.root / "examples/main.roc").resolve()
-        body = 'case "$*" in *--no-cache*) exit 91;; esac\n'
-        body += 'case "$*" in *--verbose*) : ;; *) exit 92;; esac\n'
+        body = "if '--no-cache' in sys.argv[1:]: sys.exit(91)\n"
+        body += "if '--verbose' not in sys.argv[1:]: sys.exit(92)\n"
         body += self.results_body((path, 2), (path, 3), cached=True)
         output = self.invoke("run-tests", extra=self.fake_compiler(body)).stdout
         self.assertIn("cached results are accepted", output)
@@ -424,12 +459,12 @@ class CliTests(unittest.TestCase):
     def test_successful_output_cannot_override_failed_compiler_exit(self):
         self.prepare_tests()
         path = (self.root / "examples/main.roc").resolve()
-        runner = self.fake_compiler(self.results_body((path, 2), (path, 3)) + "\nexit 1")
+        runner = self.fake_compiler(self.results_body((path, 2), (path, 3)) + "\nsys.exit(1)")
         self.invoke("run-tests", expected=1, extra=runner)
 
     def test_inline_and_imported_results_do_not_inflate_static_file_count(self):
         path = (self.root / "examples/main.roc").resolve()
-        path.write_text("helper = |_| {\nexpect True\nTrue\n}\nexpect helper({})\n")
+        write_lf(path, "helper = |_| {\nexpect True\nTrue\n}\nexpect helper({})\n")
         self.configure('')
         report = json.loads(self.invoke("manifest").stdout)
         self.assertEqual(len(report["files"][0]["tests"]), 1)
@@ -437,23 +472,28 @@ class CliTests(unittest.TestCase):
         self.invoke("run-tests", extra=runner)
 
     def test_ambiguous_static_and_inline_sites_on_one_line_fail_explicitly(self):
-        (self.root / "examples/main.roc").write_text("expect { expect True\nTrue }\n")
+        write_lf(self.root / "examples/main.roc", "expect { expect True\nTrue }\n")
         self.configure('')
         self.assertIn("ambiguous", self.invoke("manifest", expected=2).stderr)
 
     def test_runner_source_mutation_is_not_a_pass(self):
         self.prepare_tests()
         path = (self.root / "examples/main.roc").resolve()
-        runner = self.fake_compiler("printf '# changed\\n' >> examples/main.roc\n" + self.results_body((path, 2), (path, 3)))
+        runner = self.fake_compiler("with open('examples/main.roc', 'ab') as f: f.write(b'# changed\\n')\n" + self.results_body((path, 2), (path, 3)))
         self.assertIn("source changed", self.invoke("run-tests", expected=2, extra=runner).stderr)
 
     def test_later_invocation_cannot_mutate_an_earlier_inventoried_file(self):
         (self.root / "examples/main.roc").unlink()
         for name in ["A.roc", "B.roc"]:
-            (self.root / "examples" / name).write_text("expect True\n")
+            write_lf(self.root / "examples" / name, "expect True\n")
         self.configure('')
-        body = 'case "$2" in */B.roc) printf "# changed\\n" >> examples/A.roc;; esac\n'
-        body += 'printf "PASS: %s:1\\nAll (1) tests passed in 0.1 ms.\\n" "$2"'
+        body = (
+            "target = sys.argv[2]\n"
+            "if target.replace('\\\\', '/').endswith('/B.roc'):\n"
+            "    with open('examples/A.roc', 'ab') as f: f.write(b'# changed\\n')\n"
+            "print(f'PASS: {target}:1')\n"
+            "print('All (1) tests passed in 0.1 ms.')\n"
+        )
         self.assertIn("source changed", self.invoke("run-tests", expected=2, extra=self.fake_compiler(body)).stderr)
 
     def compiler_environment(self):
@@ -461,8 +501,8 @@ class CliTests(unittest.TestCase):
 
     @unittest.skipUnless(COMPILER, "set ROC_POLICY_TEST_COMPILER for actual Roc execution")
     def test_real_roc_imports_inline_expectations_and_cached_results(self):
-        (self.root / "examples/B.roc").write_text("B :: [].{ value = 1 }\nexpect B.value == 1\n")
-        (self.root / "examples/main.roc").write_text("import B\nhelper = |x| {\nexpect x > 0\nx\n}\nexpect helper(B.value) == 1\n")
+        write_lf(self.root / "examples/B.roc", "B :: [].{ value = 1 }\nexpect B.value == 1\n")
+        write_lf(self.root / "examples/main.roc", "import B\nhelper = |x| {\nexpect x > 0\nx\n}\nexpect helper(B.value) == 1\n")
         self.configure('')
         runner = ("--compiler", str(Path(COMPILER).resolve()))
         self.invoke("run-tests", extra=runner, env=self.compiler_environment())
@@ -471,10 +511,310 @@ class CliTests(unittest.TestCase):
 
     @unittest.skipUnless(COMPILER, "set ROC_POLICY_TEST_COMPILER for actual Roc execution")
     def test_real_roc_main_argument_resolves_package_aliases(self):
-        (self.root / "examples/main.roc").write_text('app [main!] { cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.25.0/CZsY7tYZwR3rj9kYbpaCfxki2yVAaRL8bBwMLvB2xkbA.tar.zst" }\nmain! = |_| Ok({})\n')
-        (self.root / "examples/Helper.roc").write_text("import cli.Stdout\nexpect True\n")
+        write_lf(self.root / "examples/main.roc", 'app [main!] { cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst" }\nmain! = |_| Ok({})\n')
+        write_lf(self.root / "examples/Helper.roc", "import cli.Stdout\nexpect True\n")
         self.configure('', ', test_roots: ["examples/Helper.roc"], test_main: "examples/main.roc"')
         self.invoke("run-tests", extra=("--compiler", str(Path(COMPILER).resolve())), env=self.compiler_environment())
+
+
+CLI_URL = "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst"
+HTTP_URL = "https://github.com/roc-lang/http/releases/download/1.0.0/6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst"
+UNDECLARED_URL = "https://example.com/undeclared-bundle.tar.zst"
+
+
+class CheckPinsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+
+    def write(self, relative, content):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_lf(path, content)
+        return path
+
+    def invoke(self, expected=0, extra=()):
+        result = subprocess.run(
+            [str(BINARY), "check-pins", "--root", str(self.root), *extra],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=clean_env(), timeout=90,
+        )
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        return result
+
+    def test_help_documents_check_pins(self):
+        result = subprocess.run(
+            [str(BINARY), "--help"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=clean_env(), timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("check-pins", result.stdout)
+        self.assertIn("--blueprint", result.stdout)
+        self.assertIn("--scripts-dir", result.stdout)
+        self.assertIn("--exclude", result.stdout)
+
+    def test_passing_command_and_fetch_blueprint_forms_without_execution(self):
+        self.write("scripts/check.roc", (
+            "#!/usr/bin/env roc-stable\n"
+            f'app [main!] {{ cli: platform "{CLI_URL}", http: "{HTTP_URL}", roc: "0.1.0" }}\n'
+            'main! = |_| Ok({})\n'
+        ))
+        self.write("scripts/src/Helper.roc", 'Helper :: [].{\n\tmeta = { roc: "0.2.0" }\n}\n')
+        self.write("package/main.roc", 'package [Thing] {}\n')
+        self.write("apps/demo/main.roc", (
+            f'app [main!] {{\n\tcli: platform "{CLI_URL}",\n}}\n'
+            'main! = |_| {\n\trecord = { roc: "0.1.0" }\n\tOk({})\n}\n'
+        ))
+        blueprints = [
+            (
+                'app [config] { pf: platform "https://example.com/blueprint.tar.zst" }\n'
+                'config = [\n'
+                '\tEnvironment("dev", [\n'
+                '\t\tCommand("roc-stable", "nix#rocpkgs.0.1.0"),\n'
+                '\t\tRocPackages([\n'
+                f'\t\t\t"{CLI_URL}",\n'
+                f'\t\t\t"{HTTP_URL}",\n'
+                '\t\t]),\n'
+                '\t]),\n'
+                ']\n'
+            ),
+            (
+                'app [config] { pf: platform "https://example.com/blueprint.tar.zst" }\n'
+                'import pf.Recipes\n'
+                'config = [\n'
+                '\tEnvironment("fixed-tools", [\n'
+                '\t\tPrograms([Fetch("roc-stable", Recipes.roc_release("0.1.0"))]),\n'
+                f'\t\tRocPackages(["{CLI_URL}", "{HTTP_URL}"]),\n'
+                '\t]),\n'
+                ']\n'
+            ),
+            (
+                'app [config] { pf: platform "https://example.com/blueprint.tar.zst" }\n'
+                'import pf.Recipes\n'
+                'tooling = { compiler: "0.1.0" }\n'
+                'config = [\n'
+                '\tEnvironment("fixed-tools", [\n'
+                '\t\tProgram("roc-stable", Recipes.roc_release(tooling.compiler)),\n'
+                f'\t\tRocPackages(["{CLI_URL}", "{HTTP_URL}"]),\n'
+                '\t]),\n'
+                ']\n'
+            ),
+        ]
+        for bp in blueprints:
+            with self.subTest(bp=bp.splitlines()[1]):
+                self.write("Blueprint.roc", bp)
+                report = json.loads(self.invoke(extra=("--format", "json")).stdout)
+                self.assertTrue(report["complete"])
+                self.assertEqual(report["evidence"], "compiler-pins")
+                self.assertEqual(report["issues"], [])
+
+        # Fetch / Recipes.roc_nightly form with nightly tag
+        self.write("Blueprint.roc", (
+            'app [config] { pf: platform "https://example.com/blueprint.tar.zst" }\n'
+            'import pf.Recipes\n'
+            'config = [\n'
+            '\tEnvironment("fixed-tools", [\n'
+            '\t\tPrograms([Fetch("roc-stable", Recipes.roc_nightly("nightly-2026-10-18-1df370f"))]),\n'
+            f'\t\tRocPackages(["{CLI_URL}", "{HTTP_URL}"]),\n'
+            '\t]),\n'
+            ']\n'
+        ))
+        self.write("scripts/check.roc", (
+            "#!/usr/bin/env roc-stable\n"
+            f'app [main!] {{ cli: platform "{CLI_URL}", roc: "nightly-2026-10-18-1df370f" }}\n'
+            'main! = |_| Ok({})\n'
+        ))
+        self.invoke()
+
+    def test_unsupported_missing_or_ambiguous_compiler_declarations_exit_2(self):
+        self.write("package/main.roc", "package [A] {}\n")
+        cases = [
+            'config = [Environment("dev", [Expect(["roc"])])]\n',
+            'config = [Environment("dev", [Command("roc-stable", "nix#pkgs.roc")])]\n',
+            'config = [Environment("dev", [Command("roc-stable", "nix#rocpkgs.")])]\n',
+            'config = [Environment("dev", [Fetch("roc-stable", Recipes.file("https://example.com/custom"))])]\n',
+            'config = [Environment("dev", [Fetch("roc-stable", custom_fn())])]\n',
+            (
+                'config = [\n'
+                '\tEnvironment("dev", [Command("roc-stable", "nix#rocpkgs.0.1.0")]),\n'
+                '\tEnvironment("ci", [Programs([Fetch("roc-stable", Recipes.roc_release("0.2.0"))])]),\n'
+                ']\n'
+            ),
+        ]
+        for bp in cases:
+            with self.subTest(bp=bp):
+                self.write("Blueprint.roc", bp)
+                self.invoke(expected=2)
+
+    def test_single_line_and_multi_line_headers_and_body_record_handling(self):
+        self.write("Blueprint.roc", (
+            'config = [Environment("dev", [\n'
+            '\tCommand("roc-stable", "nix#rocpkgs.0.1.0"),\n'
+            f'\tRocPackages(["{CLI_URL}"]),\n'
+            '])]\n'
+        ))
+        single_script = (
+            "#!/usr/bin/env roc-stable\n"
+            f'app [main!] {{ cli: platform "{CLI_URL}", roc: "0.1.0" }}\n'
+            'main! = |_| { roc: "0.2.0" }\n'
+        )
+        multi_script = (
+            "#!/usr/bin/env roc-stable\n"
+            "app [main!] {\n"
+            f'\tcli: platform "{CLI_URL}",\n'
+            '\troc: "0.1.0",\n'
+            "}\n"
+            'main! = |_| { roc: "0.2.0" }\n'
+        )
+        single_product = (
+            f'app [main!] {{ cli: platform "{CLI_URL}" }}\n'
+            'main! = |_| { roc: "0.1.0" }\n'
+        )
+        multi_product = (
+            "app [main!] {\n"
+            f'\tcli: platform "{CLI_URL}",\n'
+            "}\n"
+            'main! = |_| { roc: "0.1.0" }\n'
+        )
+        for s_src, p_src in [(single_script, single_product), (multi_script, multi_product)]:
+            self.write("scripts/run.roc", s_src)
+            self.write("custom/app.roc", p_src)
+            self.invoke()
+
+        # Both single-line and multi-line forbidden product pins fail identically
+        for bad_product in [
+            f'app [main!] {{ cli: platform "{CLI_URL}", roc: "0.1.0" }}\nmain! = |_| Ok({{}})\n',
+            f'app [main!] {{\n\tcli: platform "{CLI_URL}",\n\troc: "0.1.0",\n}}\nmain! = |_| Ok({{}})\n',
+        ]:
+            self.write("custom/app.roc", bad_product)
+            report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
+            self.assertEqual([(i["path"], i["rule"]) for i in report["issues"]], [("custom/app.roc", "pins/no-compiler-pin")])
+
+    def test_discovers_new_top_level_dirs_and_honors_exclusions(self):
+        self.write("Blueprint.roc", (
+            'import pf.Recipes\n'
+            'config = [Environment("dev", [Programs([Fetch("roc-stable", Recipes.roc_release("0.1.0"))])])]\n'
+        ))
+        self.write("brand_new_dir/sub/tool.roc", f'app [main!] {{ cli: platform "{CLI_URL}", roc: "0.1.0" }}\nmain! = |_| Ok({{}})\n')
+        self.write("tests/fixtures/pinned.roc", 'package [Bad] { roc: "0.1.0" }\n')
+        self.write("vendor/third_party.roc", 'platform "v" requires {} exposes [] packages { roc: "0.1.0" } provides {}\n')
+        # Ignored default directories should never trigger findings
+        self.write(".git/pinned.roc", 'package [Ignored] { roc: "0.1.0" }\n')
+        self.write("dist/pinned.roc", 'package [Ignored] { roc: "0.1.0" }\n')
+        self.write("target/pinned.roc", 'package [Ignored] { roc: "0.1.0" }\n')
+        self.write("node_modules/pinned.roc", 'package [Ignored] { roc: "0.1.0" }\n')
+
+        report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
+        paths = [i["path"] for i in report["issues"]]
+        self.assertEqual(paths, ["brand_new_dir/sub/tool.roc", "tests/fixtures/pinned.roc", "vendor/third_party.roc"])
+
+        # Repeatable --exclude globs exclude fixtures and vendor while still catching brand_new_dir
+        report2 = json.loads(self.invoke(
+            expected=1,
+            extra=("--format", "json", "--exclude", "tests/fixtures/**", "--exclude", "vendor/**"),
+        ).stdout)
+        self.assertEqual([i["path"] for i in report2["issues"]], ["brand_new_dir/sub/tool.roc"])
+
+        # Excluding brand_new_dir too makes the repo pass
+        self.invoke(extra=("--exclude", "tests/fixtures/**", "--exclude", "vendor/**", "--exclude", "brand_new_dir/**"))
+
+    def test_reports_all_script_product_and_legacy_file_violations_together(self):
+        self.write("Blueprint.roc", (
+            'config = [Environment("dev", [\n'
+            '\tCommand("roc-stable", "nix#rocpkgs.0.1.0"),\n'
+            f'\tRocPackages(["{CLI_URL}"]),\n'
+            '])]\n'
+        ))
+        self.write("scripts/bad_all.roc", (
+            "#!/usr/bin/env roc\n"
+            f'app [main!] {{\n\tcli: platform "{UNDECLARED_URL}",\n\troc: "0.2.0",\n}}\n'
+            'main! = |_| Ok({})\n'
+        ))
+        self.write("scripts/no_shebang.roc", (
+            f'app [main!] {{ cli: platform "{CLI_URL}" }}\n'
+            'main! = |_| Ok({})\n'
+        ))
+        self.write("apps/pinned.roc", f'app [main!] {{ cli: platform "{CLI_URL}", roc: "0.1.0" }}\nmain! = |_| Ok({{}})\n')
+        self.write(".roc-version", "0.1.0\n")
+        self.write(".github/roc-nightly.json", '{"tag":"0.1.0"}\n')
+
+        result = self.invoke(expected=1, extra=("--format", "json"))
+        report = json.loads(result.stdout)
+        self.assertTrue(report["complete"])
+        observed = [(i["path"], i["rule"]) for i in report["issues"]]
+        self.assertEqual(observed, [
+            (".roc-version", "pins/legacy-file"),
+            (".github/roc-nightly.json", "pins/legacy-file"),
+            ("apps/pinned.roc", "pins/no-compiler-pin"),
+            ("scripts/bad_all.roc", "pins/shebang"),
+            ("scripts/bad_all.roc", "pins/compiler-pin"),
+            ("scripts/bad_all.roc", "pins/roc-packages"),
+            ("scripts/no_shebang.roc", "pins/shebang"),
+            ("scripts/no_shebang.roc", "pins/compiler-pin"),
+        ])
+
+        # Text output includes file-specific diagnostics for each violation
+        text = self.invoke(expected=1).stdout
+        for needle in [
+            ".roc-version:",
+            ".github/roc-nightly.json:",
+            "apps/pinned.roc:",
+            "scripts/bad_all.roc:",
+            "scripts/no_shebang.roc:",
+            UNDECLARED_URL,
+        ]:
+            self.assertIn(needle, text)
+
+    def test_explicit_compiler_blueprint_and_scripts_dir_options(self):
+        # Explicit --compiler without Blueprint.roc passes cleanly
+        self.write("tools/scripts/run.roc", (
+            "#!/usr/bin/env roc-stable\n"
+            f'app [main!] {{ cli: platform "{CLI_URL}", roc: "0.1.0" }}\n'
+            'main! = |_| Ok({})\n'
+        ))
+        self.invoke(extra=("--compiler", "0.1.0", "--scripts-dir", "tools/scripts"))
+
+        # Explicit --blueprint file is read and enforced
+        self.write("alt/Blueprint.roc", (
+            'config = [Environment("dev", [\n'
+            '\tCommand("roc-stable", "nix#rocpkgs.0.1.0"),\n'
+            f'\tRocPackages(["{HTTP_URL}"]),\n'
+            '])]\n'
+        ))
+        report = json.loads(self.invoke(
+            expected=1,
+            extra=("--blueprint", "alt/Blueprint.roc", "--scripts-dir", "tools/scripts", "--format", "json"),
+        ).stdout)
+        self.assertEqual([(i["path"], i["rule"]) for i in report["issues"]], [("tools/scripts/run.roc", "pins/roc-packages")])
+
+    def test_incomplete_syntax_symlinks_and_bad_cli_flags_exit_2(self):
+        self.write("Blueprint.roc", 'config = [Environment("dev", [Command("roc-stable", "nix#rocpkgs.0.1.0")])]\n')
+        self.write("apps/broken.roc", "x = [\n")
+        report = json.loads(self.invoke(expected=2, extra=("--format", "json")).stdout)
+        self.assertFalse(report["complete"])
+        (self.root / "apps/broken.roc").unlink()
+
+        # Symlink inside workspace fails closed unless excluded
+        make_symlink(self, self.root / "apps/link", self.root / "apps", target_is_directory=True)
+        self.assertIn("symlink", self.invoke(expected=2).stderr)
+        self.invoke(extra=("--exclude", "apps/link/**"))
+        (self.root / "apps/link").unlink()
+
+        # Invalid option combinations exit 2
+        for bad in [
+            ("--config", "Blueprint.roc"),
+            ("--definition", "repository_policy"),
+            ("--path", "apps/main.roc"),
+            ("--exclude", "[invalid]"),
+            ("--scripts-dir", "../outside"),
+            ("--blueprint", "/abs/Blueprint.roc"),
+            ("--blueprint", "C:\\abs\\Blueprint.roc"),
+            ("--compiler", "bad tag with spaces"),
+        ]:
+            with self.subTest(bad=bad):
+                self.invoke(expected=2, extra=bad)
 
 
 if __name__ == "__main__":

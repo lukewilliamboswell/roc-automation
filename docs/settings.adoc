@@ -1,115 +1,111 @@
 = Repository settings
 
-Workflow files do not enforce a process by themselves. The settings in this
-chapter are part of the model, and a repository has not adopted it until they
-are in place and have been exercised with a real pull request.
+Workflow files alone cannot enforce repository policy. A repository has adopted
+this model only once the GitHub settings in this chapter are configured and
+verified on a real pull request.
 
 [#risk-settings-enforcement]
 == Risks and controls for settings enforcement
 
-A workflow file can describe a gate that repository settings do not enforce,
-or a required check name can refer to no actual job. Verify effective settings
-and exercise the boundary. The read-only settings checker reports hidden answers
-as unknown and identifies mismatches; a real PR with a deliberately failing
-check confirms whether merging is blocked. Check release and Pages environment
-restrictions separately. An API configuration report does not establish that a
-reporting channel works, a reviewer acted, or a required test covers the right
-behavior.
+A workflow can define a check that branch rules ignore, or a ruleset can require
+a check name no job emits. Check effective settings and test the gate live: the
+read-only `check-settings` task flags missing or unreadable fields as unknown
+and prints mismatches, while a real pull request with a failing check confirms
+merges stay blocked. Inspect `release` and `github-pages` environment rules
+separately. A clean API report confirms configuration only; it cannot prove a
+security contact is monitored, a reviewer inspected a PR or a required check
+tests the right behavior.
 
 == Actions
 
-* Set the default workflow token to read-only. Each job that needs to write
-  states its own permission.
-* If the repository restricts which actions may run, allow each shared action at
-  its reviewed full SHA. An allowlist entry without `@...` does not match an
-  action reference.
-* Do not enable "Allow GitHub Actions to create and approve pull requests". No
-  workflow in this model opens a pull request.
+* Set the default workflow token to read-only so each job declares any write
+  permission explicitly.
+* If the repository restricts allowed actions, allowlist every shared action at
+  its reviewed full commit SHA (entries without `@...` never match pinned
+  references).
+* Leave "Allow GitHub Actions to create and approve pull requests" disabled,
+  since no workflow in this model opens pull requests.
 
 == Branch rules
 
 Protect the default branch with a ruleset:
 
 * Require a pull request.
-* Require status checks to pass on the current commit, with the branch up to
-  date. Name the aggregate job of `ci.yml`, or its one job in a
-  xref:overview.adoc#a-pure-roc-package[Roc package], and the build job
-  of the `release.yml` dry run.
+* Require status checks to pass on the current commit with the branch up to
+  date, naming the aggregate job of `ci.yml` (or its single job in a
+  xref:overview.adoc#a-pure-roc-package[Roc package]) and the build job of the
+  `release.yml` dry run.
 * Require signed commits.
-* Grant no bypass to any bot: neither an app nor a deploy key is on the
-  ruleset's bypass list.
+* Grant no bypass to any bot, GitHub App or deploy key.
 
-Verify the rules with a real pull request: a failing check must block the merge,
-and a check name that no job produces must be noticed before it is relied on. If
-a required name identifies both a check run and a commit status, GitHub requires
-both.
+Test the ruleset with a real pull request: confirm a failing check blocks the
+merge and every required check name matches a real job. When a required name
+matches both a check run and a commit status, GitHub requires both to pass.
 
-Platform repositories that publish linker inputs allow merge commits. The
-publisher binds its evidence to exact commit SHAs, and a squash would replace
-them; see
+Platform repositories that publish linker inputs must allow merge commits,
+because the publisher binds its evidence to exact commit SHAs that squashing
+would replace; see
 xref:platforms.adoc#preserve-reviewed-history-and-authority[Preserve reviewed history and authority].
 
 == Releases
 
 * Enable immutable releases.
-* Create a `release` environment restricted to the default branch, with a
-  required reviewer where the project has more than one maintainer. The publish
-  job of `release.yml` names it. Restrict it by name: choose "Selected branches
-  and tags" and add the default branch alone. "Protected branches only" is
-  wider, because it admits every branch a ruleset later covers.
-* Protect tags with a ruleset that targets all tags and restricts updates and
-  deletions, so that an existing version tag cannot be moved or deleted.
+* Create a `release` environment restricted to the default branch, adding a
+  required reviewer whenever the project has more than one maintainer. The
+  `publish` job of `release.yml` targets this environment. Restrict it under
+  "Selected branches and tags" to the default branch alone. Choosing "Protected
+  branches only" is wider because any branch later covered by a ruleset would
+  inherit release access.
+* Protect tags with a ruleset targeting all tags that blocks updates and
+  deletions so published version tags cannot move or vanish.
 
 == Pages
 
-* Set the Pages source to GitHub Actions.
-* Restrict the `github-pages` environment to the default branch, by name as for
-  `release`.
+* Set the GitHub Pages source to GitHub Actions.
+* Restrict the `github-pages` environment to the default branch by name, just
+  like `release`.
 
 == Dependencies
 
-Keep a weekly `github-actions` entry in Dependabot. Shared actions are pinned by
-full SHA, and Dependabot proposes each new one as a pull request. Review it like
-any other dependency update, and never replace a full SHA with a branch or tag.
+Configure a weekly `github-actions` Dependabot schedule. Because shared actions
+stay pinned to full SHAs, Dependabot opens PRs proposing new SHAs; review each
+one like any other dependency update and never replace a full SHA with a branch
+or mutable tag.
 
 == Reporting
 
-Enable private vulnerability reporting and keep `SECURITY.md` accurate.
+Enable private vulnerability reporting and keep `SECURITY.md` current.
 
 == Confirm the settings
 
-The `check-settings` task of roc-automation reads a repository's settings from
-GitHub and reports each line of this chapter as passing or failing. Run it from
-a checkout of roc-automation and name the repository:
+Run `check-settings` from a checkout of `roc-automation` to compare a
+repository's live GitHub settings against every rule in this chapter:
 
 [source,sh]
 ----
 blueprint run check-settings -- <owner>/<name>
 ----
 
-Three answers only a maintainer can give are flags:
+Pass flags for the three facts only a maintainer knows:
 
-`--platform`:: The repository publishes linker inputs. The report notes whether
-merge commits are allowed.
-`--reviewer-required`:: The project has more than one maintainer. The `release`
-environment must have a required reviewer.
-`--no-site`:: The repository publishes no site. The Pages lines are left out.
+`--platform`:: The repository publishes linker inputs and checks whether merge
+commits are allowed.
+`--reviewer-required`:: The project has multiple maintainers and requires a
+reviewer on the `release` environment.
+`--no-site`:: The repository publishes no site, omitting the Pages checks.
 
-Each failing line is followed by its fix: the settings page to change, or the
-`gh api` command that changes it. A setting that GitHub would not show is
-reported as unknown, never as passing. The task exits with an error while any
-line fails or is unknown.
+Every failing item prints the settings page or `gh api` command needed to fix
+it. Any setting GitHub hides is reported as unknown (never as passing), and the
+command exits non-zero while anything fails or remains unknown.
 
-* It only reads. Every request it makes is a `GET`. Applying a setting stays a
-  maintainer's decision, made on the settings page or by running the printed
-  command.
-* It uses the maintainer's own `gh` login, which must be able to administer the
-  repository. GitHub shows a ruleset's bypass list and the Actions
-  permissions to nobody else. A workflow's token cannot be granted that access,
-  so the task runs on a maintainer's machine and not in CI.
-* It shows that the rules exist, not that they are enforced. A real pull
-  request with a failing check is still what shows that the merge is blocked.
-* It compares the required check names with the jobs that ran on the pull
-  request behind the latest commit on the default branch. It cannot tell
-  whether those are the right jobs to require.
-* It confirms that `SECURITY.md` exists, not that it is accurate.
+Read-only:: Every request is a `GET`; changing settings remains a deliberate
+maintainer action.
+Local admin login:: Run it locally under a `gh` login with repository
+administration rights, because GitHub hides ruleset bypass lists and Actions
+permissions from workflow tokens.
+Configuration only:: It shows that rules exist, not that they block merges; a
+real failing PR still verifies enforcement.
+Check-name comparison:: It compares required check names against jobs from the
+latest default-branch PR without judging whether those are the right jobs.
+File presence only:: It checks that `SECURITY.md` exists, not that its content
+is current.

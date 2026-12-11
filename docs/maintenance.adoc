@@ -1,14 +1,11 @@
 = Manual maintenance tasks
 
-The package compiler moves by itself, every day. Nothing else does. The tasks in
-this chapter are the only way the repository's tooling changes, and each is a
-pull request a maintainer opens and reviews.
+Only the package compiler moves automatically each day. Every other tooling
+change goes through a pull request opened and reviewed by a maintainer.
 
-No workflow performs them on a schedule. A pull request opened by a workflow
-with the repository's `GITHUB_TOKEN` does not start CI, so an automated update
-would arrive untested and wait for a maintainer anyway. More to the point, each
-of these changes decides which code runs in CI, which is a decision to review
-and not a chore to automate.
+No scheduled workflow performs these updates. A PR opened by `GITHUB_TOKEN`
+never triggers CI anyway, and more importantly, changing tooling pins changes
+what executes in CI—a decision to review manually.
 
 [cols="2,2,3",options="header"]
 |===
@@ -16,19 +13,19 @@ and not a chore to automate.
 
 | Update the lock
 | `Blueprint.lock`
-| To take newer tool versions, or to make a newer nightly selectable as `roc-stable`
+| When taking newer tool versions or updating a locked release
 
 | Change the tooling compiler
 | `Blueprint.roc`, the `roc` field of every script, sometimes `Blueprint.lock`
-| When scripts need a newer compiler, or periodically to stay close to current
+| When scripts need a newer compiler, or periodically to stay current
 
 | Upgrade Blueprint
-| `Blueprint.roc`, `Blueprint.lock`, and the reviewed setup-action revision
-| For a new roc-blueprint release
+| `Blueprint.roc`, `Blueprint.lock` and the reviewed setup-action SHA
+| For a new `roc-blueprint` release
 
 | Update script dependencies
-| Script headers, `RocPackages` in `Blueprint.roc`, and `Blueprint.lock` when build sources change
-| For a new release of a platform or package the scripts use
+| Script headers, `RocPackages` in `Blueprint.roc` and `Blueprint.lock` when build sources change
+| For a new release of a platform or package used by scripts
 
 | Regenerate host bindings
 | A platform's committed bindings
@@ -38,91 +35,97 @@ and not a chore to automate.
 [#risk-input-upgrades]
 == Risks and controls for input upgrades
 
-An upgrade can change executable code through a URL, digest, transitive input
-or compiler selection without an obvious change to the product. Treat new
-identities as reviewed input changes. Update the declared recipe and lock,
-inspect the resolved artifacts and run the affected tasks before adopting them.
-Compiler and binding updates remain explicit maintainer work. The resulting
-checks establish the selected combinations. Matching an upstream revision or
-passing compatibility tests does not establish that an input is unaffected by
-known vulnerabilities; advisory analysis uses its own component evidence.
+An upgrade can alter executable bytes through a URL, digest, transitive input
+or compiler pin without changing product code. Review every new identity:
+update the recipe and lock, inspect the resolved artifacts and run the affected
+tasks before merging. Compiler and binding upgrades stay explicit maintainer
+work. Passing checks confirm only the tested combinations; matching an upstream
+revision or passing compatibility tests never guarantees freedom from known
+vulnerabilities, which requires separate component advisory analysis.
 
 == Update the lock
 
-. Run `blueprint update`, or `blueprint update <input>` to move one input and
-  keep every other pin.
+. Run `blueprint update` (or `blueprint update <input>` to move a single input
+  while holding every other pin steady).
 . Run `blueprint run check`.
-. Open a pull request whose only changed file is `Blueprint.lock`.
-. Merge after `ci.yml` passes.
+. Open a pull request changing only `Blueprint.lock`.
+. Merge once `ci.yml` passes.
 
-A lock update moves the overlay revision, the package source and tool versions.
-It never changes which release is `roc-stable`, because that tag is written in
-`Blueprint.roc`. It does not change the `blueprint` binary or the platform URL.
+A lock update can advance a provider revision, package source or tool version.
+`Blueprint.roc` controls both the `roc-stable` release and the Blueprint
+platform URL (which selects the matching `blueprint` binary).
 
-Where the repository fingerprints native build inputs, a lock change can make
-those inputs stale. `ci.yml` reports that, and the fix is a new linker-input
-release in the same pull request; see
+In repositories that fingerprint native build inputs, a lock change can make
+those inputs stale. `ci.yml` flags the mismatch; publish a new linker-input
+release in the same PR following
 xref:platforms.adoc#choose-the-correct-maintainer-path[Choose the correct maintainer path].
 
 == Change the tooling compiler
 
-. Choose a published nightly release.
-. Change the tag in the `Command("roc-stable", ...)` setting of `Blueprint.roc`.
-. Change the `roc` field in every script header to the same tag. The check
-  script fails until they all match.
-. If the locked overlay revision predates that release, run
-  `blueprint update roc` and commit `Blueprint.lock` in the same pull request.
-. Fix any script the new compiler breaks in that pull request, so the tag and
-  the scripts move together.
-. Merge after `ci.yml` passes.
+. Pick a published Roc release (such as `0.1.0`) or nightly.
+. Update `Fetch("roc-stable", Recipes.roc_release("0.1.0"))` (or
+  `Recipes.roc_nightly(...)`) in `Blueprint.roc`.
+. Update the `roc` field in every script header to the same tag; the check
+  script fails until all headers agree.
+. Run `blueprint update`, compare the new compiler entries in `Blueprint.lock`
+  against the official release's archive URLs, sizes and SHA-256 digests, and
+  commit the lock in the same PR. When a workflow installs the same numbered
+  release directly (for example in tool builds), `actions/setup-roc-nightly`
+  also accepts numbered `roc-lang/roc` versions such as `0.1.0`. If a project
+  pulls its compiler from a Nix overlay, advance the overlay input when its
+  locked revision predates the chosen release.
+. Fix any script broken by the new compiler in the same PR so the pin and
+  scripts move together.
+. Merge once `ci.yml` passes.
 
-This is a maintainer's decision for each repository. Repositories need not
-agree.
+Each repository chooses its own tooling compiler schedule; repositories do not
+need to move in lockstep.
 
 == Upgrade Blueprint
 
-A release's `blueprint` binary must be used with that release's platform URL.
-`actions/setup-blueprint` reads the release from that URL. Keep that selection
-in one place while migrating configuration and locked inputs together:
+A release's `blueprint` binary must match the platform URL in `Blueprint.roc`.
+`actions/setup-blueprint` reads the release version directly from that URL,
+keeping version selection in one place:
 
-. Choose a roc-blueprint release.
-. Move the workflows' reference to `actions/setup-blueprint` to a revision that
-  records that release, if the current one does not. Dependabot proposes this
-  change; xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`] explains
-  where the checksums are reviewed.
-. Change the platform URL in the `Blueprint.roc` header.
-. A repository that generates sidecars with `actions/sbom-sidecars` also needs
-  a revision that records the release's SBOM tool in
-  `actions/setup-blueprint/sbom-tools.json`: the app bundle and its compiler,
-  the reviewed SHA-256 of each `blueprint-sbom-<system>` binary the
-  release ships, and its `features` (`members`, `manifest`) as its release
-  notes state them. With binaries recorded the action needs no compiler;
-  otherwise the tool runs on the release's `blueprint compiler-version`, so
-  update that fixed compiler recipe with it.
-. Migrate configuration to the release's supported Spec and run `blueprint check`.
-. Run a full `blueprint update` when the release changes the lock format, review
-  changed identities against the previous lock and commit the regenerated lock.
-. Remove generated `.blueprint/` state when the release requires it.
-. Run the affected named tasks and merge after `ci.yml` passes.
+. Pick a `roc-blueprint` release (for example `0.15.0`). Starting with `0.15.0`,
+  Blueprint release assets carry a version suffix (`blueprint-<system>-<version>`,
+  plus `.exe` on Windows); `actions/setup-blueprint` selects the right filename
+  automatically from the version in `Blueprint.roc`.
+. Update the workflow reference to `actions/setup-blueprint` to a reviewed full
+  SHA whose `actions/setup-blueprint/releases.json` records that release
+  (including `0.15.0` and its five target binaries). Dependabot proposes these
+  SHA updates; see xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`].
+. Update the platform URL in the `Blueprint.roc` header.
+. If the repository generates SBOMs with `actions/sbom-sidecars`, also make
+  sure the pinned revision records that release's SBOM tool in
+  `actions/setup-blueprint/sbom-tools.json`—the app bundle and compiler, the
+  reviewed SHA-256 of each `blueprint-sbom-<system>` binary and its declared
+  `features` (`members`, `manifest`). Recorded native binaries need no compiler;
+  otherwise update the fixed `blueprint compiler-version` recipe alongside it.
+. Migrate `Blueprint.roc` to the release's supported Spec (for example,
+  `Recipes.roc_release("0.1.0")` on Blueprint `0.15.0`) and run
+  `blueprint check`.
+. Run a full `blueprint update` if the release changes the lock format, review
+  changed identities against the old lock and commit the new lock.
+. Delete generated `.blueprint/` state when the release notes call for it.
+. Run the affected tasks and merge once `ci.yml` passes.
 
 External tools should read `blueprint lock show --json`, validate its public
-report format and use `content_identity` and namespaced provider metadata.
-Do not parse the internal representation of `Blueprint.lock`. Consumers of
-build reports use `build_identity`; report and package versions are separate
-compatibility contracts. Run cold and warm provisioning checks and exercise
-corrupt-cache recovery: a successful lock conversion alone does not demonstrate
-that the selected programs execute correctly.
+report format and use `content_identity` plus namespaced provider metadata
+instead of parsing `Blueprint.lock` internals. Build-report consumers use
+`build_identity`, keeping report and package versions independent. Exercise both
+cold and warm provisioning plus corrupt-cache recovery—a clean lock migration
+alone never proves the selected programs actually run.
 
 == Update script dependencies
 
-. Change the release URL in each script header that uses the dependency.
-. Change the same URL under `RocPackages` in `Blueprint.roc`, and add any new
-  dependencies of that dependency. `roc-stable deps scripts/check_all.roc`
-  lists them.
-. For sandboxed builds using those bundles, run `blueprint update`, review
-  the changed source identities and commit `Blueprint.lock`. Task-only bundles
-  are pinned by their committed URL hashes and do not change the lock.
-. Run the affected tasks and merge after `ci.yml` passes.
+. Update the release URL in each script header that imports the dependency.
+. Update the same URL under `RocPackages` in `Blueprint.roc`, adding any new
+  transitive dependencies listed by `roc-stable deps scripts/check_all.roc`.
+. For sandboxed builds using those bundles, run `blueprint update`, review the
+  changed source identities and commit `Blueprint.lock`. Task-only bundles stay
+  pinned by their URL hashes and leave the lock unchanged.
+. Run the affected tasks and merge once `ci.yml` passes.
 
 == Regenerate host bindings
 
@@ -130,20 +133,22 @@ See xref:platforms.adoc#upgrade-the-bindings[Upgrade the bindings].
 
 == Maintain released utility downloads
 
-For Roc packages, `Programs` and `Fetch` lock released utilities and fixed
-tooling without Nix. Change the utility recipe in `Blueprint.roc`, run
-`blueprint update`, review per-system URLs, hashes, lengths and download hosts,
-and commit the lock. Keep the package compiler floating independently. Native
-platforms can retain Nix sources and sandboxed builds for their toolchains.
+Pure Roc packages use `Programs` and `Fetch` to lock released utilities and
+fixed tooling without Nix. Update the recipe in `Blueprint.roc`, run
+`blueprint update`, check every per-system URL, SHA-256, byte length and host,
+and commit the lock while keeping the package compiler floating independently.
+Native platforms can keep Nix sources and sandboxed builds for their host
+toolchains.
 
-The shared artifact cache key changes with the lock and installer/registry
-identity. Separate logical tool subsets use separate `cache-workload` values,
-so an immutable compiler-only cache cannot claim the docs cache key. Restored
-artifacts are rehashed before use and extracted trees/task links are rebuilt;
-cache hits do not authenticate executables. Routine use needs no remote
-attestation service. Review provenance when adopting a release, following
-xref:artifact-verification.adoc#verify-released-artifacts[released artifact verification].
+The shared artifact cache key incorporates the lock, installer and registry
+digests. Assign distinct `cache-workload` names to jobs that provision different
+tool subsets so an immutable compiler-only cache cannot claim a docs cache key.
+Restored downloads are always rehashed before extracted trees and task links are
+rebuilt. Routine builds never call a remote attestation API; verify provenance
+once when adopting a new release following
+xref:artifact-verification.adoc#verify-released-artifacts[Verify released artifacts].
 
-See xref:pure-package.adoc#adopt-a-pure-package-without-nix[the complete adoption guide] for the tested cold/warm
-workflow and persistent executable handoff. The shared setup's `install-nix`
-option defaults to false; opt in where the selected tools/builds need Nix.
+See xref:pure-package.adoc#adopt-a-pure-package-without-nix[the complete adoption guide]
+for the tested cold/warm workflow and persistent executable handoff.
+`install-nix` defaults to `false`; enable it only when tools or builds require
+Nix.

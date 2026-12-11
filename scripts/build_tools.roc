@@ -1,7 +1,7 @@
 #!/usr/bin/env roc-stable
 app [main!] {
-	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.25.0/CZsY7tYZwR3rj9kYbpaCfxki2yVAaRL8bBwMLvB2xkbA.tar.zst",
-	roc: "nightly-2026-10-09-258ab27",
+	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	roc: "0.1.0",
 }
 
 import cli.Cmd
@@ -22,7 +22,7 @@ main! = |_args| {
 	for tool in tools {
 		for system in systems {
 			output = "dist/${tool.name}-${system.name}"
-			run!(["build", "scripts/${tool.script}.roc", "--target=${system.roc}", "--opt=size", "--output=${output}"])?
+			run!(["build", "--no-cache", "scripts/${tool.script}.roc", "--target=${system.roc}", "--opt=size", "--output=${output}"])?
 		}
 	}
 	# The compatibility utility's ZIP admission helper is a published, checksummed
@@ -49,5 +49,5 @@ systems = [
 # Print a `roc-stable` command, then run it with inherited output.
 run! = |args| {
 	Stdout.line!("+ roc-stable ${Str.join_with(args, " ")}")?
-	Cmd.new("roc-stable").args(args.map(OsStr.from_str)).exec_cmd!()
+	Cmd.new("roc-stable").args(args.map(OsStr.from_str)).call!()
 }

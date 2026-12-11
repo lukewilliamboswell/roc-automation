@@ -1,5 +1,5 @@
 app [main!] {
-	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.26.0-rc2/Gj3zVDr3qrQa6aTh7Z1zgUfe9NeBE6R76T5ho3xrc8af.tar.zst",
+	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 }
 import BuildOptions
 import BuildFiles
@@ -27,6 +27,9 @@ expect BuildOptions.parse(["build", "--language", "en-AU"]).is_ok()
 expect BuildOptions.parse(["build", "--author", "bad\nvalue"]).is_err()
 
 expect BuildFiles.parent_path(Path.utf8("/project/out")) == Path.utf8("/project")
+expect BuildFiles.portable(Path.utf8("/project/docs")) == Ok(Path.utf8("/project/docs"))
+expect BuildFiles.portable(Path.utf8("\\\\?\\C:\\Users\\runner\\docs")) == Ok(Path.utf8("C:/Users/runner/docs"))
+expect BuildFiles.portable(Path.utf8("\\\\?\\UNC\\server\\share\\docs")) == Ok(Path.utf8("//server/share/docs"))
 expect BuildOptions.parse(["build", "--site-url", "https://example.com/manual/"]).is_ok()
 expect ["http://example.com/", "javascript:alert(1)", "https://example.com/#fragment", "https://example.com/?query", "https://example.com/ bad"].all(|url| BuildOptions.parse(["build", "--site-url", url]).is_err())
 
@@ -50,3 +53,5 @@ expect match BuildOptions.parse(["prepare"]) {
 	Ok(o) => !o.markdown
 	Err(_) => False
 }
+expect BuildOptions.parse(["build", "--repository-url", "https://github.com/o/r"]).map_ok(|o| o.repository_url) == Ok("https://github.com/o/r")
+expect ["http://github.com/o/r", "javascript:alert(1)", "https://github.com/o/r#readme", "https://x/\"><script>", "https://"].all(|url| BuildOptions.parse(["build", "--repository-url", url]).is_err())

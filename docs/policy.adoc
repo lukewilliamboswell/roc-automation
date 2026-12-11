@@ -1,35 +1,34 @@
 [#check-repository-source-policy]
 = Check repository source policy
 
-`roc-policy` is a precompiled, read-only source-policy utility. It checks
-repository conventions that compiler diagnostics, formatting and behavioral
-tests do not establish. The tools release builds binaries for x86_64 Linux,
-ARM64 Linux and Apple Silicon macOS. The Linux binaries are static musl
-executables. Building and testing the implementation happens upstream; source
-checking downstream requires no Roc compiler, Python, Git or Nix.
+`roc-policy` is a precompiled, read-only source-policy utility for repository
+conventions that compiler diagnostics, formatting and behavioral tests do not
+cover. The tools release ships binaries for x86_64 Linux, ARM64 Linux, Apple
+Silicon macOS and x86_64 Windows, with Linux binaries statically linked against
+musl. Downstream repositories run the released executable directly—no Roc
+compiler, Python, Git or Nix installation is needed for source checking.
 
 [#risk-policy-evidence]
 == Risks and controls for source-policy evidence
 
-A rule can inspect the wrong files, an override can hide a violation, or an
-incomplete scan can appear successful. Make rule scope and analysis completeness
-observable. Explicit roots, validated profiles, explained effective configuration
-and stable findings let maintainers inspect what the checker selected. Malformed
-configuration and incomplete analysis fail separately from policy findings;
-fixtures verify exclusions and conflicting settings. A clean source-policy report
-establishes only the rules actually checked. It is not behavioral test coverage
-or proof that the product has no security defects.
+A rule can scan the wrong files, an override can hide a violation, or an
+incomplete scan can look green. Explicit roots, validated profiles, explained
+effective configuration and stable findings make rule scope and completeness
+inspectable. Malformed configuration and incomplete analysis exit separately
+from policy findings, and fixture tests verify exclusions and conflicting
+settings. A clean report covers only the rules that ran; behavioral tests and
+security review remain separate.
 
 == Declare policy in Blueprint
 
-The default authority is `repository_policy` in `Blueprint.roc`. Schema 2 composes
-shared defaults with repository rules and explicit overrides. The surrounding
-file remains normal Roc configuration; add the binding beside its existing
-`config`, without replacing its Blueprint platform declaration:
+By default, `roc-policy` reads `repository_policy` from `Blueprint.roc`. Schema
+2 composes shared profile defaults with local repository rules and explicit
+overrides. Add the binding beside your existing `config` without changing the
+Blueprint platform header:
 
 [source,roc]
 ----
-tooling = { compiler: "nightly-<date>-<commit>" }
+tooling = { compiler: "0.1.0" }
 
 repository_policy = {
     schema_version: 2,
@@ -65,49 +64,51 @@ repository_policy = {
 }
 ----
 
-An environment may reference the same `tooling.compiler` when declaring its
+An environment in the same file can reuse `tooling.compiler` when declaring its
 compiler. The utility resolves local constants, forward references, record puns
-and field access without evaluating Blueprint. It does not prove that arbitrary
-Blueprint expressions actually use those facts. Configuration composition is
-implemented by the policy resolver, separate from generic constant extraction.
+and field access statically without evaluating Blueprint itself, though it
+cannot prove that arbitrary Blueprint expressions actually consume those
+constants. Policy composition runs in the policy resolver, separate from the
+generic constant-data extractor.
 
-Supported data are literal records, lists, strings, booleans, plain decimal
-integers and bare tags, plus references, field access and parentheses. Strings
-support Roc escapes including Unicode scalars. Calls, arithmetic, functions,
-record updates, interpolation and imported values in the selected dependency
-graph are rejected. Unrelated functions and imports may remain in the file.
-The complete file must parse without diagnostics. Duplicate definitions/fields,
-cycles, unknown fields, irrelevant options and resource-limit violations fail.
+Supported data expressions are literal records, lists, strings (with Roc
+escapes including Unicode scalars), booleans, plain decimal integers and bare
+tags, plus local references, field access and parentheses. Calls, arithmetic,
+functions, record updates, string interpolation and imported values inside the
+selected dependency graph fail, while unrelated functions and imports elsewhere
+in the file are ignored. The whole file must parse with no diagnostics;
+duplicate definitions or fields, cycles, unknown fields, irrelevant options and
+limit violations fail.
 
-The generic constant-data module has no profile loading or policy-specific
-behavior. It limits each source to 1 MiB, declarations/work to 10,000, depth to
-64 and expanded-value accounting to 1 MiB. Policy composition admits at most
-32 profiles, 10,000 final rule instances and 10,000 overrides.
+The constant-data extractor is policy-agnostic and caps each source at 1 MiB,
+declarations and visited expressions at 10,000, nesting depth at 64 and
+expanded-value accounting at 1 MiB. Policy composition allows at most 32
+profiles, 10,000 final rule instances and 10,000 overrides.
 
 == Shared profiles and rule identities
 
-A rule's `kind` selects an implementation. Its required `id` identifies one
-configured policy instance. The diagnostic code identifies the finding category.
-For example, two `Phrase` rules can share diagnostic code `text/phrase` while
-having independently overridable IDs. IDs use slash-separated components of
-letters, digits, dots, underscores and hyphens; empty, `.` and `..` components
-are invalid. Duplicate IDs fail instead of replacing earlier declarations.
+Each rule's `kind` chooses an implementation, its required `id` names one
+configured instance, and its diagnostic code names the finding category. Two
+`Phrase` rules can therefore share diagnostic code `text/phrase` while carrying
+distinct overridable IDs. IDs consist of slash-separated segments of letters,
+digits, dots, underscores and hyphens; empty, `.` and `..` segments are
+rejected. Duplicate IDs fail immediately.
 
-Profiles load in declared order, followed by local rule declarations. Their rule
-IDs are namespaced by the profile's `name`: rule `spelling` in profile `base`
-becomes `base/spelling`. A local rule cannot accidentally replace that ID. Change
-its settings through an explicit override instead.
+Profiles load in declared order before local rules, and every profile rule is
+namespaced by the profile's `name` (`spelling` inside profile `base` becomes
+`base/spelling`). Local rules cannot shadow a profile rule ID; adjust inherited
+rules through an explicit override.
 
-`roc-policy list-profiles` lists profiles embedded in the binary. The immutable
-`roc-package` version 1 supplies `public_docs` for `package/**/*.roc` and
-`spelling` for supported Roc/prose extensions. Both rules are intentionally
-optional across repository layouts. Embedded profiles need no sidecar files;
-the reviewed binary selects their bytes, and explanations include their SHA-256.
-Unknown names and versions fail.
+Run `roc-policy list-profiles` to see profiles embedded in the binary. The
+immutable `roc-package` version 1 profile supplies `public_docs` for
+`package/**/*.roc` and `spelling` for supported Roc and prose extensions, both
+marked optional (`require_match: False`) across repository layouts. Embedded
+profiles need no sidecar files: the reviewed binary fixes their bytes, and
+`explain-config` reports their SHA-256. Unknown names and versions fail.
 
-Alternatively, a profile descriptor may contain `name`, repository-relative
-`path`, `definition` and the reviewed lowercase 64-character `sha256`. The file
-must define a bounded record such as:
+You can also load a repository-local profile file by specifying `name`,
+repository-relative `path`, `definition` and a reviewed lowercase 64-character
+`sha256`. That file defines a bounded record such as:
 
 [source,roc]
 ----
@@ -119,33 +120,33 @@ profile = {
 }
 ----
 
-The loader verifies the exact file bytes before interpreting the chosen binding.
-A missing file, symlink, unsafe path or mismatched digest fails; no download or
-external hashing tool is invoked. Profiles contain rules only, without nested
-profile loading, discovery roots or overrides. Profile paths are anchored at the
-explicit repository root. This permits independent policy-data releases while
-keeping profile selection, pins and repository decisions in Blueprint.
+The loader hashes the exact file bytes before reading the chosen binding, with
+no network access or external hashing tool. Missing files, symlinks, unsafe
+paths and digest mismatches fail. Profile files contain rules only (no nested
+profiles, discovery roots or overrides), and their paths are anchored at the
+explicit repository root.
 
-Shared profiles are reusable defaults that repository authors may override.
-Mandatory organizational requirements require an independently trusted CI
-policy/invocation. Selecting a profile in a repository-controlled Blueprint is
-not evidence that such external requirements were enforced.
+Shared profiles provide reusable defaults that repository authors may override.
+Mandatory organization-wide checks require an independently controlled CI
+invocation; a profile declared inside a repository's own `Blueprint.roc` cannot
+enforce external policy on its own.
 
 == Ordered overrides
 
-Overrides target one exact rule ID. Every override requires a nonempty `reason`;
-unknown IDs and unknown or irrelevant changes fail. Without `include`/`exclude`,
-an override applies repository-wide. With file selectors, it applies to matching
-paths. All matching overrides apply in written order, including global overrides:
-later scalar values win, without hidden path-specificity precedence.
+Each override targets one exact rule ID and requires a nonempty `reason`;
+unknown IDs and unknown or irrelevant changes fail. Without `include` or
+`exclude`, an override applies repository-wide; with selectors, it applies to
+matching paths. All matching overrides apply strictly in written order,
+including global ones: later scalar values win, with no hidden path-specificity
+precedence.
 
-`level` is `Off`, `Warning` or `Error`, defaulting to `Error`. There is no separate
-`enabled` flag. Off suppresses the selected rule. Warnings are reported without
-failing by default; set repository `max_warnings: 0` to reject any warning, or a
-nonnegative number to allow that many. Configuration errors, I/O failures and
-incomplete analysis remain exit 2 regardless of rule level.
+`level` takes `Off`, `Warning` or `Error` (default `Error`), with no separate
+`enabled` flag. `Off` disables the rule. Warnings print without failing by
+default; set repository `max_warnings` to `0` to reject any warning, or to a
+nonnegative ceiling. Configuration errors, I/O failures and incomplete analysis
+always exit 2 regardless of rule level.
 
-Collection changes use explicit operations:
+Collection edits use explicit operations:
 
 [source,roc]
 ----
@@ -156,25 +157,26 @@ changes: {
 }
 ----
 
-`replace` discards inherited values and cannot be combined with `add` or `remove`.
-`add` extends sets without duplicates; `remove` subtracts matching entries.
-Vocabulary and correction keys fold ASCII case; paths remain case-sensitive.
-Adding a correction replaces the inherited correction with the same normalized
-key. Removing a custom correction exposes the bundled correction, if any; use
-`accepted_words` to accept the word instead. Contradictory operations and duplicate
-keys in one layer fail. There is no implicit list concatenation or deep merge.
+`replace` discards inherited values and cannot be combined with `add` or
+`remove`. `add` appends unique items and `remove` drops matching ones.
+Vocabulary and correction keys fold ASCII case while paths stay case-sensitive.
+Adding a correction replaces any inherited correction with the same normalized
+key; removing a custom correction restores the bundled correction if one
+exists, so use `accepted_words` to allow a word outright. Contradictory
+operations and duplicate keys in a single layer fail, and there is no implicit
+list concatenation or deep merge.
 
-Overrides may change level and the options supported by their rule kind.
-Repository-wide overrides may also change rule `include`/`exclude` collections
-and `require_match`. File-scoped overrides cannot change rule IDs, kinds, selectors or the
-aggregate rule `require_match` assertion. Discovery roots and profile pins are not patchable through rules.
+Overrides may change `level` and any option supported by the rule's kind.
+Repository-wide overrides may also edit rule `include`/`exclude` selectors and
+`require_match`, whereas file-scoped overrides cannot alter rule IDs, kinds,
+selectors or the rule-wide `require_match` check. Discovery roots and profile
+pins cannot be patched through overrides.
 
-Rules require an applicable source file by default. An intentionally optional
-rule may declare `require_match: False`, useful in profiles shared across
-different layouts. Overrides likewise require a selected target/file by default;
-set their `require_match: False` for intentional future or optional exceptions.
-This catches renamed paths and stale exceptions without making every shared rule
-mandatory. It checks applicability, not whether an exception suppressed a finding.
+Both rules and overrides require at least one matching target file by default.
+Set `require_match: False` on intentionally optional profile rules or
+forward-looking exceptions. This catches renamed paths and stale exceptions by
+checking selector applicability, without asserting that an override actually
+suppressed a finding.
 
 == Commands and paths
 
@@ -182,6 +184,8 @@ mandatory. It checks applicability, not whether an exception suppressed a findin
 ----
 roc-policy check --root .
 roc-policy check --root . --format json
+roc-policy check-pins --root .
+roc-policy check-pins --root . --exclude 'tests/fixtures/**'
 roc-policy list-profiles
 roc-policy explain-config --root .
 roc-policy explain-config --root . --path package/Thing.roc
@@ -189,132 +193,153 @@ roc-policy manifest --root . > expected-tests.json
 roc-policy run-tests --root . --compiler /absolute/path/to/roc
 ----
 
-`--config` selects a file relative to the root and `--definition` selects a
-binding; defaults are `Blueprint.roc` and `repository_policy`. All configured
-commands use this same authority. `manifest` and `explain-config` emit JSON.
-Explanation includes profile digests, rule IDs, origins, effective options,
-selector decisions and ordered override traces. Without `--path` it shows global
-settings; a path shows effective settings and why rules are selected, excluded
-or disabled. It need not open the source file to explain its configuration.
+`check-pins` validates repository compiler pins and script dependency headers
+as inert data without needing a `repository_policy` block. It resolves the
+`roc-stable` tooling compiler from `--compiler TAG` or `--blueprint FILE`
+(default `Blueprint.roc`), supporting Nix `Command("roc-stable", ...)` and
+`Fetch`/`Program` declarations using `Recipes.roc_nightly`,
+`Recipes.roc_release` or official Roc release/nightly download URLs. Missing,
+unsupported or ambiguous declarations exit 2, and `--config`, `--definition`
+and `--path` are rejected on `check-pins`. It walks `--root` while skipping
+`.git`, `.blueprint`, `.docs-out`, `.docs-test`, `dist`, `target`,
+`node_modules` and repeatable `--exclude GLOB` patterns, requires `app` files
+under `--scripts-dir` (default `scripts`) to begin with
+`#!/usr/bin/env roc-stable` on line 1, carry the matching header `roc:` pin
+and list every HTTP(S) header dependency URL in `RocPackages` (when declared),
+rejects header `roc:` pins in `app`, `package` or `platform` headers outside
+`--scripts-dir` without misreading body records, and rejects stale
+`.roc-version` and `.github/roc-nightly.json` files at the repository root.
 
-`roots` and `test_roots` are exact repository-relative files/directories.
+For configured commands, `--config` chooses a file relative to `--root` and
+`--definition` chooses a binding (defaults `Blueprint.roc` and
+`repository_policy`). `manifest` and `explain-config` emit JSON.
+`explain-config` reports profile digests, rule IDs, origins, effective options,
+selector decisions and ordered override traces. Omitting `--path` prints global
+settings; passing `--path` shows effective settings for that path and why each
+rule was selected, excluded or disabled, without needing to open the source
+file.
+
+`roots` and `test_roots` accept exact repository-relative files or directories.
 Schema 2 rule and override selectors use root-relative slash-separated globs:
-`*` matches within one component, `?` matches one Unicode scalar, and a complete
-`**` component matches zero or more path components. Thus `**/*.roc` includes
-root files and `package/**` includes the directory and descendants. Literal
-patterns match exactly. Dotfiles match normally. Unsupported bracket/brace,
-negation and escape syntax, absolute paths, controls and dot segments fail.
-Patterns and matched paths are bounded to 4096 bytes and 128 components.
+`*` matches within a single segment, `?` matches one Unicode scalar, and a full
+`**` segment matches zero or more segments (`**/*.roc` matches root files and
+`package/**` matches the directory and everything under it). Literal patterns
+match exactly and dotfiles match normally. Bracket/brace expressions, negation,
+escapes, absolute paths, control bytes and dot segments fail. Patterns and
+matched paths are capped at 4096 bytes and 128 components.
 
-Global `exclude` prunes discovery before opening sources or descending into
-excluded directories. Rule exclusions affect that rule alone. File overrides do
-not resurrect globally excluded files. There is no implicit Git ignore behavior,
-parent-configuration cascade or dependence on the current directory once the
-explicit root is fixed. Global exclusions also apply to test discovery, but do
-not bypass explicit configuration/profile reads or their integrity checks.
+Global `exclude` prunes discovery before opening files or descending into
+excluded directories, while rule exclusions apply only to that rule. File
+overrides never resurrect globally excluded files. Once `--root` is set, there
+is no implicit `.gitignore` parsing, parent-directory config cascade or
+dependence on the working directory. Global exclusions apply to test discovery
+too, though they never bypass explicit config or profile reads and integrity
+checks.
 
-Discovery is deterministic and overlapping roots are deduplicated. Sources are
-`.roc`, `.md`, `.markdown`, `.adoc`, `.txt` and `.rst`; accounting uses only `.roc`.
-Selected sources reject symlinks and special files. Input files are limited to
-8 MiB and inventory traversal to 100,000 paths.
+Discovery is deterministic and deduplicates overlapping roots. Supported source
+extensions are `.roc`, `.md`, `.markdown`, `.adoc`, `.txt` and `.rst`; test
+accounting inspects `.roc` files only. Symlinks and special files are rejected.
+Input files are capped at 8 MiB and traversal at 100,000 paths.
 
-Exit 0 means completed checks within the warning allowance, 1 means error-level
-findings or too many warnings, and 2 means invalid input or incomplete analysis.
-Diagnostic JSON uses schema 2 and includes `rule_id`, `level`, `origin` and `trace`
-alongside the category `rule`. Text locations use one-based Unicode scalar
-columns; JSON retains half-open UTF-8 byte spans.
+Exit 0 means all checks completed within `max_warnings`; exit 1 means
+error-level findings or excess warnings; exit 2 means invalid input or
+incomplete analysis. Diagnostic JSON uses schema 2 and includes `rule_id`,
+`level`, `origin` and `trace` beside the category `rule`. Text output reports
+one-based Unicode scalar columns, while JSON preserves half-open UTF-8 byte
+spans.
 
 == Rules
 
-`CompilerPin`, `NoCompilerPin` and `Dependency` inspect app/package/platform
-headers, not lookalike fields in bodies, comments or strings. A required
-compiler/dependency rule aimed at an exact entrypoint reports a missing header.
-Directory-wide required rules apply only to header-bearing entrypoints, allowing
-ordinary helper modules. They fail configuration if no entrypoint is applicable.
-A dependency value is an exact decoded string; alternate relative spellings
-are distinct values.
+`CompilerPin`, `NoCompilerPin` and `Dependency` inspect `app`, `package` and
+`platform` headers only, ignoring lookalike fields in bodies, comments or
+strings. A required compiler or dependency rule targeting an exact entrypoint
+reports a missing header; directory-wide required rules check header-bearing
+entrypoints while permitting ordinary helper modules, failing configuration if
+no entrypoint matches. Dependency values match exact decoded strings, so
+alternate relative spellings remain distinct.
 
-`ForbiddenImport` matches the written path or its dot/slash descendants, ignoring
-trivia and preserving aliases' original paths. It does not resolve bindings,
-reexports, indirect calls or a complete project dependency graph.
+`ForbiddenImport` matches the written module path or its dot/slash descendants,
+ignoring trivia and checking the original path behind aliases. It inspects
+direct import syntax without resolving reexports, bindings, indirect calls or a
+whole-program dependency graph.
 
-`PublicDocs` identifies explicit module exposures and filename-based nominal
-modules, including nested public associated definitions. It requires nonempty
-attached `##` documentation, supporting documentation before an annotation or
-its definition. Private helpers and local declarations are excluded. Package
-uppercase exposure inventories refer to other module files; select those source
-files for checking. Unresolved imported/qualified/wildcard public surfaces return
-`documentation/incomplete`, never an assertion that they are documented.
+`PublicDocs` checks explicit module exposures and filename-based nominal
+modules, including nested public associated definitions, requiring nonempty
+attached `##` doc comments before either the annotation or the definition.
+Private helpers and local declarations are ignored. Because uppercase entries
+in a package header's exposure list name separate module files, include those
+source files in the checked paths. Unresolved imported, qualified or wildcard
+public surfaces report `documentation/incomplete`.
 
-`Spelling` embeds the pinned typos v1.44.0 correction map (93,861 entries)
-through a Roc file import. It requires no dictionary file, download or Rust
-toolchain at runtime. This is correction lookup rather than unknown-word
-detection; it does not reproduce the typos CLI heuristics or dialect rules.
-The exact upstream CSV, MIT notice, provenance and offline verification script
-are maintained in `tools/roc-policy/vendor/typos`. `roc-policy --licenses`
-prints the embedded notice, which is also included among release assets.
-`channels` selects `Comments`,
-`Identifiers`, `Strings` and `Prose`; defaults are comments, identifiers and prose.
-Identifiers split snake case, camel case, acronym transitions and digits.
-`accepted_words` exempts word components and `accepted_identifiers` exempts whole
-Roc identifiers, without accepting their components elsewhere. Add corrections
-with `corrections: [{ word: "mispeling", replacement: "misspelling" }]`; entries
-replace the same bundled key. Keys must be single words. Case folding is ASCII;
-Unicode bytes and source offsets are preserved. String channels inspect raw
-string parts rather than evaluating escape sequences.
+`Spelling` embeds the pinned typos v1.44.0 correction map (93,861 entries) at
+compile time through a Roc file import, needing no external dictionary file,
+download or Rust toolchain at runtime. It checks known misspelling corrections
+and does not attempt general unknown-word detection or replicate typos CLI
+heuristics. The upstream CSV, MIT notice, provenance record and offline
+verifier live in `tools/roc-policy/vendor/typos`; `roc-policy --licenses`
+prints the embedded notice, which is also distributed as a release asset.
+`channels` selects any subset of `Comments`, `Identifiers`, `Strings` and
+`Prose` (defaulting to comments, identifiers and prose). Identifiers split on
+snake case, camel case, acronym transitions and digits. `accepted_words`
+exempts word components while `accepted_identifiers` exempts whole Roc
+identifiers without accepting their parts elsewhere. Custom corrections
+(`corrections: [{ word: "mispeling", replacement: "misspelling" }]`) use
+single-word ASCII case-folded keys and replace any bundled entry with the same
+key while preserving Unicode bytes and source offsets. The `Strings` channel
+scans raw string segments without evaluating escape sequences.
 
-`Phrase` requires `phrase`, optionally `replacement`, and uses the same channels
-as spelling. Exceptions target the particular phrase rule ID. Whole-word matching folds ASCII case and normalizes whitespace
-across consecutive comment/documentation lines; internal and surrounding
-punctuation must match. Patterns must contain a matchable word. There are no
-implicit banned phrases. A policy enforces chosen language conventions, not
-inference about authorship or prose quality.
+`Phrase` requires `phrase`, accepts an optional `replacement`, and uses the same
+`channels` option as `Spelling`. Overrides target each rule's unique ID.
+Whole-word matching folds ASCII case and normalizes whitespace across adjacent
+comment or documentation lines while requiring internal and surrounding
+punctuation to match. Every pattern must contain at least one matchable word;
+there are no built-in banned phrases.
 
 == Test accounting
 
-`manifest` discovers static file-level and associated-block `expect` declarations
-under `test_roots`, defaulting to `roots`. It emits schema 1 JSON with `files`,
-each containing `path`, exact `source`, and `tests` with byte `start` and `end`.
-It is a source inventory, with no execution statuses. Inline/local expectations
-are valid assertions but are not separate required static tests. A static test
-sharing its starting line with another expectation is rejected because the
-compiler's line output cannot distinguish them. Empty selected static inventories
-fail explicitly.
+`manifest` finds static file-level and associated-block `expect` declarations
+under `test_roots` (defaulting to `roots`) and emits schema 1 JSON listing each
+file's `path`, exact `source` and `tests` with byte `start` and `end`. It
+produces a static source inventory with no execution results. Inline/local
+expectations remain valid assertions but are not counted as separate static
+tests. Two static tests starting on the same line are rejected because the
+compiler's line-based output cannot distinguish them, and an empty static
+inventory fails.
 
-`run-tests` is an optional discovery-driven runner requiring an explicit compiler
-path. It invokes `roc test <absolute-source-path> --verbose` for each inventoried
-file, leaving normal compiler caching enabled. Optional `test_main` names a
-relative application file used to resolve package aliases with `--main=...`.
-For every static test, exactly one `PASS: <absolute-source-path>:<line>` record
-must be reported. Tests in imported local modules and executed inline assertions
-may add records; they do not inflate the selected file's static count. The total
-number of PASS records must also agree with the compiler's success summary.
-Missing or duplicated required locations fail, even when the overall count is
-unchanged. A successful-looking output fragment cannot override a failed process.
+`run-tests` requires an explicit absolute `--compiler` path and runs
+`roc test <absolute-source-path> --verbose` for each inventoried file with
+normal compiler caching enabled. Optional `test_main` names a relative
+application file passed via `--main=...` to resolve package aliases. Every
+static test must produce exactly one `PASS: <absolute-source-path>:<line>`
+record. Extra records from imported local modules or executed inline assertions
+are allowed without inflating the file's static count, and total `PASS` records
+must match the compiler's summary. Missing or duplicated required lines fail
+even if the overall count agrees, and passing text never overrides a nonzero
+process exit.
 
-Normal cached results are accepted. Cache correctness is the compiler's
-responsibility; this utility does not routinely pass `--no-cache`. Every child
-must exit successfully within 60 seconds and uses bounded output capture.
-Inventoried sources are checked again after all invocations; changed sources,
-ambiguous locations, malformed output and incomplete parses fail. No shell
-command is constructed.
+Normal cached results are accepted because cache correctness belongs to the
+compiler; `run-tests` does not pass `--no-cache`. Each compiler invocation has
+a 60-second deadline and bounded output capture without constructing a shell
+command. Inventoried files are rechecked after all runs; changed sources,
+ambiguous locations, malformed output and incomplete parses fail.
 
-This checks compiler-reported source lines, not native test IDs, exact span
-receipts, code coverage or authenticated execution provenance. It does not prove
-that a different CI entrypoint selects these tests. It discovers and invokes
-each selected test-bearing file itself, so large import graphs can cause repeated
-compiler invocations; normal caching reduces that cost. The adapter is tested
-against the compiler its tools release records and depends on that compiler's
-human-readable verbose output. An incompatible output format fails explicitly.
+This runner verifies compiler-reported source lines against the compiler
+version recorded in its tools release, depending on that compiler's verbose
+text format (incompatible formats fail explicitly). It does not emit native
+test IDs, span receipts, code coverage or authenticated execution provenance,
+nor does it prove that another CI job runs the same files. Because it invokes
+the compiler per test-bearing file, large import graphs can incur repeated
+invocations, mitigated by normal caching.
 
-The runner can execute project code and invoke the compiler's normal dependency
-behavior. Use it in unprivileged jobs. `check` and `manifest` require no compiler,
-execute no project code, and invoke no external helpers.
+Because `run-tests` runs project code and compiler dependency resolution, keep
+it in unprivileged jobs. `check`, `check-pins` and `manifest` need no compiler,
+execute no project code and spawn no external tools.
 
 == Distribution boundary
 
-Install a reviewed tools release and verify its content digest before invoking
-it. Blueprint can manage the binary through `Programs` and `Fetch`, with its
-bytes pinned by `Blueprint.lock`; see
+Install a reviewed tools release and verify its SHA-256 before running it.
+Blueprint can provision the binary via `Programs` and `Fetch` with bytes pinned
+in `Blueprint.lock`; see
 xref:pure-package.adoc#adopt-a-pure-package-without-nix[utility provisioning].
-Content hashes establish expected bytes, not build provenance.
+Content hashes verify the downloaded bytes; check build provenance separately
+on adoption.

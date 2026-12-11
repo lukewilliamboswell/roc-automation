@@ -76,7 +76,7 @@ DownstreamStatus := [].{
 					return Err("unsupported caller indentation")
 				}
 				candidate = line.drop_prefix("- ")
-				scalar = if ["'", "\"", "[", "{", "&", "*", "!"].any(|marker| candidate.starts_with(marker)) candidate else match Str.split_first(line, ":") {
+				scalar = if (["'", "\"", "[", "{", "&", "*", "!"].any(|marker| candidate.starts_with(marker))) candidate else match Str.split_first(line, ":") {
 					Ok({ after, .. }) => after
 					Err(_) => candidate
 				}
@@ -201,6 +201,38 @@ DownstreamStatus := [].{
 		}
 	}
 
+	## A scheduled run whose published-example targets and verdict all succeeded
+	## still establishes compatibility when only the separate issue-reporting job
+	## failed. Manual dispatches keep requiring a successful report job to prove
+	## default selectors. The workflow's mutually exclusive test/test-kai jobs
+	## leave at most one unselected sibling skipped with its literal matrix name.
+	report_only_failure : Run, Jobs, Str -> Bool
+	report_only_failure = |ran, jobs, job_id| {
+		if ran.event != "schedule" or ran.conclusion != "failure" {
+			return Bool.False
+		}
+		report_name = "${job_id} / Track release compatibility"
+		unselected_siblings = [
+			Str.concat("${job_id} / Published examples with Kai ($", "{{ matrix.runner }})"),
+			Str.concat("${job_id} / Published examples ($", "{{ matrix.runner }})"),
+		]
+		reports = jobs.jobs.keep_if(|job| job.name == report_name)
+		others = jobs.jobs.keep_if(|job| job.name != report_name)
+		skipped = others.keep_if(|job| job.status == "completed" and job.conclusion == "skipped")
+		active = others.keep_if(|job| !(job.status == "completed" and job.conclusion == "skipped"))
+		allowed_skipped = match skipped {
+			[] => Bool.True
+			[sibling] => unselected_siblings.contains(sibling.name)
+			_ => Bool.False
+		}
+		match reports {
+			[report_job] if report_job.status == "completed" and report_job.conclusion == "failure" => {
+				allowed_skipped and !active.is_empty() and active.all(|job| job.status == "completed" and job.conclusion == "success")
+			}
+			_ => Bool.False
+		}
+	}
+
 	compatibility : Snapshot, Run, Jobs, Str, Str -> CompatibilityResult
 	compatibility = |snapshot, ran, jobs, caller_source, cutoff| {
 		url = "https://github.com/${snapshot.repository}/actions/runs/${ran.id.to_str()}"
@@ -234,18 +266,24 @@ DownstreamStatus := [].{
 		if did("Compatibility evidence incomplete", "failure") {
 			return { ..base, message: "not tested · fix setup / rerun", detail: "Inspect missing targets, skipped cases, timeout or prerequisite setup; rerun all jobs." }
 		}
-		if ran.conclusion != "success" or verdict.status != "completed" or verdict.conclusion != "success" or !did("Classify target evidence", "success") or !did("All published examples passed", "success") {
+		reporting_failed = report_only_failure(ran, jobs, job_id)
+		if (ran.conclusion != "success" and !reporting_failed) or verdict.status != "completed" or verdict.conclusion != "success" or !did("Classify target evidence", "success") or !did("All published examples passed", "success") {
 			return base
 		}
 		if cutoff == "" or ran.updated_at == "" or GitHub.sort([ran.updated_at, cutoff]) == [ran.updated_at, cutoff] {
 			return { ..base, message: "stale pass · rerun nightly", detail: "The last pass is at least 48 hours old. Refresh validation before relying on it." }
 		}
-		{ ..base, message: "passed · no action", color: "brightgreen", detail: "Every release target passed the shared compatibility gate. Compiler warnings remain visible and nonfatal." }
+		detail = if reporting_failed {
+			"Every release target passed the shared compatibility gate: each check and build command exited successfully, while the separate Track release compatibility issue-reporting job failed; inspect the run. A warning-only compiler exit fails the gate; diagnostic artifacts preserve compiler output without claiming absence of advisory text."
+		} else {
+			"Every release target passed the shared compatibility gate: each check and build command exited successfully. A warning-only compiler exit fails the gate; diagnostic artifacts preserve compiler output without claiming absence of advisory text."
+		}
+		{ ..base, message: "passed · no action", color: "brightgreen", detail }
 	}
 
 	short_date = |value| Str.from_utf8_lossy(Str.to_utf8(value).take_first(10))
 	compatibility_badge : CompatibilityResult, Str -> Str
-	compatibility_badge = |result, checked| Json.to_str({ schemaVersion: 1, label: if result.date == "" "checked ${short_date(checked)}" else "run ${result.date}", message: result.message, color: result.color, cacheSeconds: 3600 })
+	compatibility_badge = |result, checked| Json.to_str({ schemaVersion: 1, label: if (result.date == "") "checked ${short_date(checked)}" else "run ${result.date}", message: result.message, color: result.color, cacheSeconds: 3600 })
 
 	repositories = ["basic-ssg", "plume", "roc-ansi", "roc-blueprint", "roc-docx", "roc-font", "roc-fuzz", "roc-graph-layout", "roc-gui", "roc-pandoc", "roc-parser", "roc-pdf", "roc-platform-template-go", "roc-platform-template-rust", "roc-platform-template-zig", "roc-ray", "roc-signals", "roc-time", "roc-wasm4", "weaver"]
 	owner = "lukewilliamboswell"
@@ -262,7 +300,7 @@ DownstreamStatus := [].{
 	safe_path : Str -> Bool
 	safe_path = |path| path != "" and !path.starts_with("/") and Str.split_on(path, "/").all(|part| part != "." and part != ".." and part != "" and Str.to_utf8(part).all(|byte| (byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z') or (byte >= '0' and byte <= '9') or ['-', '_', '.'].contains(byte)))
 
-	lower = |value| Str.from_utf8_lossy(Str.to_utf8(value).map(|byte| if byte >= 'A' and byte <= 'Z' byte + 32 else byte))
+	lower = |value| Str.from_utf8_lossy(Str.to_utf8(value).map(|byte| if (byte >= 'A' and byte <= 'Z') byte + 32 else byte))
 
 	## Incomplete trees and symbolic links cannot establish a complete inventory.
 	source_paths : Str -> Try(List(Str), Str)
@@ -281,7 +319,7 @@ DownstreamStatus := [].{
 	}
 
 	get_args : Str, Str, Str -> List(Str)
-	get_args = |path, accept, jq| ["api", "--method", "GET", "-H", "Accept: ${accept}", path].concat(if jq == "" [] else ["--jq", jq])
+	get_args = |path, accept, jq| ["api", "--method", "GET", "-H", "Accept: ${accept}", path].concat(if (jq == "") [] else ["--jq", jq])
 
 	## A deliberately narrow reader of literal block-style uses lines. Unhandled
 	## syntax mentioning this repository makes the snapshot unknown, not current.
@@ -360,7 +398,7 @@ DownstreamStatus := [].{
 	short = |value| Str.from_utf8_lossy(Str.to_utf8(value).take_first(7))
 
 	unique : List(Str) -> List(Str)
-	unique = |values| values.fold([], |seen, value| if seen.contains(value) seen else seen.append(value))
+	unique = |values| values.fold([], |seen, value| if (seen.contains(value)) seen else seen.append(value))
 
 	## Escape every piece of API/source text before putting it in the report.
 	html : Str -> Str
@@ -385,7 +423,7 @@ DownstreamStatus := [].{
 			),
 			"\n",
 		)
-		"<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Supported downstream status</title><h1>Supported downstream status</h1><p>Checked ${html(checked)} UTC against roc-automation main: <a href=\"https://github.com/${upstream}/commit/${html(latest)}\"><code>${html(latest)}</code></a>.</p><p>Compatibility means the latest eligible scheduled or default-selector manual run passed the central published-release gate on every target. Historical manual probes are excluded. This snapshot marks passes over 48 hours old stale. If the check date is over 48 hours old, investigate Documentation publication before relying on green: static badges retain their last colour when publication stops. Legacy updater results are excluded. Open the run for the exact release/nightly pair, per-target raw diagnostics and summary.json. Warnings are visible and nonfatal. Missing evidence requires investigation, not an assumption of compatibility.</p><p>Automation revisions are direct references in default-branch workflows and composite actions. All SHAs must match the observed main commit, including documentation-only changes. Review upgrades manually; matching main is not a security-compliance claim. Nested dependencies inside pinned shared code are outside this inventory. A newer check timestamp requires a successful Documentation deployment.</p><table><thead><tr><th>Repository</th><th>Published-release compatibility / action</th><th>Automation revision / action</th></tr></thead><tbody>${rows}</tbody></table></html>"
+		"<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Supported downstream status</title><h1>Supported downstream status</h1><p>Checked ${html(checked)} UTC against roc-automation main: <a href=\"https://github.com/${upstream}/commit/${html(latest)}\"><code>${html(latest)}</code></a>.</p><p>Compatibility means the latest eligible scheduled or default-selector manual run passed the central published-release gate on every target. Historical manual probes are excluded. This snapshot marks passes over 48 hours old stale. If the check date is over 48 hours old, investigate Documentation publication before relying on green: static badges retain their last colour when publication stops. Legacy updater results are excluded. Open the run for the exact release/nightly pair, per-target raw diagnostics and summary.json. A warning-only compiler exit fails the published-examples gate; a passing result means every check and build command exited successfully, and diagnostic artifacts preserve compiler output and warnings without claiming absence of advisory text. Missing evidence requires investigation, not an assumption of compatibility.</p><p>Automation revisions are direct references in default-branch workflows and composite actions. All SHAs must match the observed main commit, including documentation-only changes. Review upgrades manually; matching main is not a security-compliance claim. Nested dependencies inside pinned shared code are outside this inventory. A newer check timestamp requires a successful Documentation deployment.</p><table><thead><tr><th>Repository</th><th>Published-release compatibility / action</th><th>Automation revision / action</th></tr></thead><tbody>${rows}</tbody></table></html>"
 	}
 }
 
@@ -542,3 +580,67 @@ expect DownstreamStatus.caller_job("concurrency:\n  group: \"continued\n${caller
 expect DownstreamStatus.caller_job("permissions:\n  contents: \"continued\n${caller_source}", nightly_ref).is_err()
 expect DownstreamStatus.caller_job("on:\n  workflow_dispatch:\n    inputs:\n      ref:\n        options:\n          - 'https://continued\n${caller_source}", nightly_ref).is_err()
 expect DownstreamStatus.caller_job("on:\n  workflow_dispatch:\n    inputs:\n      ref:\n        \"quoted:key\": \"continued\n${caller_source}", nightly_ref).is_err()
+
+## Scheduled reporting-only failures preserve verified compatibility verdicts (#164).
+select_job = { ..verdict, id: 8, name: "nightly / Select one release and compiler", steps: [] }
+
+target_job = { ..verdict, id: 9, name: "nightly / Published examples (ubuntu-24.04)", steps: [] }
+
+failed_tracking = { ..tracking, conclusion: "failure" }
+
+scheduled_report_failure_run = { ..ran, conclusion: "failure" }
+
+scheduled_report_failure_jobs = { total_count: 4, jobs: [select_job, target_job, verdict, failed_tracking] }
+
+scheduled_report_failure_result = DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, scheduled_report_failure_jobs, caller_source, cutoff)
+
+expect scheduled_report_failure_result.color == "brightgreen"
+expect scheduled_report_failure_result.message == "passed · no action"
+expect scheduled_report_failure_result.detail.contains("Track release compatibility")
+expect scheduled_report_failure_result.detail.contains("inspect the run")
+expect !scheduled_report_failure_result.detail.contains("nonfatal")
+
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, { ..target_job, conclusion: "failure" }, verdict, failed_tracking] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, { ..target_job, conclusion: "skipped" }, verdict, failed_tracking] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [{ ..select_job, conclusion: "skipped" }, target_job, verdict, failed_tracking] }, caller_source, cutoff).message == "not verified · inspect run"
+
+skipped_kai_sibling = { ..target_job, id: 13, name: Str.concat("nightly / Published examples with Kai ($", "{{ matrix.runner }})"), conclusion: "skipped" }
+
+skipped_non_kai_sibling = { ..target_job, id: 14, name: Str.concat("nightly / Published examples ($", "{{ matrix.runner }})"), conclusion: "skipped" }
+
+kai_target_job = { ..target_job, id: 15, name: "nightly / Published examples with Kai (ubuntu-24.04)" }
+
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 5, jobs: [select_job, target_job, skipped_kai_sibling, verdict, failed_tracking] }, caller_source, cutoff).color == "brightgreen"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 5, jobs: [select_job, kai_target_job, skipped_non_kai_sibling, verdict, failed_tracking] }, caller_source, cutoff).color == "brightgreen"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 5, jobs: [select_job, skipped_non_kai_sibling, skipped_kai_sibling, verdict, failed_tracking] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 5, jobs: [select_job, target_job, { ..skipped_kai_sibling, name: Str.concat("other / Published examples with Kai ($", "{{ matrix.runner }})") }, verdict, failed_tracking] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 5, jobs: [select_job, target_job, { ..skipped_kai_sibling, status: "in_progress" }, verdict, failed_tracking] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, { ..target_job, conclusion: "cancelled" }, verdict, failed_tracking] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, { ..target_job, conclusion: "timed_out" }, verdict, failed_tracking] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, { ..target_job, conclusion: "neutral" }, verdict, failed_tracking] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, { ..target_job, status: "in_progress" }, verdict, failed_tracking] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 5, jobs: scheduled_report_failure_jobs.jobs }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 5, jobs: scheduled_report_failure_jobs.jobs.append({ ..failed_tracking, id: 12 }) }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, target_job, verdict, { ..failed_tracking, name: "other / Track release compatibility" }] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, target_job, verdict, { ..failed_tracking, conclusion: "cancelled" }] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, target_job, verdict, { ..failed_tracking, status: "in_progress" }] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, { ..ran, conclusion: "cancelled" }, scheduled_report_failure_jobs, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 3, jobs: [select_job, target_job, verdict] }, caller_source, cutoff).message == "not verified · inspect run"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, scheduled_report_failure_jobs, caller_source.replace_each(current, older), cutoff).color != "brightgreen"
+expect DownstreamStatus.compatibility(monitored, { ..scheduled_report_failure_run, referenced_workflows: [] }, scheduled_report_failure_jobs, caller_source, cutoff).message == "new configuration · rerun nightly"
+expect DownstreamStatus.compatibility(monitored, { ..scheduled_report_failure_run, updated_at: "2026-10-18T09:00:00Z" }, scheduled_report_failure_jobs, caller_source, cutoff).message == "stale pass · rerun nightly"
+expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, target_job, { ..verdict, conclusion: "failure", steps: [{ name: "Published examples failed", conclusion: "failure" }] }, failed_tracking] }, caller_source, cutoff).color == "red"
+expect DownstreamStatus.compatibility(monitored, { ..manual, conclusion: "failure" }, scheduled_report_failure_jobs, caller_source, cutoff).color != "brightgreen"
+
+## Passing details and HTML report accurately describe warning-only exits (#166).
+fresh_pass_result = DownstreamStatus.compatibility(monitored, ran, jobs, caller_source, cutoff)
+
+expect !fresh_pass_result.detail.contains("nonfatal")
+expect fresh_pass_result.detail.contains("warning-only compiler exit fails the gate")
+expect fresh_pass_result.detail.contains("diagnostic artifacts preserve compiler output")
+
+rendered_report = DownstreamStatus.report([{ automation: monitored, compatibility: fresh_pass_result }], current, "2026-10-21T09:00Z")
+
+expect !rendered_report.contains("nonfatal")
+expect rendered_report.contains("warning-only compiler exit fails the published-examples gate")
+expect rendered_report.contains("diagnostic artifacts preserve compiler output and warnings")

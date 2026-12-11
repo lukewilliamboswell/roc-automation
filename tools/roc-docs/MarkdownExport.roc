@@ -8,7 +8,7 @@ MarkdownExport :: [].{
 	serialize = |tree| blocks(tree, [], True)
 	page : Str, List(Str), Str, Str -> Try(Str, Str)
 	page = |source, routes, version, canonical| {
-		normalized = Renderer.normalize(Markdown.parse_str(source)).map_err(|e| Str.inspect(e))?
+		normalized = Renderer.normalize(Markdown.parse_str(source, {})).map_err(|e| Str.inspect(e))?
 		body = blocks(normalized, routes, False)?
 		Ok("> Documentation version: ${text(version)}. [HTML page](${destination(canonical)})\n\n${body}")
 	}
@@ -23,15 +23,15 @@ MarkdownExport :: [].{
 		Str.join_with(Str.join_with(html.split_on("</head>"), "${alternate}</head>").split_on("<div class=\"metadata\">"), "<div class=\"metadata\">${visible}")
 	}
 	index : Str, Str, List({ title : Str, route : Str }), Str -> Str
-	index = |title, version, pages, site_url| {
+	index = |doc_title, version, pages, site_url| {
 		links = pages.map(|p| "- [${text(p.title)}](${destination(url(site_url, route(p.route)))})")
-		"# ${text(title)}\n\n> Documentation version: ${text(version)}. Static Markdown equivalents of the published HTML pages.\n\n## Documentation\n\n${Str.join_with(links, "\n")}\n"
+		"# ${text(doc_title)}\n\n> Documentation version: ${text(version)}. Static Markdown equivalents of the published HTML pages.\n\n## Documentation\n\n${Str.join_with(links, "\n")}\n"
 	}
 	url : Str, Str -> Str
 	url = |site_url, path| if (site_url == "") path else "${site_url.drop_suffix("/")}/${path}"
 	title : Str -> Str
 	title = |source| {
-		match Markdown.parse_str(source).find_first(
+		match Markdown.parse_str(source, {}).find_first(
 			|block| match block {
 				Heading(_) => True
 				_ => False

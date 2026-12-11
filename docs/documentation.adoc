@@ -1,58 +1,58 @@
 = Write project documentation
 
-Use this guide when creating or reviewing documentation for a Roc package,
-platform, application or shared tool. Organize it around the reader's task and
-keep claims tied to evidence.
+Use this guide when writing or reviewing documentation for a Roc package,
+platform, application or shared tool. Organize every page around the reader's
+task and tie claims to verifiable evidence.
 
 [#risk-documentation-claims]
 == Risks and controls for documentation claims
 
 A documented command can drift from its interface, or a status claim can imply
-stronger evidence than its check provides. Reuse checked examples, build every
-published format, verify links and rendered content, and review operational
-evidence for process claims. Keep risks beside the task so qualifications
-survive copying an example. Rendering checks establish publication integrity;
-they do not validate every technical assertion or prove that an operator
-followed the process.
+stronger evidence than its check produces. Reuse tested examples, build every
+published format, check links and rendered output, and review operational
+evidence behind process claims. Put warnings and prerequisites beside the task
+so they survive copy-pasting. Rendering checks verify publication integrity
+only; technical accuracy and operator compliance still require review.
 
 == Give each page one purpose
 
-Choose the reader's need before writing. The Diátaxis forms distinguish four
-useful page shapes:
+Pick the reader's need before writing. Diátaxis groups documentation into four
+practical shapes:
 
-[cols=",,",options="header"]
+[cols="1,2,3",options="header"]
 |===
 | Form | Reader need | Shape
 | Tutorial | Learn through a first success | A safe, linear path with a visible result
-| How-to guide | Complete a task | Steps that assume relevant knowledge
+| How-to guide | Complete a task | Focused steps that assume relevant background
 | Reference | Look up exact facts | Descriptions organized like the interface
 | Explanation | Understand a design or tradeoff | Connected reasoning that answers why
 |===
 
-Link between these forms. Split a page when its sections serve different
-readers or outcomes; an option catalogue should not interrupt a first-use guide.
+Link across these forms. Split a page once its sections serve different readers
+or goals; an option catalog should never interrupt a first-use guide.
 
 == Define the page before drafting
 
-Identify the reader, their assumed knowledge, the question the page answers and
-the result they should reach. Lead with that result, put prerequisites beside
-the first step, and use copyable examples with observable output.
+Decide who the reader is, what they already know, what question the page
+answers and what result they should reach. Lead with that result, place
+prerequisites beside the first step, and use copyable examples with visible
+output.
 
-Introduce unfamiliar concepts through the problem they solve before presenting
-an API. Explain what the reader supplies, what the tool returns and when it is
-appropriate. Keep implementation architecture and contributor concerns in their
-own chapters. Have someone unfamiliar with the feature review the first-use
-path for undefined terms and unanswered questions.
+Introduce unfamiliar concepts through the problem they solve before showing an
+API. State what the reader passes in, what the tool returns and when it fits.
+Keep internal architecture and contributor workflows in their own chapters. Ask
+someone unfamiliar with the feature to walk through the first-use path and flag
+undefined terms or missing steps.
 
 == Show structure and behavior
 
-Use a Mermaid diagram when relationships, state changes, trust boundaries or a
-multi-stage process are harder to explain in prose. Make one point per diagram
-and place it beside the explanation. Prefer stable concepts to incidental
-implementation details.
+Use a Mermaid diagram when relationships, state transitions, trust boundaries
+or multi-stage flows are clearer visually than in prose. Make one point per
+diagram, place it beside its explanation, and show stable concepts over
+incidental implementation details.
 
-In AsciiDoc, keep the Mermaid source in the document. The renderer produces SVG
-for the website and vector figures for PDF:
+In AsciiDoc, keep the Mermaid source inline. The renderer generates SVG for the
+website and vector figures for the PDF:
 
 [source,asciidoc]
 ----
@@ -66,12 +66,12 @@ flowchart LR
 ....
 ----
 
-Give diagrams descriptive captions and labels that work in grayscale. Use the
-xref:roc-docs.adoc#images-and-diagrams[supported Mermaid subsets and limits].
-Markdown uses `mermaid` fences.
+Give diagrams descriptive captions and labels that stay legible in grayscale.
+Check the xref:roc-docs.adoc#images-and-diagrams[supported Mermaid subsets and limits].
+Markdown uses `mermaid` code fences.
 
-Use language-labelled source blocks for commands, configuration, code and output.
-Keep examples short enough to scan:
+Label source blocks with their language for commands, configuration, code and
+output, and keep snippets short enough to scan:
 
 [source,asciidoc]
 ------
@@ -81,140 +81,147 @@ target = Fuzz.target({ name: "parser", test, show })
 ----
 ------
 
-Prefer examples that CI exercises. Label intentionally incomplete snippets,
-separate commands from output, and explain errors without relying on colour.
+Prefer examples exercised by CI. Mark intentionally incomplete snippets,
+separate commands from output, and explain errors without relying on color.
 
 == Write for the shared renderer
 
-A manual built by xref:actions.adoc#build-docs[`actions/build-docs`] has one
+A manual built with xref:actions.adoc#build-docs[`actions/build-docs`] has one
 entrypoint and one file per chapter. The renderer produces a combined website,
-chapter pages, static Markdown and a PDF.
+individual chapter pages, static Markdown and a PDF.
 
 * Keep chapters directly under `docs/`; subdirectories are copied unrendered.
 * Make `index.adoc` a `:doctype: book` with one
   `+include::<chapter>.adoc[leveloffset=+1]+` per chapter.
-* Open each chapter with a single `= Title` that names its task or subject.
-* Let IDs follow headings where possible. By default, `== Host bindings`
-  becomes `host-bindings`. Use an explicit `[#id]` for a public target that
-  must survive rewording.
-* Link chapters with `+xref:chapter.adoc#section-id[link text]+`. Include the
-  section ID so the link works in the book, chapter page and PDF. Keep
-  `+<<section-id>>+` references to `index.adoc`, where both ends are present.
-* Attributes in `index.adoc` do not reach standalone chapter pages. Do not rely
-  on a book-only attribute inside a chapter.
-* Give tables explicit widths, such as `[cols="1,2",options="header"]`.
-* Use `+{docs-version}+` for the version label supplied by the workflow.
-* Treat renderer warnings, missing includes and malformed blocks as failures.
-* Ignore `.docs-out/` in `.gitignore`.
+* Open each chapter with a single `= Title` naming its task or subject.
+* Let IDs follow headings where possible (`== Host bindings` becomes
+  `host-bindings`). Add an explicit `[#id]` on any public target that must
+  survive rewording.
+* Link chapters with `+xref:chapter.adoc#section-id[link text]+`. Always
+  include the section ID so links work in the book, standalone chapter page and
+  PDF. Reserve `+<<section-id>>+` for `index.adoc`, where both ends are
+  present.
+* Attributes defined in `index.adoc` do not reach standalone chapter pages, so
+  never depend on a book-only attribute inside a chapter.
+* Give tables explicit column specs, such as `[cols="1,2",options="header"]`.
+* Use `+{docs-version}+` for the workflow-supplied version label.
+* Treat renderer warnings, missing includes and malformed blocks as build
+  failures.
+* Add `.docs-out/` to `.gitignore`.
 
 The xref:roc-docs.adoc#source-formats-and-links[source reference] defines the
-accepted syntax. Build in pull-request CI and deploy from the default branch as
+accepted syntax. Build the manual in pull-request CI and deploy from the
+default branch as
 xref:optional-workflows.adoc#documentation-site[Documentation site] describes.
 
 [#experimental-native-docs-contract]
 == Publication contract
 
-The renderer owns the theme, navigation, highlighting and validation policy.
-Repositories supply content, metadata, entrypoints and prepared assets through
-the CLI or action inputs. The source subset and preparation inventory remain
-experimental; use the xref:roc-docs.adoc#build-documentation-with-roc-docs[utility reference]
-for their current boundaries.
+The renderer owns the theme, navigation, syntax highlighting and validation
+policy; repositories supply content, metadata, entrypoints and prepared assets
+through CLI flags or action inputs. The source subset and preparation inventory
+remain experimental—see the
+xref:roc-docs.adoc#build-documentation-with-roc-docs[utility reference] for
+current boundaries.
 
-Build and execute the renderer in read-only jobs. Pin its release and reviewed
-binary digest, verify downloaded and cached bytes before execution, and pin
-shared actions to full SHAs. `actions/build-docs` consumes a supplied executable;
-its provisioning and admission belong to the caller.
+Build and run the renderer in read-only jobs. Pin its release and reviewed
+binary digest, check downloaded and cached bytes before execution, and pin
+shared actions to full SHAs. `actions/build-docs` runs the executable supplied
+to it, leaving provisioning and admission to the caller.
 
-Sources and assets are inert data. Includes stay local, the renderer fetches no
-remote images, and Mermaid parsing/layout runs under resource limits. Generated
-SVG contains escaped text, reviewed embedded fonts and renderer-owned geometry.
-Output is staged so a parse, resource or collision failure preserves the
-previous publication. Tests exercise these refusals without external renderers
-on `PATH`; maintainers still review diagram meaning and page fitting.
+Sources and assets are handled as inert data. Includes stay inside the
+workspace, remote images are never fetched, and Mermaid parsing and layout run
+under fixed resource limits. Generated SVGs escape text, embed reviewed fonts
+and emit renderer-owned geometry. Output is staged before swapping into place
+so a parse, resource or collision error leaves the previous publication intact.
+Tests verify these refusals with no external renderers on `PATH`; maintainers
+still inspect diagram clarity and PDF pagination.
 
 Keep API generation, release-snippet generation and interactive example builds
-as explicit tasks. Only the optional API stage requires a caller-supplied
-compiler; ordinary rendering needs no compiler or external rendering runtime.
+as explicit tasks. Only optional API generation needs a caller-supplied
+compiler; ordinary builds require neither a compiler nor external rendering
+tools.
 
 == One manual, several audiences
 
-Order the manual from first use through everyday tasks and reference to
-contributing and maintenance. Introduce each audience's starting point in the
-entrypoint. Keep setup, architecture and maintainer procedures in their own
-chapters, with links where another reader needs them.
+Order chapters from first use through everyday tasks and reference to
+contributing and maintenance. Point each audience to its starting chapter in
+`index.adoc`, and keep setup, architecture and maintainer procedures in their
+own chapters with cross-references where needed.
 
 [#keep-documentation-current]
 == Keep documentation current
 
-Every paragraph must help a current user or contributor complete a task, look up
-a contract or understand a relevant design choice. Remove a paragraph if deleting
-it would leave those readers equally able to use and maintain the project.
+Every paragraph must help a current user or contributor complete a task, look
+up a contract or understand a live design choice. Delete any paragraph whose
+removal leaves those readers just as able to use and maintain the project.
 
-Delete superseded instructions and implementation chronology; Git history keeps
-them available. Put investigation notes and pending work in issues, and
-release-specific changes in the published release. Keep compatibility guidance
-only while a supported reader needs it. Preserve public anchors without adding
-prose about their age or retention.
+Delete superseded instructions and implementation history—Git keeps them. Track
+investigation notes and pending work in issues, and put release-specific
+changes in the published release. Keep compatibility notes only while supported
+readers still need them, and preserve public anchors without narrating their
+history.
 
-Revise the owning section when behavior changes instead of appending a status
-note. Link to one authoritative explanation rather than repeating it across
-chapters. Apply the same review to READMEs and contributor guides.
+When behavior changes, update the owning section directly; never append status
+notes. Link to one authoritative explanation across chapters, and apply the
+same editorial review to READMEs and contributor guides.
 
 [#keep-the-readme-short]
 == Keep the README short
 
-The README is the front door. State the problem and audience, show a small
-example or screenshot, and link to the manual, releases and minimal setup.
-Move task instructions into the relevant manual chapter rather than growing a
-second manual in the README.
+The README is the front door. State the problem and audience, show a brief
+example or screenshot, and link to the manual, releases and minimal setup. Put
+task guides in manual chapters so the README never grows into a second manual.
 
-`CONTRIBUTING.md` points to the contributing chapter. `SECURITY.md` gives the
-private reporting channel. Keep license and third-party notices in their
-required locations and link to them.
+`CONTRIBUTING.md` links to the contributing chapter, and `SECURITY.md` gives
+the private vulnerability-reporting channel. Keep license and third-party
+notices in their required locations and link to them.
 
 == Cover the public project experience
 
-Check the connected path a user follows, including:
+Check the full path a new user follows:
 
-* purpose, supported scope and obtaining a verified release;
+* purpose, supported scope and how to obtain a verified release;
 * a first working example with expected output;
-* normal tasks and recovery from common failures;
+* everyday tasks and recovery from common failures;
 * public commands, inputs, outputs, configuration, formats and APIs;
-* supported platforms and practical limitations;
+* supported platforms and practical limits;
 * feedback, bug reports, contribution and private security reporting; and
 * release changes, licenses and applicable third-party notices.
 
-Keep task and reference guidance in the manual. Link to release records and
-root notices instead of reproducing them.
+Keep task and reference docs in the manual, linking to release records and root
+notices directly.
 
 [#publish-static-markdown]
 == Publish static Markdown for retrieval
 
-The build publishes static Markdown and an `llms.txt` chapter index by default.
-Each HTML chapter links to its Markdown equivalent. These are ordinary files
-served with the same Pages artifact; use `--markdown false` or the action input
-`markdown: "false"` to omit them. The
-xref:roc-docs.adoc#build-a-manual[utility reference] describes routing and options.
+Builds publish static Markdown and an `llms.txt` chapter index by default, and
+each HTML chapter links to its Markdown counterpart. These are plain static
+files served inside the same Pages artifact; pass `--markdown false` or action
+input `markdown: "false"` to omit them. See the
+xref:roc-docs.adoc#build-a-manual[utility reference] for routing and options.
 
-Generate reader formats together so an export cannot silently lag behind the
-website. Markdown uses the admitted HTML-backend tree, preserves canonical
-anchors and source content, and rewrites chapter links. Unsupported content or
-output collisions fail publication. Verify code bytes, headings, tables,
-images, chapter coverage and discovery links against the source inventory.
-Markdown does not preserve HTML styling or PDF pagination; discovery metadata
-does not establish the accuracy of an agent's answer.
+Generating all formats in one build prevents exports from drifting behind the
+website. Markdown export renders from the admitted HTML-backend tree, keeps
+canonical anchors and source content, rewrites chapter links, and fails on
+unsupported nodes or output collisions. Tests verify code bytes, headings,
+tables, images, chapter coverage and discovery links against the source
+inventory. Exported Markdown drops HTML styling and PDF pagination, and
+publishing discovery metadata says nothing about how an external agent answers
+questions from it.
 
 == Review each change
 
 Before merging documentation:
 
-* verify links, commands, examples and expected results;
+* check links, commands, examples and expected output;
 * build every published format, including optional API pages;
 * inspect typography, highlighted code, diagrams and tables in HTML and PDF;
-* check narrow-screen navigation, light/dark modes and PDF pagination;
-* place limitations and destructive steps before the action they qualify; and
-* remove superseded material and paragraphs without a current reader purpose.
+* check narrow-screen navigation, light/dark modes and PDF page breaks;
+* put limitations and destructive-action warnings before the step they qualify;
+  and
+* delete superseded text and paragraphs with no current reader purpose.
 
-The https://diataxis.fr/[Diátaxis framework] and
-https://docs.oasis-open.org/dita/v1.0/archspec/topicover.html[DITA topic guidance]
-provide the content-shape principles used here.
+This guide draws its content-shape principles from the
+https://diataxis.fr/[Diátaxis framework] and
+https://docs.oasis-open.org/dita/v1.0/archspec/topicover.html[DITA topic guidance].

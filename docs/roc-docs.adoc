@@ -1,14 +1,14 @@
 = Build documentation with roc-docs
 
-This reference is for maintainers building a project's website, static Markdown
+This reference is for maintainers building a project website, static Markdown
 and searchable PDF from AsciiDoc or Markdown. Supply a released `roc-docs`
-executable and the source tree; ordinary builds need no compiler, external
-renderer, host fonts or network. Optional Roc API generation requires a
+binary and the source tree: ordinary builds need no compiler, external
+renderer, host fonts or network access. Optional Roc API generation requires a
 caller-supplied compiler.
 
 Use xref:documentation.adoc#write-for-the-shared-renderer[the authoring guide]
-to structure a manual. The commands and source profile below describe the
-utility interface. Renderer contributors should use
+to structure a manual. The commands and source profile below cover the utility
+interface; renderer contributors should see
 xref:maintain-roc-docs.adoc#maintain-the-documentation-renderer[Maintain the documentation renderer].
 
 == Build a manual
@@ -19,163 +19,182 @@ roc-docs build --workspace . --docs-directory docs --entrypoint index.adoc \
   --output-directory .docs-out --pdf-filename project.pdf --docs-version 1.2
 ----
 
-The website is `.docs-out/site/`; the PDF is available both there and at
-`.docs-out/project.pdf`. `--title`, `--author` and `--language` override document
-metadata. `--pdf-image-dpi` accepts 72 through 300, default 144. The shared action
-invokes this native command directly and preserves its site/PDF outputs.
-The build publishes one static `.md` file per rendered
-manual or chapter HTML page, including `index.md`, plus a versioned `llms.txt`
-chapter index. Each rendered manual or chapter HTML page links visibly to its Markdown equivalent and declares `rel="alternate"`
-(`text/markdown`) and `rel="describedby"` (`llms.txt`). These are ordinary static
-files, suitable for GitHub Pages without content negotiation.
-Markdown publication defaults to true in the CLI and shared action. Use
-`--markdown false` or `markdown: "false"` to omit Markdown and its index. `--site-url` makes index and HTML-source links absolute under the
-publication directory; chapter and asset links remain relative.
-`--api-entrypoint` and `--roc-command` add API documentation as a separate,
-explicitly requested compiler invocation.
+The website writes to `.docs-out/site/`, and the PDF appears both inside that
+directory and at `.docs-out/project.pdf`. `--title`, `--author` and
+`--language` override document metadata; `--pdf-image-dpi` accepts 72 through
+300 (default 144). `actions/build-docs` runs this native command directly and
+keeps its site and PDF outputs.
 
-For authoring conventions, use
+Builds emit one static `.md` file for every rendered manual or chapter HTML
+page (including `index.md`) plus a versioned `llms.txt` chapter index. Each
+HTML page links visibly to its Markdown twin and declares `rel="alternate"`
+(`text/markdown`) and `rel="describedby"` (`llms.txt`). Because these are
+plain static files, GitHub Pages serves them with no content negotiation.
+Markdown publication defaults to true; pass `--markdown false` (or action input
+`markdown: "false"`) to skip Markdown and `llms.txt`. `--site-url` rewrites index and HTML-source links to absolute URLs under the
+publication directory while leaving chapter and asset links relative.
+`--repository-url https://github.com/owner/project` adds a "Source repository"
+link to every website page header so readers can navigate back to the project.
+`--api-entrypoint` and `--roc-command` add API documentation through a separate
+compiler invocation.
+
+For authoring rules, see
 xref:documentation.adoc#write-for-the-shared-renderer[Write for the shared renderer].
-For release verification and the build/deploy boundary, use
+For release verification and build/deploy boundaries, see
 xref:documentation.adoc#experimental-native-docs-contract[the native documentation contract].
-The xref:actions.adoc#build-docs[build-docs action reference] describes the wrapper's inputs.
+The xref:actions.adoc#build-docs[build-docs action reference] documents the
+wrapper's inputs.
 
-Repository input/output paths stay within `--workspace`. Source trees reject
-symlinks and special files. Sources, includes, decompression and assets have
-resource limits. A complete build is staged before replacing previous output;
-a failed render leaves the previous site intact. Stale `.roc-docs-stage` or
-`.roc-docs-backup` directories require inspection before retrying.
+All input and output paths must stay inside `--workspace`. Source trees reject
+symlinks and special files, and sources, includes, decompression and assets are
+bounded. Complete builds stage into a sibling directory before replacing
+previous output, so a failed render leaves the existing site untouched. Inspect
+and remove any stale `.roc-docs-stage` or `.roc-docs-backup` directory before
+retrying. AsciiDoc sources must use LF line endings; on Windows, preserve LF
+checkouts with `* text=auto eol=lf` in `.gitattributes` instead of relying on
+`core.autocrlf`.
 
 == Source formats and links
 
 AsciiDoc supports local chapter includes with level offsets, HTML/PDF backend
 conditionals, attributes, headings and explicit IDs, ordinary and description
 lists, sidebars, admonitions, captions, links, cross-references, source blocks,
-header PSV tables, local PNGs and native Mermaid. Use simple PSV tables with
-explicit columns; continued cells may contain subsequent separators. Spans,
-cell styles and nested cell blocks reject. Unsupported block contexts,
-passthrough and custom source substitution or indent modes reject.
+header PSV tables, local PNGs and native Mermaid. Keep PSV tables simple with
+explicit column definitions; continued cells may contain subsequent separators,
+while spans, cell styles and nested cell blocks fail. Unsupported block
+contexts, passthroughs and custom source substitution or indent modes also
+fail. The accepted AsciiDoc profile is a strict subset of Asciidoctor.
 
-Every top-level source file in the entrypoint's format retains its `.html` route. An AsciiDoc entrypoint's
-include tree supplies the combined PDF; cross-references are rewritten for the
-site pages and PDF destinations. Native Markdown makes every top-level `.md`
-file a website page, but the PDF uses only the selected entrypoint. Markdown
-includes and automatic cross-file PDF link rewriting are not implemented. Use
-absolute URLs or destinations present in that PDF entrypoint.
+Every top-level source file in the entrypoint's format keeps its `.html` route.
+For AsciiDoc, the entrypoint's include tree drives the combined PDF and
+rewrites cross-references for both site pages and PDF destinations. For native
+Markdown, every top-level `.md` file renders as a website page, while the PDF
+renders only the selected entrypoint (Markdown includes and cross-file PDF link
+rewriting are unimplemented, so link with absolute URLs or destinations inside
+that entrypoint).
 
-Markdown publication uses the HTML-backend prepared pages, retaining website-only
-content and rewriting chapter links to `.md`. It emits explicit canonical heading
-anchors and preserves code, tables, image descriptions and other supported content;
-unsupported export nodes fail the build. The export keeps table content but
-does not reproduce column weights, HTML styling or PDF pagination.
-`llms.txt` is a discovery convention, not a guarantee that any
-specific agent automatically fetches or follows it.
+Markdown export reads from the HTML-backend prepared pages, keeping
+website-only content and rewriting chapter links to `.md`. It emits explicit
+canonical heading anchors and preserves code, tables, image descriptions and
+all other supported blocks, failing on unsupported export nodes. Exported
+tables retain their data without HTML styling, column weights or PDF
+pagination. `llms.txt` is a static discovery index; individual agents decide
+whether to fetch it.
 
-Supported rendering blocks include headings, paragraphs, fenced source,
-ordinary lists, tables, quotes and thematic breaks. Raw HTML and unsupported
-rendering nodes reject explicitly. PDF quotes, sidebars and admonitions use
-splittable callouts; rich lists retain attached source, figures and tables.
-The PDF uses exact destination page references and chapter-aware running headers.
-PDF table column weights and custom themes are unsupported; the theme is built
-in. The supported source profile is a subset of Asciidoctor.
+Supported rendering blocks are headings, paragraphs, fenced source, ordinary
+lists, tables, quotes and thematic breaks; raw HTML and unsupported blocks fail
+explicitly. Built on `roc-pdf 0.4.0`, the PDF layout uses a built-in book
+theme with running furniture (ruled footers showing the author or title and
+`page / total` numbering), quiet chapter openers marked by an accent bar
+without a running header, and continuation headers showing the active chapter
+title and version (when 24 bytes or fewer). Quotes, sidebars and `NOTE`,
+`TIP`, `IMPORTANT`, `WARNING` and `CAUTION` admonitions render as splittable
+callout panels with distinct fills, borders and accented labels. Rich lists
+keep attached source blocks, figures and tables. Multi-column PDF tables
+balance column widths automatically from measured cell and word lengths (keeping
+short key columns compact beside long prose columns), with subtle alternating row
+shading and splittable rows. Author-supplied AsciiDoc table column weights and
+custom themes are unsupported.
 
-The printed PDF contents has linked entries with bold chapter titles and three
-levels of heading ancestry. Page numbers share the content area's right edge;
-subsections use dotted leaders. A leading heading matching the book title is
-omitted. Wrapped titles retain their indentation, with the number beside the
-final title line. Printed numbers resolve to final physical destination pages;
-leaders are decoration and do not enter extracted text.
+The printed PDF table of contents links every entry with bold chapter titles
+and three levels of heading ancestry. Page numbers align to the right edge of
+the content area, subsections carry decorative dotted leaders (omitted from
+extracted text), and a leading heading matching the book title is skipped.
+Wrapped titles preserve their indentation with the page number beside the final
+line, resolved to the final physical destination page.
 
-Use `--site-url https://example.com/project/` (or the action's `site-url` input)
-for PDF links to website-only chapters, API routes and downloads. The utility
-keeps manual chapter references internal and preserves other download filenames.
-Local listing includes can select `tag=name`, a positive single `lines=N`, or a
-closed inclusive `lines=N..M` range, optionally with `indent=0`, from checked files
-inside the workspace. A tag and line selector cannot be combined; malformed,
-empty or out-of-bounds selections reject. Consumers still compile/test their examples separately.
-Chapter includes are bounded local `.adoc` or `.md` files; listing
-includes may read checked source and `.expected` files within the workspace.
-Missing tags, escaping paths, output overlap and ambiguous chapter provenance reject.
+Pass `--site-url https://example.com/project/` (or the action's `site-url`
+input) so PDF links to website-only chapters, API routes and downloads resolve
+cleanly while manual chapter references stay internal. Local listing includes
+accept `tag=name`, a single positive `lines=N` or an inclusive `lines=N..M`
+range (optionally with `indent=0`) from checked files inside the workspace. Tag
+and line selectors cannot be combined, and malformed, empty or out-of-bounds
+ranges fail. Consumers still compile and test their examples separately.
+Chapter includes accept bounded local `.adoc` or `.md` files; listing includes
+read checked source and `.expected` files inside the workspace. Missing tags,
+escaping paths, output collisions and ambiguous provenance fail.
 
-HTML and PDF share the same language-aware source highlighter and original
-UTF-8 lexical ranges. They highlight Roc and YAML through roc-parser's source
-tokenizers, and shell, JSON, diff and S-expressions through small lexical
-adapters. Label S-expression blocks `scheme`, `sexp` or `s-expression`.
-Unknown languages retain preformatted text. The highlighter accepts incomplete snippets and does
-not require type checking. AsciiDoc LF source blocks retain their original
-bytes. Native Markdown follows the upstream CommonMark line-ending
-normalization before code highlighting;
-PDF source layout owns wrapping, tabs and page continuation.
+HTML and PDF share the same language-aware source highlighter and UTF-8 lexical
+ranges. Roc and YAML use `roc-parser` tokenizers, while shell, JSON, diff and
+S-expressions (label blocks `scheme`, `sexp` or `s-expression`) use small
+lexical adapters; unknown languages stay plain preformatted text. Incomplete
+snippets highlight without type checking. AsciiDoc LF source blocks keep their
+exact bytes, native Markdown applies CommonMark line-ending normalization first,
+and PDF source panels handle wrapping, tabs and page continuation natively.
 
-The bundled fonts have finite glyph coverage; unsupported glyphs reject.
-AsciiDoc generated IDs honor effective `idprefix` and `idseparator` attributes,
-including empty or multi-character separators and deterministic duplicate suffixes.
-Defaults remain an empty prefix and a hyphen separator; explicit IDs remain exact
-within their chapter. Included chapters retain their source-qualified link targets.
-
-Headings may use an explicit trailing Markdown `{#stable-id}`. Duplicate explicit
-IDs fail; repeated implicit labels acquire numeric suffixes. HTML links allow
-HTTP(S), mailto, local fragments and safe relative paths. PDF links require
-absolute URLs or internal destinations. Executable URL schemes and controls
-reject. Neither renderer fetches linked content.
+Bundled fonts have finite glyph coverage and reject unsupported glyphs before
+publication. AsciiDoc generated IDs honor `idprefix` and `idseparator`
+(including empty or multi-character separators and deterministic duplicate
+suffixes), defaulting to an empty prefix and `-` separator; explicit IDs stay
+exact inside their chapter, and included chapters preserve source-qualified
+link targets. Headings also accept a trailing Markdown `{#stable-id}`.
+Duplicate explicit IDs fail, while repeated implicit labels gain numeric
+suffixes. HTML links permit HTTP(S), `mailto:`, local fragments and safe
+relative paths; PDF links permit absolute URLs and internal destinations.
+Executable URL schemes and control characters fail, and neither renderer
+fetches linked targets.
 
 == Website presentation
 
-HTML uses the pinned roc-font defaults: Inter for body text and navigation,
-Merriweather Bold for headings, and upright Fira Code for inline code and
-listings. The site supplies all ten bundled static faces and the three family
-SIL OFL notices as local assets. Prose uses genuine bold and italic styles;
-code remains upright. PDF uses the corresponding bundled faces.
-HTML supports light/dark colour schemes.
-HTML uses a nested persistent desktop contents sidebar and a collapsible,
-single-column mobile contents list. It honors AsciiDoc `sectnums` and
-`toclevels` (1–6), adds heading permalinks and duplicate-heading
-aliases. Without JavaScript the contents remain expanded and usable.
+HTML uses the pinned `roc-font 0.2.2` defaults: Inter for body text and
+navigation, Merriweather Bold for headings, and upright Fira Code for inline
+code and listings. The site ships all ten bundled static faces (including
+`Inter-BoldItalic`) and the three SIL OFL notices as local assets with
+synthetic font styling disabled (`font-synthesis: none`). Prose uses genuine
+bold, italic and combined bold-italic (`Inter-BoldItalic`) faces while keeping
+semantic strong and emphasis tags (`<strong>` and `<em>` in HTML; `Pdf.strong`
+and `Pdf.emphasis` in PDF); inline code stays upright Fira Code even inside
+strong or emphasized prose. PDF registers the matching bundled faces.
+
+HTML supports light and dark color schemes, a persistent nested desktop
+contents sidebar and a collapsible single-column mobile contents list. It
+honors AsciiDoc `sectnums` and `toclevels` (1–6), adds heading permalinks and
+duplicate-heading aliases, and stays expanded and usable with JavaScript
+disabled.
 
 == Images and diagrams
 
-Prepare JPEG, GIF, WebP and general SVG assets as supported PNGs before building.
-Animations need a static print image and a link to the separate animation.
-The utility does not fetch remote images or invoke converters.
+Convert JPEG, GIF, WebP and authored SVG graphics into supported PNGs before
+building. Pair animations with a static print image and a link to the separate
+animation. The utility never fetches remote images or runs external converters.
 
-The native PNG reader supports non-interlaced eight-bit RGB/RGBA, checks chunk
-CRCs, zlib framing, Adler32 and exact decompressed length, and bounds DEFLATE
-output before appending it. Alpha is composited onto white for PDF. Indexed,
-interlaced, other bit-depth PNGs and unsupported critical chunks reject.
+The native PNG decoder accepts non-interlaced 8-bit RGB and RGBA images, checks
+chunk CRCs, zlib framing, Adler32 and exact decompressed length, and bounds
+DEFLATE output before appending. Alpha channels composite onto white for PDF.
+Indexed, interlaced, non-8-bit PNGs and unsupported critical chunks fail.
 
-HTML retains original PNG bytes; native diagrams reference standalone SVGs
-directly. PDF fits figures to the A4 body and applies
-bounded, deterministic box averaging at `--pdf-image-dpi`, never upscaling small
-originals. A large manual at higher resolution can exceed the PDF resource
-budget and reject before publication. Reduce PDF
-resolution or source image dimensions rather than dropping figures.
+HTML keeps original PNG bytes and links native diagrams to standalone SVGs. PDF
+fits figures to the A4 body and applies deterministic box averaging at
+`--pdf-image-dpi` without upscaling small images. A large manual at high DPI
+can exceed the PDF resource budget and fail before publication; lower
+`--pdf-image-dpi` or resize source PNGs to stay within budget.
 
 Mermaid renders in process from AsciiDoc `[mermaid]` blocks and Markdown
-`mermaid` fences, including blocks inside lists and quotes. The pinned
-roc-graph-layout 0.3.0-rc3 package supports its flowchart, sequence, entity
-relationship, class and state subsets. Unsupported features fail with the source
-path, diagram ordinal and upstream diagnostic; they are never silently omitted.
-AsciiDoc figure captions and nearby explanations are preserved.
+`mermaid` fences, including blocks nested inside lists and quotes. The pinned
+`roc-graph-layout 0.4.0` package supports its flowchart, sequence, entity
+relationship, class and state subsets. Unsupported constructs fail with the
+source path, diagram ordinal and upstream diagnostic; nothing is silently
+dropped. AsciiDoc figure captions and surrounding prose stay intact.
 
-Each exact body is rendered once per build. Standalone SVGs appear at
-`images/diagram-<source-sha256>.svg` in HTML and exported Markdown; PDF uses
-ordered vector paths and searchable labels. SVGs embed the necessary full static
-Inter faces and complete OFL notice, so reading them requires no installed fonts. The source hash covers
-the parsed body, including its final LF. AsciiDoc's parser may normalize source
-whitespace; Markdown follows CommonMark normalization.
+Each unique diagram body renders once per build. Standalone SVGs live at
+`images/diagram-<source-sha256>.svg` in HTML and exported Markdown, while PDF
+draws ordered vector paths with searchable labels. Generated SVGs embed the
+needed full static Inter faces and complete OFL notice so viewers need no
+installed fonts. The source hash covers the parsed body including its trailing
+LF (after AsciiDoc whitespace normalization or CommonMark normalization).
 
-Limits are 64 KiB per source, 256 graph elements, 1,024 relationships/events/member
-rows, nesting 32 and 256 unique diagrams per build, checked before layout.
-Empty, nonfinite and oversized drawings reject. The aggregate asset budget is
-128 MiB. The library supports a subset of Mermaid, and Inter's glyph coverage
-bounds portable labels; use supported text and inspect styled members in both
-outputs. Authored SVG validation remains separate from generated SVG serialization.
+Diagram limits, checked before layout, are 64 KiB per source, 256 graph
+elements, 1,024 relationships, events or member rows, nesting depth 32 and 256
+unique diagrams per build. Empty, nonfinite or oversized drawings fail, and the
+aggregate asset budget is 128 MiB. Inter's glyph coverage limits portable
+labels, so inspect styled diagrams in both HTML and PDF. Authored SVG
+validation stays separate from generated SVG serialization.
 
 == Inspect preparation or render Markdown
 
-`prepare` exposes intermediate Markdown, assets and an experimental schema-3
-inventory for inspection. It has the same repository/metadata options as
-`build`, requires a new output directory, and does not require a Python adapter:
+`prepare` writes intermediate Markdown, assets and an experimental schema-3
+inventory for inspection. It accepts the same workspace and metadata flags as
+`build`, requires a fresh output directory and needs no Python adapter:
 
 [source,sh]
 ----
@@ -183,7 +202,7 @@ roc-docs prepare --workspace . --docs-directory docs --entrypoint index.adoc \
   --output-directory .docs-prepared --docs-version 1.2
 ----
 
-The standalone renderer remains useful for individual Markdown documents:
+The `render` subcommand renders a single Markdown file directly:
 
 [source,sh]
 ----
@@ -192,8 +211,8 @@ roc-docs render manual.md new-output --title 'Project manual' \
   --pdf-filename project.pdf --image images/example.png example.png
 ----
 
-`--image HREF PNG_PATH` decodes PNG directly.
-`--asset HREF PNG_PATH RGB_PATH WIDTH HEIGHT` accepts prepared RGB data.
-`--html-only` and `--pdf-only` select an output format. This command
-requires a new output directory, prepares both requested formats first and
-publishes through a sibling staging directory.
+`--image HREF PNG_PATH` decodes a PNG directly;
+`--asset HREF PNG_PATH RGB_PATH WIDTH HEIGHT` takes prepared RGB bytes.
+`--html-only` and `--pdf-only` select a single format. `render` requires a new
+output directory, generates every requested format first and swaps it into
+place from a sibling staging directory.

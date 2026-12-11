@@ -7,32 +7,54 @@ on:
 permissions:
   contents: read
 jobs:
-  macos:
-    name: Native macOS policy checks
-    runs-on: macos-15
+  native:
+    name: Native policy checks (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            system: x86_64-linux
+            suffix: ''
+          - runner: macos-15
+            system: aarch64-darwin
+            suffix: ''
+          - runner: windows-2025
+            system: x86_64-windows
+            suffix: .exe
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./actions/setup-roc-nightly
+      - id: roc
+        uses: ./actions/setup-roc-nightly
         with:
-          nightly-tag: nightly-2026-10-15-38e6c42
+          nightly-tag: 0.1.0
       - name: Check source and unit tests
-        shell: bash
+        env:
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
           set -euo pipefail
-          python3 tools/roc-policy/vendor/typos/verify.py
+          "$PYTHON" tools/roc-policy/vendor/typos/verify.py
           roc check tools/roc-policy/main.roc
           roc fmt --check tools/roc-policy
-          for suite in constants public_docs text_policy typo_data test_accounting path_glob sha256 embedded_profiles policy_plan; do
+          for suite in constants public_docs text_policy typo_data test_accounting path_glob sha256 embedded_profiles policy_plan compiler_pins; do
             roc test "tools/roc-policy/test_$suite.roc"
           done
       - name: Build the native release artifact
-        shell: bash
+        env:
+          ROC: ${{ steps.roc.outputs.roc }}
+          SYSTEM: ${{ matrix.system }}
         run: |
           set -euo pipefail
-          ROC="$(command -v roc)" roc tools/roc-policy/build.roc -- aarch64-darwin
+          roc tools/roc-policy/build.roc -- "$SYSTEM"
       - name: Check binary behavior
         env:
-          ROC_POLICY_BINARY: ${{ github.workspace }}/dist/roc-policy-aarch64-darwin
-        run: ROC_POLICY_TEST_COMPILER="$(command -v roc)" python3 tools/roc-policy/tests/test_cli.py -v
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+          ROC_POLICY_BINARY: ${{ github.workspace }}/dist/roc-policy-${{ matrix.system }}${{ matrix.suffix }}
+          ROC_POLICY_TEST_COMPILER: ${{ steps.roc.outputs.roc }}
+        run: '"$PYTHON" tools/roc-policy/tests/test_cli.py -v'

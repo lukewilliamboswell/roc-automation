@@ -239,7 +239,10 @@ def archive_members(archive: Path) -> dict:
 
 
 def binary_url(version: str, system: str) -> str:
-    return f"{setup_blueprint.RELEASES}/{setup_blueprint.checked_version(version)}/blueprint-sbom-{system}{'.exe' if setup_blueprint.windows(system) else ''}"
+    version = setup_blueprint.checked_version(version)
+    suffix = f"-{version}" if setup_blueprint.versioned_assets(version) else ""
+    extension = ".exe" if setup_blueprint.windows(system) else ""
+    return f"{setup_blueprint.RELEASES}/{version}/blueprint-sbom-{system}{suffix}{extension}"
 
 
 def install_binary(version: str, system: str, expected: str, directory: Path, download: setup_blueprint.Fetch = setup_blueprint.fetch) -> Path:

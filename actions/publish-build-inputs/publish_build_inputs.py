@@ -9,16 +9,31 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import stat
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fetch-dependency-sboms"))
+from fetch_dependency_sboms import document_identity  # noqa: E402
 
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 HEX256 = re.compile(r"[0-9a-f]{64}")
 HEX160 = re.compile(r"[0-9a-f]{40}")
 MAX_CANDIDATE_BYTES = 2 * 1024 ** 3
-MAX_FILES = 16
+MAX_FILES = 128
+MAX_MANIFEST_JSON_BYTES = 16 * 1024 ** 2
+MAX_SBOM_MANIFEST_BYTES = 1024 ** 2
+MAX_SIDECAR_JSON_BYTES = 16 * 1024 ** 2
+MAX_JSON_DEPTH = 64
+SIDECAR_FORMATS = {
+    "spdx-3.0.1": (".spdx.json", "SPDX-3.0.1", MAX_SIDECAR_JSON_BYTES),
+    "spdx-2.3": (".spdx-2.3.json", "SPDX-2.3", MAX_SIDECAR_JSON_BYTES),
+    "cyclonedx-1.7": (".cdx.json", "CycloneDX-1.7", MAX_SIDECAR_JSON_BYTES),
+    "sbom-manifest": (".sbom-manifest.json", "manifest", MAX_SBOM_MANIFEST_BYTES),
+}
 
 
 def run(args, *, data=None, stdout=None):
@@ -171,19 +186,253 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def parse_json_object(content, what, limit):
+    def no_duplicates(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"{what} repeats JSON key {key!r}")
+            result[key] = value
+        return result
+
+    def reject_constant(value):
+        raise ValueError(f"{what} contains invalid JSON constant {value}")
+
+    if len(content) > limit:
+        raise ValueError(f"{what} exceeds its size bound")
+    try:
+        parsed = json.loads(content.decode("utf-8"), object_pairs_hook=no_duplicates, parse_constant=reject_constant)
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
+        raise ValueError(f"{what} is not valid UTF-8 JSON") from error
+    if not isinstance(parsed, dict):
+        raise ValueError(f"{what} must be a JSON object")
+    pending = [(parsed, 0)]
+    while pending:
+        node, depth = pending.pop()
+        if depth > MAX_JSON_DEPTH:
+            raise ValueError(f"{what} exceeds JSON depth {MAX_JSON_DEPTH}")
+        if isinstance(node, dict):
+            pending.extend((item, depth + 1) for item in node.values())
+        elif isinstance(node, list):
+            pending.extend((item, depth + 1) for item in node)
+    return parsed
+
+
+def read_regular_file(path, what, *, max_bytes, return_bytes=False, seen_inodes=None):
+    if path.is_symlink():
+        raise ValueError(f"{what} must not be a symlink")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as error:
+        raise ValueError(f"{what} is missing or unreadable") from error
+    with os.fdopen(descriptor, "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            raise ValueError(f"{what} must be a regular unaliased file")
+        if before.st_size > max_bytes:
+            raise ValueError(f"{what} exceeds its size bound")
+        if seen_inodes is not None:
+            identity = (before.st_dev, before.st_ino)
+            if identity in seen_inodes:
+                raise ValueError(f"{what} is aliased to another file")
+            seen_inodes.add(identity)
+        digest = hashlib.sha256()
+        pieces = []
+        size = 0
+        while chunk := stream.read(1024 * 1024):
+            size += len(chunk)
+            if size > max_bytes:
+                raise ValueError(f"{what} exceeds its size bound")
+            digest.update(chunk)
+            if return_bytes:
+                pieces.append(chunk)
+        after = os.fstat(stream.fileno())
+        if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns) or size != before.st_size:
+            raise ValueError(f"{what} changed while verifying")
+    return size, digest.hexdigest(), (b"".join(pieces) if return_bytes else None)
+
+
+def declared_sidecar_names(manifest):
+    if manifest.get("schema_version") != 3:
+        return []
+    return [entry["asset"] for entries in manifest["sbom_sidecars"].values() for entry in entries]
+
+
+def validate_sbom_document(document, *, fmt, canonical_fmt, target, target_asset, target_sha256):
+    if fmt == "spdx-3.0.1":
+        graph = document.get("@graph")
+        if not isinstance(graph, list):
+            raise ValueError("SPDX-3.0.1 sidecar must contain @graph")
+        own = [
+            entry for entry in graph
+            if isinstance(entry, dict)
+            and entry.get("type") == "software_Package"
+            and isinstance(entry.get("spdxId"), str)
+            and entry["spdxId"].endswith("#Subject")
+        ]
+        if len(own) != 1 or not isinstance(own[0].get("comment"), str):
+            raise ValueError("SPDX-3.0.1 sidecar needs exactly one subject package with JSON target metadata")
+        parse_json_object(own[0]["comment"].encode("utf-8"), "SPDX subject metadata", MAX_SBOM_MANIFEST_BYTES)
+        identifiers = [entry["spdxId"] for entry in graph if isinstance(entry, dict) and "spdxId" in entry]
+        if not all(isinstance(identifier, str) for identifier in identifiers) or len(identifiers) != len(set(identifiers)):
+            raise ValueError("SPDX-3.0.1 sidecar repeats element identifiers")
+    elif fmt == "spdx-2.3":
+        packages = document.get("packages")
+        if not isinstance(packages, list):
+            raise ValueError("SPDX-2.3 sidecar must contain packages")
+        own = [entry for entry in packages if isinstance(entry, dict) and entry.get("SPDXID") == "SPDXRef-Subject"]
+        if len(own) != 1 or not isinstance(own[0].get("comment"), str):
+            raise ValueError("SPDX-2.3 sidecar needs exactly one subject package with JSON target metadata")
+        parse_json_object(own[0]["comment"].encode("utf-8"), "SPDX subject metadata", MAX_SBOM_MANIFEST_BYTES)
+    else:
+        metadata = document.get("metadata")
+        if not isinstance(metadata, dict) or not isinstance(metadata.get("component"), dict):
+            raise ValueError("CycloneDX sidecar needs a subject component")
+        properties = metadata["component"].get("properties", [])
+        target_props = [entry for entry in properties if isinstance(entry, dict) and entry.get("name") == "blueprint:target"]
+        if not isinstance(properties, list) or len(target_props) != 1:
+            raise ValueError("CycloneDX sidecar needs exactly one subject target property")
+    identity = document_identity(document)
+    if identity["format"] != canonical_fmt:
+        raise ValueError(f"SBOM sidecar format differs from declared {fmt}")
+    if (identity["name"] != target_asset
+            or identity["target"] != target
+            or identity["sha256"] != target_sha256):
+        raise ValueError("SBOM sidecar subject differs from final target archive")
+
+
+def validate_sbom_manifest(document, *, target, target_record, doc_entries):
+    subject = document.get("subject")
+    if (not isinstance(subject, dict)
+            or set(subject) not in ({"filename", "target", "sha256", "size"},
+                                    {"filename", "version", "target", "sha256", "size"})
+            or subject["filename"] != target_record["asset"]
+            or subject["target"] != target
+            or subject["sha256"] != target_record["sha256"]
+            or type(subject["size"]) is not int
+            or subject["size"] != target_record["size"]):
+        raise ValueError("SBOM manifest subject differs from final target archive")
+    listed = document.get("sidecars")
+    if not isinstance(listed, list) or not listed:
+        raise ValueError("SBOM manifest must list declared sidecars")
+    seen = set()
+    for entry in listed:
+        if not isinstance(entry, dict) or set(entry) != {"filename", "format", "sha256", "size"}:
+            raise ValueError("invalid SBOM manifest sidecar entry")
+        name = entry["filename"]
+        if not isinstance(name, str) or name not in doc_entries or name in seen:
+            raise ValueError("SBOM manifest lists an unexpected or repeated sidecar")
+        seen.add(name)
+        declared = doc_entries[name]
+        if (type(entry["size"]) is not int
+                or entry["format"] != declared["format"]
+                or entry["sha256"] != declared["sha256"]
+                or entry["size"] != declared["size"]):
+            raise ValueError(f"SBOM manifest sidecar differs from candidate: {name}")
+    default_pair = {target_record["asset"] + ".spdx.json", target_record["asset"] + ".cdx.json"}
+    required = default_pair if default_pair <= set(doc_entries) else set(doc_entries)
+    if not required <= seen:
+        raise ValueError("SBOM manifest omits a required target sidecar")
+
+
+def validate_sbom_sidecars(directory, assets, sbom_sidecars, expected_files, seen_inodes):
+    if not isinstance(sbom_sidecars, dict) or set(sbom_sidecars) != set(assets):
+        raise ValueError("sbom_sidecars must declare bound sidecars for the exact target set")
+    for target, entries in sbom_sidecars.items():
+        target_record = assets[target]
+        target_asset = target_record["asset"]
+        target_sha256 = target_record["sha256"]
+        if not isinstance(entries, list) or not 1 <= len(entries) <= len(SIDECAR_FORMATS):
+            raise ValueError(f"invalid sbom_sidecars list for target {target}")
+        seen_formats = set()
+        doc_entries = {}
+        manifest_document = None
+        for entry in entries:
+            if not isinstance(entry, dict) or set(entry) != {"asset", "size", "sha256", "format", "subject"}:
+                raise ValueError("invalid SBOM sidecar record")
+            fmt = entry["format"]
+            if not isinstance(fmt, str) or fmt not in SIDECAR_FORMATS or fmt in seen_formats:
+                raise ValueError("invalid or duplicate SBOM sidecar format")
+            seen_formats.add(fmt)
+            suffix, canonical_fmt, size_limit = SIDECAR_FORMATS[fmt]
+            name = entry["asset"]
+            if (not isinstance(name, str) or not IDENTIFIER.fullmatch(name)
+                    or name != target_asset + suffix):
+                raise ValueError("invalid SBOM sidecar filename")
+            if name in expected_files:
+                raise ValueError(f"duplicate candidate asset name: {name}")
+            if (type(entry["size"]) is not int or not 0 < entry["size"] <= size_limit
+                    or not isinstance(entry["sha256"], str) or not HEX256.fullmatch(entry["sha256"])):
+                raise ValueError("invalid SBOM sidecar size or sha256")
+            subject = entry["subject"]
+            if (not isinstance(subject, dict) or set(subject) != {"target", "asset", "sha256"}
+                    or subject["target"] != target
+                    or subject["asset"] != target_asset
+                    or subject["sha256"] != target_sha256):
+                raise ValueError("SBOM sidecar subject binding differs from final target archive")
+            actual_size, actual_digest, content = read_regular_file(
+                directory / name,
+                f"SBOM sidecar {name}",
+                max_bytes=size_limit,
+                return_bytes=True,
+                seen_inodes=seen_inodes,
+            )
+            if actual_size != entry["size"] or actual_digest != entry["sha256"]:
+                raise ValueError(f"SBOM sidecar differs from its manifest: {name}")
+            document = parse_json_object(content, f"SBOM sidecar {name}", size_limit)
+            if fmt == "sbom-manifest":
+                manifest_document = document
+            else:
+                validate_sbom_document(
+                    document,
+                    fmt=fmt,
+                    canonical_fmt=canonical_fmt,
+                    target=target,
+                    target_asset=target_asset,
+                    target_sha256=target_sha256,
+                )
+                doc_entries[name] = entry
+            expected_files.add(name)
+        if not doc_entries:
+            raise ValueError(f"target {target} must declare at least one SBOM document sidecar")
+        if manifest_document is not None:
+            validate_sbom_manifest(
+                manifest_document,
+                target=target,
+                target_record=target_record,
+                doc_entries=doc_entries,
+            )
+
+
 def validate_candidate(directory, workflow, branch, source_sha):
     manifest_path = directory / "build-input-release.json"
-    if manifest_path.is_symlink() or not manifest_path.is_file() or manifest_path.stat().st_size > 16 * 1024**2:
-        raise ValueError("missing or oversized build-input release manifest")
-    manifest_bytes = manifest_path.read_bytes()
-    manifest = json.loads(manifest_bytes)
+    seen_inodes = set()
+    try:
+        _, _, manifest_bytes = read_regular_file(
+            manifest_path,
+            "build-input release manifest",
+            max_bytes=MAX_MANIFEST_JSON_BYTES,
+            return_bytes=True,
+            seen_inodes=seen_inodes,
+        )
+    except ValueError as error:
+        raise ValueError(f"missing or oversized build-input release manifest: {error}") from None
+    manifest = parse_json_object(manifest_bytes, "build-input release manifest", MAX_MANIFEST_JSON_BYTES)
     version = manifest.get("schema_version")
-    fields = {"schema_version", "kind", "source", "assets"}
-    if version == 2:
-        fields.add("component_builds")
-    if set(manifest) != fields or type(version) is not int or version not in (1, 2):
+    if type(version) is not int or version not in (1, 2, 3):
         raise ValueError("unsupported build-input release manifest")
-    if version == 2:
+    if version == 1:
+        if set(manifest) != {"schema_version", "kind", "source", "assets"}:
+            raise ValueError("unsupported build-input release manifest")
+    elif version == 2:
+        if set(manifest) != {"schema_version", "kind", "source", "assets", "component_builds"}:
+            raise ValueError("unsupported build-input release manifest")
+    else:
+        required = {"schema_version", "kind", "source", "assets", "sbom_sidecars"}
+        if not (required <= set(manifest) <= required | {"component_builds"}):
+            raise ValueError("unsupported build-input release manifest")
+    if "component_builds" in manifest:
         validate_component_builds(manifest["component_builds"])
     kind = checked_name(manifest["kind"], "release kind")
     source = manifest["source"]
@@ -207,10 +456,20 @@ def validate_candidate(directory, workflow, branch, source_sha):
                 or not HEX256.fullmatch(record.get("sha256", ""))
                 or type(record.get("size")) is not int or not 0 < record["size"] <= MAX_CANDIDATE_BYTES):
             raise ValueError("invalid target asset record")
+        if record["asset"] in expected_files:
+            raise ValueError("duplicate target asset filename")
         path = directory / record["asset"]
-        if not path.is_file() or path.is_symlink() or path.stat().st_size != record["size"] or sha256(path) != record["sha256"]:
+        actual_size, actual_digest, _ = read_regular_file(
+            path,
+            f"target asset {record['asset']}",
+            max_bytes=MAX_CANDIDATE_BYTES,
+            seen_inodes=seen_inodes,
+        )
+        if actual_size != record["size"] or actual_digest != record["sha256"]:
             raise ValueError("target asset differs from its manifest")
         expected_files.add(record["asset"])
+    if version == 3:
+        validate_sbom_sidecars(directory, assets, manifest["sbom_sidecars"], expected_files, seen_inodes)
     if {path.name for path in directory.iterdir()} != expected_files:
         raise ValueError("candidate artifact contains undeclared files")
     return manifest, manifest_bytes, kind
@@ -243,7 +502,12 @@ def validate_component_builds(builds):
 
 def verify_attestations(directory, manifest):
     source = manifest["source"]
-    for name in ["build-input-release.json", *(item["asset"] for item in manifest["assets"].values())]:
+    names = [
+        "build-input-release.json",
+        *(item["asset"] for item in manifest["assets"].values()),
+        *declared_sidecar_names(manifest),
+    ]
+    for name in names:
         subprocess.run([
             "gh", "attestation", "verify", str(directory / name), "--repo", repository(),
             "--signer-workflow", source["workflow"], "--source-digest", source["sha"],
@@ -275,9 +539,11 @@ def make_lock(manifest, tag, manifest_digest, lock_path):
         "source": manifest["source"],
         "targets": manifest["assets"],
     }
-    if manifest["schema_version"] == 2:
+    if "component_builds" in manifest:
         validate_component_builds(manifest["component_builds"])
         lock["component_builds"] = manifest["component_builds"]
+    if manifest["schema_version"] == 3:
+        lock["sbom_sidecars"] = manifest["sbom_sidecars"]
     return json.dumps(lock, indent=2).encode() + b"\n"
 
 
@@ -297,10 +563,19 @@ def verify_release_download(release, assets):
 
 
 def publish(directory, manifest, manifest_digest, tag, lock_path, lock_bytes, run_url):
-    lock_asset = directory / Path(lock_path).name
+    lock_name = Path(lock_path).name
+    existing_names = {
+        "build-input-release.json",
+        *(record["asset"] for record in manifest["assets"].values()),
+        *declared_sidecar_names(manifest),
+    }
+    if lock_name in existing_names:
+        raise ValueError("lock filename collides with candidate asset")
+    lock_asset = directory / lock_name
     lock_asset.write_bytes(lock_bytes)
     assets = [directory / "build-input-release.json", lock_asset]
     assets += [directory / record["asset"] for record in manifest["assets"].values()]
+    assets += [directory / name for name in declared_sidecar_names(manifest)]
     expected = {path.name for path in assets}
     release = release_by_tag(tag)
     if release is None:

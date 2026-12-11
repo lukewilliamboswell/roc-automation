@@ -1,17 +1,16 @@
 = Native sandbox build runner
 
-`roc-build-runner` executes one recipe inside an existing Linux sandbox and
-publishes one declared file or directory. The utility is pure Roc over pinned
-basic-cli. It imports no consumer libraries and invokes no Python or shell
-interpreter at runtime. A recipe may explicitly declare either as a tool.
-The executable does not create a sandbox: the caller supplies it and its
-read-only input mounts.
+`roc-build-runner` runs a single recipe inside an existing Linux sandbox and
+publishes one declared file or directory. Written in pure Roc over pinned
+`basic-cli`, it imports no consumer libraries and invokes no Python or shell
+interpreter at runtime (though a recipe may explicitly name either as a tool).
+The caller owns creating the sandbox and its read-only input mounts.
 
 == Build and test
 
-The fixed toolchain is Roc `nightly-2026-10-18-1df370f`. Compile the
-single source file, keeping its exact bytes, compiler archive, platform and
-transitive package archives pinned in the caller's build recipe:
+Build with Roc `0.1.0`. Compile the single source file while pinning its exact
+bytes, compiler archive, platform and transitive package archives in the
+caller's build recipe:
 
 [source,sh]
 ----
@@ -21,151 +20,150 @@ roc build tools/roc-build-runner/main.roc --output=/tmp/roc-build-runner
 ROC_BUILD_RUNNER_BINARY=/tmp/roc-build-runner python3 tools/roc-build-runner/tests/test_cli.py -v
 ----
 
-The compiler-independent Python standard-library harness checks the actual
-native executable's refusal boundaries. Python is a test dependency only.
-macOS and other non-Linux systems refuse execution before reading the recipe
-or creating a workspace. Positive isolation, exact argv/raw filenames,
-read-only inputs, exit statuses and output publication require the consumer's
-real Linux namespace/sandbox integration gates; the portable refusal tests
-alone do not prove those properties.
+The Python standard-library test harness verifies the compiled executable's
+refusal boundaries independently of the compiler; Python is a test dependency
+only. macOS and other non-Linux hosts fail closed before reading the recipe or
+creating a workspace. Positive namespace isolation, exact argv and raw
+filenames, read-only inputs, exit codes and output publication must be verified
+by the consumer's real Linux sandbox integration tests.
 
 [cols="2,5",options="header"]
 |===
 | Frozen input | Original archive SHA-256
 
-| Roc Linux x86_64, `nightly-2026-10-18-1df370f`
-| `0821ea1a9772f921f0b4eb1cd400238abb59b0247db2810f0ea865426f782e9d`
+| Roc Linux x86_64, `0.1.0`
+| `40f3e43f762dbf18597201739a6f645badcd05edbf9ea353805c5453a9336cfd`
 
-| Roc macOS Apple Silicon, same version (refusal tests)
-| `0f5fe1d12714bf5fcc906dd5b00fd0ccd31dfb96bb82737b9d6f6ccc0e93c147`
+| Roc macOS Apple Silicon, `0.1.0` (refusal tests)
+| `6143ed7eb2b5bebaefa6c4b48f97dede0e97644d4fde076b6258076cbecfc504`
 
-| basic-cli `0.26.0-rc2`, `Gj3zVDr3qrQa6aTh7Z1zgUfe9NeBE6R76T5ho3xrc8af.tar.zst`
-| `sha256-V3jm3ANU1ef7Wwcl7/jgTaPI1lYEnGO0PjzCdevvr4s=`
+| basic-cli `0.28.1`, `7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst`
+| `sha256-qrtLJLrKBPhmB7ZEvp9OyP83PeExua6pCeLsci6Qg1Y=`
 
 | HTTP `1.0.0`, `6ZUwqYhCS8PU9Mo6MF7oV82ET2o7KYb57CLKDq4cq4sS.tar.zst` (platform build dependency)
 | `sha256-6e+qlQ5y9vds326vAEJFcvppsEumEnMjV6wEU2ePArQ=`
 |===
 
-Roc archives come from `roc-lang/nightlies` under the exact version's release;
-platform archives come from `roc-lang/basic-cli` and `roc-lang/http` under the
-versions above. The source header contains the immutable platform URL. Seed
-both platform package bundles in Roc's package cache before an offline compile.
-These original archive digests are flat file hashes; they are not NAR hashes
-of the unpacked package directories.
+Roc archives come from `roc-lang/roc` under release `0.1.0`; platform archives
+come from `roc-lang/basic-cli` and `roc-lang/http` under the versions listed
+above. The source header carries the immutable platform URL. Pre-seed both
+package bundles in Roc's package cache before offline compilation. All digests
+above are flat archive hashes (distinct from NAR hashes of unpacked
+directories).
 
 Consumers can embed a compiler archive and reuse its verified bytes to compile
-this runner offline. Compile the frozen runner source as a separate native
-executable. A consumer CLI executable, its version, cache location and caller
-namespace IDs must not become runner derivation inputs. A reviewed change to
-the frozen source or toolchain intentionally changes the runner identity.
+this runner offline as a separate native executable. Keep consumer CLI
+binaries, versions, cache paths and caller namespace IDs out of runner
+derivation inputs; only a reviewed change to the frozen source or toolchain
+should change the runner identity.
 
 == Invocation and isolation proof
 
-Invoke `roc-build-runner /absolute/specification.json`. With no argument, the
-specification path comes from `runnerSpecPath`, matching a Nix
-`passAsFile = [ "runnerSpec" ]` input. Other argument counts fail.
-The caller also supplies:
+Run `roc-build-runner /absolute/specification.json`, or pass no arguments to
+read the specification path from `runnerSpecPath` (matching Nix's
+`passAsFile = [ "runnerSpec" ]`). Any other argument count fails. Supply these
+environment variables:
 
 [cols="2,5",options="header"]
 |===
 | Environment | Meaning
 
 | `out`
-| Absolute destination that does not exist before the recipe starts. The runner owns publication there.
+| Absolute output destination that does not exist before the recipe starts. The runner owns writing there.
 
 | `ROC_BUILD_RUNNER_WITNESS`
-| Absolute path of a regular, non-symlink file mounted read-only in the sandbox. Its contents are exactly the caller's mount identity, newline, network identity, newline, such as `mnt:[4026531841]` and `net:[4026531842]`.
+| Absolute path to a regular, non-symlink file mounted read-only inside the sandbox containing the caller's mount identity, a newline, its network identity and a trailing newline (for example `mnt:[4026531841]` and `net:[4026531842]`).
 
 | `ROC_BUILD_RUNNER_READLINK`
-| Absolute trusted readlink executable available inside the sandbox. It reads `/proc/self/ns/mnt` and `/proc/self/ns/net`; both must have valid kernel identity syntax and differ from the witness.
+| Absolute trusted `readlink` executable available inside the sandbox. It reads `/proc/self/ns/mnt` and `/proc/self/ns/net`; both must match kernel namespace syntax and differ from the witness.
 |===
 
-The caller creates the witness from its own namespaces before entering a local
-sandbox. Namespace identities are authorization data supplied at runtime, not
-recipe or derivation identity. The witness must be independent of candidate
-recipe writes. The helper executable and specification must come from the
-caller's trusted, pinned plan. This utility does not authenticate an arbitrary
-caller-controlled helper or create read-only mounts by itself.
+The caller writes the witness from its own namespaces before entering the
+sandbox. Namespace identities are runtime authorization data, separate from
+recipe or derivation identity, and the witness must stay unwritable by the
+candidate recipe. Both the helper binary and the specification must come from
+the caller's trusted, pinned plan; `roc-build-runner` neither authenticates
+arbitrary helpers nor creates read-only mounts itself.
 
-No JSON recipe interpretation, workspace creation, command or output write
-precedes a successful proof of both namespace boundaries. Missing, malformed,
-symlink, directory and FIFO witnesses fail closed. Host namespace reuse fails
-closed, even when the caller's sandbox options were ignored. `/proc` must be
-available. Non-Linux hosts always fail closed.
+Both namespace boundaries are verified before any JSON parsing, workspace
+creation, command execution or output write. Missing, malformed, symlink,
+directory or FIFO witnesses fail closed, as does host namespace reuse even if
+sandbox options were ignored. `/proc` must be mounted, and non-Linux hosts
+always fail closed.
 
 == JSON protocol 1
 
-The specification is UTF-8 JSON with required `schema_version: 1`. An unsupported
-version fails. Required fields have these types and meanings:
+The specification is UTF-8 JSON requiring `schema_version: 1`; unsupported
+versions fail. Required fields:
 
 [cols="2,5",options="header"]
 |===
 | Field | Contract
 
 | `project: string`
-| Absolute immutable project directory. The runner recursively refuses symlinks and special files, then copies regular files and directories into a private writable workspace. The working directory must be outside the project source.
+| Absolute immutable project directory. The runner recursively rejects symlinks and special files, then copies regular files and directories into a private writable workspace outside the project source.
 
 | `argv: string[]`
-| Nonempty exact command argv, with a nonempty first argument. No shell expansion or splitting occurs. Empty later arguments, Unicode and embedded line breaks are preserved. NUL is refused.
+| Nonempty exact command argv with a nonempty first element. No shell splitting or expansion runs. Empty later arguments, Unicode and embedded newlines pass through unchanged; NUL bytes fail.
 
 | `output: string`
-| Contained relative output path. Empty, `.` and `..` components, absolute paths, repeated/trailing separators, backslashes, colons and control bytes are refused before the recipe runs. Unicode and spaces are supported.
+| Contained relative output path. Empty, `.` and `..` segments, absolute paths, repeated or trailing separators, backslashes, colons and control bytes fail before execution. Unicode and spaces are accepted.
 
 | `path: string`
-| Exact PATH for the recipe, possibly empty. A bare command name resolves only there; no host PATH is inherited.
+| Exact `PATH` for the recipe (may be empty). Bare commands resolve only here; no host `PATH` is inherited.
 
 | `inputs: string`, `artifacts: string`
-| Absolute generated farm directories whose children are symlinks to declared inputs. The runner follows exactly the generated farm link and rejects symlinks or special files at or beneath each target. Both farms and targets must be read-only mounts supplied by the caller. An original file is accepted as a farm target.
+| Absolute generated farm directories whose direct children are symlinks to declared inputs. The runner follows only that top-level farm link and rejects symlinks or special files at or beneath each target. Both farms and targets must be mounted read-only by the caller; a regular file is accepted as a farm target.
 
 | `tools: string`
-| Absolute farm of complete tool package roots. It is not traversed: package roots legitimately contain executable/library symlinks. The caller verifies and mounts them read-only.
+| Absolute farm of complete tool package roots, mounted read-only and verified by the caller. Not traversed because package roots legitimately contain executable and library symlinks.
 
 | `readlink: string`, `chmod: string`
-| Absolute trusted helper programs. `readlink` resolves farm links by raw bytes; `chmod` makes only the copied project workspace writable.
+| Absolute trusted helper binaries. `readlink` resolves farm symlinks as raw bytes; `chmod` makes only the copied project workspace writable.
 
 | `env: {name: string, value: string}[]`
-| Caller-specific recipe bindings, such as a variable pointing at `inputs`. Names follow `[A-Za-z_][A-Za-z0-9_]*`; values reject NUL. Duplicate names are rejected case-insensitively. Bindings cannot override PATH, HOME, XDG_CACHE_HOME, out, runnerSpecPath, or any ROC_BUILD_RUNNER_* variable, irrespective of case.
+| Caller recipe bindings (such as a variable pointing to `inputs`). Names match `[A-Za-z_][A-Za-z0-9_]*`, values reject NUL, and duplicates fail case-insensitively. Bindings cannot override `PATH`, `HOME`, `XDG_CACHE_HOME`, `out`, `runnerSpecPath` or any `ROC_BUILD_RUNNER_*` variable in any case.
 |===
 
-The runner clears the inherited recipe environment, then sets its own `PATH`,
-private `HOME`, owned `out`, the validated `env` bindings and, when requested,
-a private `XDG_CACHE_HOME`. Namespace proof variables and the specification
-path are never forwarded to the recipe. No consumer-specific variable name is
-hardcoded in the runner.
+The runner scrubs the inherited environment and sets only its own `PATH`,
+private `HOME`, `out`, validated `env` bindings and (when needed) a private
+`XDG_CACHE_HOME`. Namespace proof variables and the specification path are
+never passed to the recipe, and no consumer-specific variable name is hardcoded.
 
-Optional `roc_packages` is an array of `{name: string, path: string}` entries.
-Each name is a unique nonempty alphanumeric/underscore/hyphen directory name;
-each absolute package path must contain a regular `main.roc`. A nonempty array
-requires an absolute `ln` helper. The caller has already verified these immutable
-package bundles by content. The runner creates a private
-`$XDG_CACHE_HOME/roc/packages/<name>` link cache for the recipe. No compiler,
-package download, user cache or network is needed inside the sandbox. Without
-bundles, neither optional field is required and no shared cache is inherited.
+Optional `roc_packages` lists `{name: string, path: string}` entries, where
+each `name` is a unique nonempty alphanumeric/underscore/hyphen directory name
+and each absolute `path` contains a regular `main.roc`. A nonempty list
+requires an absolute `ln` helper. Because the caller already verified these
+immutable package bundles by content, the runner creates a private
+`$XDG_CACHE_HOME/roc/packages/<name>` symlink cache for the recipe so builds
+need no compiler downloads, user cache or network inside the sandbox. When
+`roc_packages` is omitted or empty, `ln` is optional and no shared cache is
+inherited.
 
-The recipe runs in `runner-work`, with `runner-home` and optional `runner-cache`
-inside the caller's otherwise fresh writable working directory. Existing
-workspace names fail rather than being reused. Source and output entry names
-are copied as raw Unix bytes, preserving non-UTF-8 filenames and permissions;
-JSON metadata and argv remain UTF-8.
+The recipe executes in `runner-work`, with `runner-home` and optional
+`runner-cache` under the caller's fresh writable working directory; existing
+directories fail immediately. Source and output filenames copy as raw Unix
+bytes (preserving non-UTF-8 names and permissions), while JSON metadata and
+argv stay UTF-8.
 
 == Exit and publication
 
-A recipe exit code is returned unchanged. A signal is returned as
-`128 + signal`. Missing commands, invalid metadata, failed helpers, isolation
-failures and rejected outputs return nonzero status with a `roc-build-runner:`
-diagnostic on stderr. Recipe stdout/stderr are inherited unchanged.
+Recipe exit codes pass through unchanged, and signals report as
+`128 + signal`. Missing commands, bad metadata, failed helpers, isolation
+failures and rejected outputs exit nonzero with a `roc-build-runner:` message
+on stderr. Recipe stdout and stderr are inherited directly.
 
-Only a successful recipe can publish output. Every output-path ancestor must
-remain a real directory; the declared output must exist, stay inside the
-workspace after canonicalization, and contain only directories and regular
-files. The runner refuses a replaced workspace, symlinks, special files and a
-recipe that wrote directly to `out`. It copies only the declared output to the
-destination; other project files do not become artifacts. The caller must
-discard all outputs of a failed build, including any direct writes a rejected
-recipe attempted, as Nix does.
+Only a zero-exit recipe can publish output. Every ancestor of `output` must
+stay a real directory, and the resolved output must exist inside the workspace
+and contain only directories and regular files. Replaced workspaces, symlinks,
+special files and direct recipe writes to `out` fail. Only the declared output
+is copied to `out`, keeping unrelated project files out of the artifact. The
+caller must discard everything produced by a failed build, including any direct
+writes attempted by a rejected recipe, just as Nix does.
 
-basic-cli does not expose no-follow opens or process-group containment. A recipe
-that deliberately leaves background writers can race filesystem checks and
-copies. The caller must contain the entire build process tree and discard it
-when the build finishes. The utility is a narrow executor inside that boundary,
-not a replacement for a sandbox, resource limits or an artifact admission policy.
+Because `basic-cli` provides neither no-follow opens nor process-group
+containment, a recipe that spawns background writers could race filesystem
+checks and copies. The caller must contain and tear down the entire build
+process tree when execution ends. `roc-build-runner` is a narrow executor
+inside that sandbox, alongside the caller's resource limits and artifact
+admission policy.

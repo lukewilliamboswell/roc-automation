@@ -46,11 +46,11 @@ class RepositoryTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve(); self.docs = self.root/'docs'; self.docs.mkdir()
     def source(self, name, text):
-        path = self.docs/name; path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
+        path = self.docs/name; path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text, encoding='utf-8', newline='')
         return path
     def run_build(self, *args, command='build', success=True):
         result = subprocess.run([BINARY, command, '--workspace', str(self.root), *args],
-            capture_output=True, text=True, env={**os.environ, 'PATH':'/nonexistent'}, timeout=90)
+            capture_output=True, text=True, encoding='utf-8', errors='replace', env={**os.environ, 'PATH':'/nonexistent'}, timeout=90)
         if success: self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         else: self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
@@ -63,7 +63,7 @@ class RepositoryTests(unittest.TestCase):
         code = '(expect-request 1 :method "GET") ; café\n'
         self.source('index.adoc', '= Sources\n\n[source,scheme]\n----\n' + code + '----\n')
         self.run_build()
-        page = (self.root/'.docs-out/site/index.html').read_text()
+        page = (self.root/'.docs-out/site/index.html').read_text(encoding='utf-8')
         self.assertEqual(Html(page).code, [code])
         for category in ('symbol', 'name', 'keyword', 'number', 'string', 'comment'):
             self.assertIn(f'<span class="syntax-{category}">', page)
@@ -77,40 +77,40 @@ class RepositoryTests(unittest.TestCase):
                 self.source('index.adoc', '= Manual\n\n[source,roc]\n----\ninclude::sample.roc[' + options + ']\n----\n')
                 self.run_build('--docs-version', '3')
                 site = self.root/'.docs-out/site'
-                self.assertEqual(Html((site/'index.html').read_text()).code, [expected])
-                self.assertIn(expected, (site/'index.md').read_text())
+                self.assertEqual(Html((site/'index.html').read_text(encoding='utf-8')).code, [expected])
+                self.assertIn(expected, (site/'index.md').read_text(encoding='utf-8'))
                 self.assertTrue((self.root/'.docs-out/manual.pdf').read_bytes().startswith(b'%PDF-'))
                 prepared = '.prepared-' + ('dedent' if 'indent' in options else 'raw')
                 self.run_build('--output-directory', prepared, command='prepare')
-                provenance = json.loads((self.root/prepared/'manifest.json').read_text())['includes']
+                provenance = json.loads((self.root/prepared/'manifest.json').read_text(encoding='utf-8'))['includes']
                 self.assertEqual(provenance[0]['source_sha256'], hashlib.sha256(original.encode()).hexdigest())
                 self.assertEqual(provenance[0]['selected_sha256'], hashlib.sha256(expected.encode()).hexdigest())
 
     def test_heading_ids_match_shared_expected_fixture_across_publications(self):
         fixture = Path(__file__).parent/'fixtures/heading-ids'
         for name in ('index.adoc', 'chapter.adoc'):
-            self.source(name, (fixture/name).read_text())
+            self.source(name, (fixture/name).read_text(encoding='utf-8'))
         self.run_build('--markdown', 'true')
         site = self.root/'.docs-out/site'
         page = verify.Page()
-        page.feed((site/'index.html').read_text())
-        self.assertEqual(page.heading_ids, (fixture/'expected.ids').read_text().splitlines())
+        page.feed((site/'index.html').read_text(encoding='utf-8'))
+        self.assertEqual(page.heading_ids, (fixture/'expected.ids').read_text(encoding='utf-8').splitlines())
         reference.prepare_docs(self.root, output_directory='.reference')
         verify.check(self.root/'.reference', site, self.root/'.docs-out/manual.pdf',
-                     independent_reader=bool(shutil.which('pdftotext')), markdown=True)
+                     independent_reader=bool(shutil.which('pdftotext') and shutil.which('pdfinfo')), markdown=True)
 
     def test_authored_heading_attributes_match_expected_fixture_across_publications(self):
         fixture = Path(__file__).parent/'fixtures/heading-attributes'
         for name in ('index.adoc', 'chapter.adoc'):
-            self.source(name, (fixture/name).read_text())
+            self.source(name, (fixture/name).read_text(encoding='utf-8'))
         self.run_build('--markdown', 'true')
         site = self.root/'.docs-out/site'
         page = verify.Page()
-        page.feed((site/'index.html').read_text())
-        self.assertEqual(page.heading_ids, (fixture/'expected.ids').read_text().splitlines())
+        page.feed((site/'index.html').read_text(encoding='utf-8'))
+        self.assertEqual(page.heading_ids, (fixture/'expected.ids').read_text(encoding='utf-8').splitlines())
         reference.prepare_docs(self.root, output_directory='.reference')
         verify.check(self.root/'.reference', site, self.root/'.docs-out/manual.pdf',
-                     independent_reader=bool(shutil.which('pdftotext')), markdown=True)
+                     independent_reader=bool(shutil.which('pdftotext') and shutil.which('pdfinfo')), markdown=True)
 
     def test_legacy_tagged_selection_keeps_unrelated_markers_and_blank_line_dedent(self):
         original = '# tag::body[]\n  keep\n  # tag::other[]\n  inner\n \n  # end::other[]\n  end\n# end::body[]\n'
@@ -119,18 +119,18 @@ class RepositoryTests(unittest.TestCase):
         self.source('index.adoc', '= Tags\n\n[source,text]\n----\ninclude::sample.expected[tag=body,indent=0]\n----\n')
         self.run_build('--markdown', 'true')
         site = self.root/'.docs-out/site'
-        self.assertEqual(Html((site/'index.html').read_text()).code, [expected])
-        self.assertIn(expected, (site/'index.md').read_text())
+        self.assertEqual(Html((site/'index.html').read_text(encoding='utf-8')).code, [expected])
+        self.assertIn(expected, (site/'index.md').read_text(encoding='utf-8'))
         self.run_build(command='prepare')
-        origin = json.loads((self.root/'.docs-prepared/manifest.json').read_text())['includes'][0]
+        origin = json.loads((self.root/'.docs-prepared/manifest.json').read_text(encoding='utf-8'))['includes'][0]
         self.assertEqual(origin['selected_sha256'], hashlib.sha256(expected.encode()).hexdigest())
         reference.prepare_docs(self.root, output_directory='.reference')
         verify.check(self.root/'.reference', site, self.root/'.docs-out/manual.pdf',
-                     independent_reader=bool(shutil.which('pdftotext')), markdown=True)
+                     independent_reader=bool(shutil.which('pdftotext') and shutil.which('pdfinfo')), markdown=True)
 
     def test_checked_csv_output_line_selections_keep_provenance_and_publications(self):
         fixture = Path(__file__).parent/'fixtures/compatibility/csv-guide.expected'
-        original = fixture.read_text()
+        original = fixture.read_text(encoding='utf-8')
         self.source('csv-guide.expected', original)
         for i, (settings, expected) in enumerate((('lines=2', original.splitlines(True)[1]),
                                                 ('lines=1..4,indent=0', original))):
@@ -138,16 +138,16 @@ class RepositoryTests(unittest.TestCase):
                 self.source('index.adoc', '= CSV\n\n[source,text]\n----\ninclude::csv-guide.expected['+settings+']\n----\n')
                 self.run_build('--markdown', 'true')
                 site = self.root/'.docs-out/site'
-                self.assertEqual(Html((site/'index.html').read_text()).code, [expected])
-                self.assertIn(expected, (site/'index.md').read_text())
+                self.assertEqual(Html((site/'index.html').read_text(encoding='utf-8')).code, [expected])
+                self.assertIn(expected, (site/'index.md').read_text(encoding='utf-8'))
                 self.run_build('--output-directory', f'.prepared-{i}', command='prepare')
-                origin = json.loads((self.root/f'.prepared-{i}/manifest.json').read_text())['includes'][0]
+                origin = json.loads((self.root/f'.prepared-{i}/manifest.json').read_text(encoding='utf-8'))['includes'][0]
                 self.assertEqual(origin, {'document': 'index.adoc', 'line': 5, 'path': 'docs/csv-guide.expected',
                                          'options': settings, 'source_sha256': hashlib.sha256(original.encode()).hexdigest(),
                                          'selected_sha256': hashlib.sha256(expected.encode()).hexdigest()})
                 reference.prepare_docs(self.root, output_directory=f'.reference-{i}')
                 verify.check(self.root/f'.reference-{i}', site, self.root/'.docs-out/manual.pdf',
-                             independent_reader=bool(shutil.which('pdftotext')), markdown=True)
+                             independent_reader=bool(shutil.which('pdftotext') and shutil.which('pdfinfo')), markdown=True)
 
     def test_invalid_line_selection_preserves_previous_publication(self):
         self.source('sample.expected', 'first\nsecond\n')
@@ -166,12 +166,12 @@ class RepositoryTests(unittest.TestCase):
         self.source('index.adoc', '= Guide\n\nLiteral `+{docs-version}+`; expanded `{docs-version}`.\n')
         self.run_build('--markdown', 'true', '--docs-version', '7')
         site = self.root/'.docs-out/site'
-        self.assertIn('<code>{docs-version}</code>', (site/'index.html').read_text())
-        self.assertIn('<code>7</code>', (site/'index.html').read_text())
-        self.assertIn('` {docs-version} `', (site/'index.md').read_text())
-        self.assertIn('` 7 `', (site/'index.md').read_text())
+        self.assertIn('<code>{docs-version}</code>', (site/'index.html').read_text(encoding='utf-8'))
+        self.assertIn('<code>7</code>', (site/'index.html').read_text(encoding='utf-8'))
+        self.assertIn('` {docs-version} `', (site/'index.md').read_text(encoding='utf-8'))
+        self.assertIn('` 7 `', (site/'index.md').read_text(encoding='utf-8'))
         self.run_build('--docs-version', '7', command='prepare')
-        self.assertIn('Literal `{docs-version}`; expanded `7`.', (self.root/'.docs-prepared/manual.md').read_text())
+        self.assertIn('Literal `{docs-version}`; expanded `7`.', (self.root/'.docs-prepared/manual.md').read_text(encoding='utf-8'))
 
     def test_static_markdown_publication_preserves_content_and_rewrites_only_links(self):
         code = 'main! = || {\n\techo!("usage.html#start café <&>")  \n}\n'
@@ -179,9 +179,9 @@ class RepositoryTests(unittest.TestCase):
         self.source('usage.adoc', '= Usage\n\n[#start]\n== Start\n\nxref:usage.adoc#start[Start] xref:extra.adoc#details[Extra] link:https://example.com/usage.html[External] link:downloads/reference.pdf[PDF]\n\nLiteral `usage.html#start`.\n\n[source,roc]\n----\n' + code + '----\n\n[cols="1,2",options="header"]\n|===\n|Key |Value\n|One |Two\n|===\n\nNOTE: Keep this warning.\n\nimage::pixel.png[Pixel]\n')
         self.source('extra.adoc', '= Extra\n\n[#details]\n== Details\n\nWebsite only.\n')
         (self.docs/'pixel.png').write_bytes(png_bytes())
-        self.run_build('--markdown', 'true', '--docs-version', '7', '--site-url', 'https://example.com/project/')
+        self.run_build('--markdown', 'true', '--docs-version', '7', '--site-url', 'https://example.com/project/', '--repository-url', 'https://github.com/owner/project')
         site = self.root/'.docs-out/site'
-        markdown = (site/'usage.md').read_text()
+        markdown = (site/'usage.md').read_text(encoding='utf-8')
         self.assertIn('Documentation version: 7', markdown)
         self.assertIn('[HTML page](https://example.com/project/usage.html)', markdown)
         self.assertIn('[Start](#start)', markdown)
@@ -197,17 +197,19 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn('| One | Two |', markdown)
         self.assertIn('Keep this warning.', markdown)
         self.assertIn('![Pixel](pixel.png)', markdown)
-        html = (site/'usage.html').read_text()
+        html = (site/'usage.html').read_text(encoding='utf-8')
         self.assertIn('<link rel="alternate" type="text/markdown" href="usage.md">', html)
         self.assertIn('<a href="usage.md">View Markdown</a>', html)
-        self.assertIn('[Usage](https://example.com/project/usage.md)', (site/'llms.txt').read_text())
+        for page in ('index.html', 'usage.html'):
+            self.assertIn('<a href="https://github.com/owner/project">Source repository</a></div></header>', (site/page).read_text(encoding='utf-8'))
+        self.assertIn('[Usage](https://example.com/project/usage.md)', (site/'llms.txt').read_text(encoding='utf-8'))
         self.assertEqual((site/'pixel.png').read_bytes(), png_bytes())
 
     def test_markdown_export_uses_unique_anchors_and_preserves_inline_code_cells(self):
         self.source('index.md', '# Guide\n\n## Same\n\nFirst.\n\n## Same\n\n[Second](#same-2)\n\nAll spaces: `   `.\n\n| Code | Value |\n| --- | --- |\n| `a\\|b` | `   ` |\n')
         self.run_build('--entrypoint', 'index.md', '--markdown', 'true')
         site = self.root/'.docs-out/site'
-        markdown = (site/'index.md').read_text()
+        markdown = (site/'index.md').read_text(encoding='utf-8')
         self.assertEqual(markdown.count('<a id="same"></a>'), 1)
         self.assertEqual(markdown.count('<a id="same-2"></a>'), 1)
         self.assertIn('[Second](#same-2)', markdown)
@@ -218,7 +220,7 @@ class RepositoryTests(unittest.TestCase):
     def test_markdown_export_chooses_valid_fence_for_backtick_info_and_grows_it(self):
         self.source('index.md', '# Fence\n\n~~~~ ~lang`info\nvalue = 1\n~~~\n~~~~\n')
         self.run_build('--entrypoint', 'index.md', '--markdown', 'true')
-        markdown = (self.root/'.docs-out/site/index.md').read_text()
+        markdown = (self.root/'.docs-out/site/index.md').read_text(encoding='utf-8')
         self.assertIn('~~~~ ~lang`info\nvalue = 1\n~~~\n~~~~\n', markdown)
         self.assertNotIn('```lang`info', markdown)
 
@@ -228,14 +230,14 @@ class RepositoryTests(unittest.TestCase):
         site = self.root/'.docs-out/site'
         self.assertTrue((site/'index.md').is_file())
         self.assertTrue((site/'llms.txt').is_file())
-        self.assertIn('View Markdown', (site/'index.html').read_text())
+        self.assertIn('View Markdown', (site/'index.html').read_text(encoding='utf-8'))
         before = (site/'index.html').read_bytes()
         self.run_build('--entrypoint', 'index.md', '--markdown', 'yes', success=False)
         self.assertEqual((site/'index.html').read_bytes(), before)
         self.run_build('--entrypoint', 'index.md', '--markdown', 'false')
         self.assertFalse((site/'index.md').exists())
         self.assertFalse((site/'llms.txt').exists())
-        self.assertNotIn('View Markdown', (site/'index.html').read_text())
+        self.assertNotIn('View Markdown', (site/'index.html').read_text(encoding='utf-8'))
         self.run_build('--entrypoint', 'index.md')
         self.assertTrue((site/'index.md').is_file())
         self.assertTrue((site/'llms.txt').is_file())
@@ -247,13 +249,13 @@ class RepositoryTests(unittest.TestCase):
         self.run_build('--entrypoint', 'guide.md', '--markdown', 'true')
         site = self.root/'.docs-out/site'
         self.assertEqual((site/'index.md').read_bytes(), (site/'guide.md').read_bytes())
-        self.assertIn('href="index.md">View Markdown', (site/'index.html').read_text())
-        self.assertIn('<link rel="alternate" type="text/markdown" href="index.md">', (site/'index.html').read_text())
-        self.assertIn('[Guide](guide.md)', (site/'other.md').read_text())
-        self.assertIn('[Home](index.md)', (site/'other.md').read_text())
-        self.assertIn('[Other](other.html#details)\n```', (site/'guide.md').read_text())
-        self.assertIn('[Café \\[Guide\\]](guide.md)', (site/'llms.txt').read_text())
-        self.assertIn('<a id="details"></a>', (site/'other.md').read_text())
+        self.assertIn('href="index.md">View Markdown', (site/'index.html').read_text(encoding='utf-8'))
+        self.assertIn('<link rel="alternate" type="text/markdown" href="index.md">', (site/'index.html').read_text(encoding='utf-8'))
+        self.assertIn('[Guide](guide.md)', (site/'other.md').read_text(encoding='utf-8'))
+        self.assertIn('[Home](index.md)', (site/'other.md').read_text(encoding='utf-8'))
+        self.assertIn('[Other](other.html#details)\n```', (site/'guide.md').read_text(encoding='utf-8'))
+        self.assertIn('[Café \\[Guide\\]](guide.md)', (site/'llms.txt').read_text(encoding='utf-8'))
+        self.assertIn('<a id="details"></a>', (site/'other.md').read_text(encoding='utf-8'))
 
     def test_markdown_destinations_support_spaces_parentheses_unicode_and_query(self):
         self.source('index.md', '# Guide\n')
@@ -262,12 +264,12 @@ class RepositoryTests(unittest.TestCase):
         (self.docs/'pixel space (é).png').write_bytes(png_bytes())
         self.run_build('--entrypoint', 'index.md', '--markdown', 'true')
         site = self.root/'.docs-out/site'
-        markdown = (site/'links.md').read_text()
+        markdown = (site/'links.md').read_text(encoding='utf-8')
         self.assertIn('[Other](other%20guide%20%28é%29.md?mode=plain#details)', markdown)
         self.assertIn('![Pixel](pixel%20space%20%28é%29.png)', markdown)
         self.assertTrue((site/'pixel space (é).png').exists())
-        self.assertIn('[Other](other%20guide%20%28é%29.md)', (site/'llms.txt').read_text())
-        self.assertIn('[HTML page](other%20guide%20%28é%29.html)', (site/'other guide (é).md').read_text())
+        self.assertIn('[Other](other%20guide%20%28é%29.md)', (site/'llms.txt').read_text(encoding='utf-8'))
+        self.assertIn('[HTML page](other%20guide%20%28é%29.html)', (site/'other guide (é).md').read_text(encoding='utf-8'))
 
     def test_markdown_publication_collisions_preserve_previous_output(self):
         self.source('guide.adoc', '= Guide\n')
@@ -284,22 +286,22 @@ class RepositoryTests(unittest.TestCase):
 
     def test_roc_ray_tagged_listing_preserves_checked_source(self):
         fixture = Path(__file__).parent/'fixtures/compatibility/roc-ray-step1.roc.txt'
-        original = fixture.read_text()
+        original = fixture.read_text(encoding='utf-8')
         self.source('tutorial/step1.roc', original)
         self.source('index.adoc', '= Game tutorial\n\n[source,roc]\n----\ninclude::tutorial/step1.roc[tag=body,indent=0]\n----\n')
         self.run_build()
         expected = original.split('# tag::body[]\n', 1)[1].split('# end::body[]', 1)[0]
-        self.assertEqual(Html((self.root/'.docs-out/site/index.html').read_text()).code, [expected])
+        self.assertEqual(Html((self.root/'.docs-out/site/index.html').read_text(encoding='utf-8')).code, [expected])
         self.run_build(command='prepare')
-        provenance = json.loads((self.root/'.docs-prepared/manifest.json').read_text())['includes']
+        provenance = json.loads((self.root/'.docs-prepared/manifest.json').read_text(encoding='utf-8'))['includes']
         self.assertEqual(provenance, [{'document':'index.adoc', 'line':5, 'path':'docs/tutorial/step1.roc', 'options':'tag=body,indent=0', 'source_sha256':hashlib.sha256(original.encode()).hexdigest(), 'selected_sha256':hashlib.sha256(expected.encode()).hexdigest()}])
 
     def test_external_checked_listing_and_rejections_preserve_publication(self):
         examples = self.root/'examples'; examples.mkdir()
-        (examples/'value.expected').write_text('  expected value  \n')
+        (examples/'value.expected').write_text('  expected value  \n', encoding='utf-8', newline='')
         self.source('index.adoc', '= Examples\n\n[source,text]\n----\ninclude::../examples/value.expected[]\n----\n')
         self.run_build()
-        self.assertEqual(Html((self.root/'.docs-out/site/index.html').read_text()).code, ['  expected value  \n'])
+        self.assertEqual(Html((self.root/'.docs-out/site/index.html').read_text(encoding='utf-8')).code, ['  expected value  \n'])
         before = (self.root/'.docs-out/manual.pdf').read_bytes()
         for target in ['../../outside', '../examples/value.expected[tag=missing]', '../examples/link.expected']:
             if target.endswith('link.expected'):
@@ -313,14 +315,14 @@ class RepositoryTests(unittest.TestCase):
     def test_listing_cannot_overwrite_its_source_or_bypass_limits(self):
         self.source('index.adoc', '= Examples\n\n[source,text]\n----\ninclude::../examples/value.expected[]\n----\n')
         examples = self.root/'examples'; examples.mkdir()
-        original = examples/'value.expected'; original.write_text('keep me\n')
+        original = examples/'value.expected'; original.write_text('keep me\n', encoding='utf-8', newline='')
         result = self.run_build('--output-directory', 'examples', success=False)
         self.assertIn('overlaps publication output', result.stdout+result.stderr)
-        self.assertEqual(original.read_text(), 'keep me\n')
+        self.assertEqual(original.read_text(encoding='utf-8'), 'keep me\n')
         original.write_bytes(b'x' * (1048576+1))
         result = self.run_build(success=False)
         self.assertIn('byte limit', result.stdout+result.stderr)
-        original.write_text('# tag::body[]\nvalue\n# end::body[]\n# tag::body[]\nagain\n# end::body[]\n')
+        original.write_text('# tag::body[]\nvalue\n# end::body[]\n# tag::body[]\nagain\n# end::body[]\n', encoding='utf-8', newline='')
         self.source('index.adoc', '= Examples\n\n[source,text]\n----\ninclude::../examples/value.expected[tag=body]\n----\n')
         result = self.run_build(success=False)
         self.assertIn('duplicate or nested selected tag', result.stdout+result.stderr)
@@ -336,11 +338,11 @@ class RepositoryTests(unittest.TestCase):
     def test_publication_links_keep_api_and_download_identities(self):
         self.source('index.adoc', '= Manual\n\nlink:api/index.html[API] link:downloads/reference.pdf[Reference]\n')
         self.run_build('--site-url', 'https://example.com/project/')
-        links = Html((self.root/'.docs-out/site/index.html').read_text()).links
+        links = Html((self.root/'.docs-out/site/index.html').read_text(encoding='utf-8')).links
         self.assertIn('api/index.html', links)
         self.assertIn('downloads/reference.pdf', links)
         self.run_build('--site-url', 'https://example.com/project/', command='prepare')
-        prepared = (self.root/'.docs-prepared/manual.md').read_text()
+        prepared = (self.root/'.docs-prepared/manual.md').read_text(encoding='utf-8')
         for url in ['https://example.com/project/api/index.html', 'https://example.com/project/downloads/reference.pdf']:
             self.assertIn(url, prepared)
         if shutil.which('pdfinfo'):
@@ -352,9 +354,9 @@ class RepositoryTests(unittest.TestCase):
         self.source('index.adoc', '= Manual\n\nxref:extra.adoc#details[Extra]\n')
         self.source('extra.adoc', '= Extra\n\n[#details]\n== Details\n\nExtra chapter.\n')
         self.run_build('--site-url', 'https://example.com/project')
-        self.assertIn('extra.html#details', Html((self.root/'.docs-out/site/index.html').read_text()).links)
+        self.assertIn('extra.html#details', Html((self.root/'.docs-out/site/index.html').read_text(encoding='utf-8')).links)
         self.run_build('--site-url', 'https://example.com/project', command='prepare')
-        self.assertIn('https://example.com/project/extra.html#details', (self.root/'.docs-prepared/manual.md').read_text())
+        self.assertIn('https://example.com/project/extra.html#details', (self.root/'.docs-prepared/manual.md').read_text(encoding='utf-8'))
         if shutil.which('pdfinfo'):
             urls = subprocess.check_output(['pdfinfo', '-url', str(self.root/'.docs-out/manual.pdf')], text=True)
             self.assertIn('https://example.com/project/extra.html#details', urls)
@@ -368,9 +370,9 @@ class RepositoryTests(unittest.TestCase):
 
     def test_roc_ray_wrapped_examples_table(self):
         fixture = Path(__file__).parent/'fixtures/compatibility/roc-ray-examples-table.adoc'
-        self.source('index.adoc', fixture.read_text())
+        self.source('index.adoc', fixture.read_text(encoding='utf-8'))
         self.run_build()
-        html = (self.root/'.docs-out/site/index.html').read_text()
+        html = (self.root/'.docs-out/site/index.html').read_text(encoding='utf-8')
         self.assertIn('A polished minimal interactive scene', html)
         self.assertIn('hello_world', html)
         self.assertIn('https://github.com/lukewilliamboswell/roc-ray/blob/main/examples/hello_world/main.roc', html)
@@ -378,12 +380,12 @@ class RepositoryTests(unittest.TestCase):
     def test_simple_table_infers_columns_and_zero_weights_reject(self):
         self.source('index.adoc', '= Table\n\n[options="header"]\n|===\n| Key | Value\n| One | Two\n|===\n')
         self.run_build()
-        html = (self.root/'.docs-out/site/index.html').read_text()
+        html = (self.root/'.docs-out/site/index.html').read_text(encoding='utf-8')
         self.assertIn('Key', html)
         self.assertIn('Two', html)
         self.source('index.adoc', '= Table\n\n[cols=",",options="header"]\n|===\n| Key | Value\n| One | Two\n|===\n')
         self.run_build()
-        self.assertIn('Two', (self.root/'.docs-out/site/index.html').read_text())
+        self.assertIn('Two', (self.root/'.docs-out/site/index.html').read_text(encoding='utf-8'))
         self.source('index.adoc', '= Table\n\n[cols="0,0",options="header"]\n|===\n| Key | Value\n| One | Two\n|===\n')
         result = self.run_build(success=False)
         self.assertIn('column weights must be from 1', result.stdout+result.stderr)
@@ -391,7 +393,7 @@ class RepositoryTests(unittest.TestCase):
     def test_wrapped_psv_cell_separator_and_located_invalid_table(self):
         self.source('index.adoc', '= Tables\n\n[cols="1,2",options="header"]\n|===\n| Key | Value\n| One long\ncontinued key | Two\n|===\n')
         self.run_build()
-        html = (self.root/'.docs-out/site/index.html').read_text()
+        html = (self.root/'.docs-out/site/index.html').read_text(encoding='utf-8')
         self.assertIn('One long continued key', html)
         self.assertIn('Two', html)
         self.source('index.adoc', '= Tables\n\n[cols="1,2",options="header"]\n|===\n| A | B | extra\n|===\n')
@@ -404,9 +406,9 @@ class RepositoryTests(unittest.TestCase):
         self.source('usage.adoc', '= Usage\n\n[#start]\n== Start\n\nVersion {docs-version}.\n\n[source,roc]\n----\n' + code + '----\n\n[cols="1,2",options="header"]\n|===\n|Key |Value\n|One |Two\n|===\n\nxref:usage.adoc#start[Start]\n')
         self.run_build('--docs-version','7', '--title','Project <&>', '--author','Contributors')
         output = self.root/'.docs-out'; site = output/'site'
-        for name in ('index.html','usage.html'): self.assertEqual(Html((site/name).read_text()).code, [code])
-        self.assertIn('<table>', (site/'usage.html').read_text())
-        self.assertIn('Version 7', (site/'usage.html').read_text())
+        for name in ('index.html','usage.html'): self.assertEqual(Html((site/name).read_text(encoding='utf-8')).code, [code])
+        self.assertIn('<table>', (site/'usage.html').read_text(encoding='utf-8'))
+        self.assertIn('Version 7', (site/'usage.html').read_text(encoding='utf-8'))
         self.assertTrue((output/'manual.pdf').read_bytes().startswith(b'%PDF-2.0'))
         self.assertEqual((output/'manual.pdf').read_bytes(), (site/'manual.pdf').read_bytes())
     def test_asciidoc_semantics_numbered_toc_and_legacy_anchors(self):
@@ -414,7 +416,7 @@ class RepositoryTests(unittest.TestCase):
         self.source('a.adoc','= First\n\n== Reporting\n\n[cols="1,3",options="header"]\n|===\n| A | B\n| One | Two\n|===\n')
         self.source('b.adoc','= Second\n\n== Reporting\n\nNOTE: Important note.\n')
         self.run_build()
-        html = (self.root/'.docs-out/site/index.html').read_text(); page = Html(html)
+        html = (self.root/'.docs-out/site/index.html').read_text(encoding='utf-8'); page = Html(html)
         self.assertIn('<aside class="sidebar',html); self.assertIn('<dt>Term</dt><dd>',html)
         self.assertIn('width:25.00%',html); self.assertIn('width:75.00%',html)
         self.assertIn('class="admonition',html); self.assertIn('reporting-2',page.ids)
@@ -461,23 +463,23 @@ class RepositoryTests(unittest.TestCase):
 
                     notice = root.find('{http://www.w3.org/2000/svg}metadata').text
                     self.assertEqual(hashlib.sha256(notice.encode()).hexdigest(), '262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a')
-                    self.assertIn('images/'+name, (site/'index.md').read_text())
+                    self.assertIn('images/'+name, (site/'index.md').read_text(encoding='utf-8'))
                 if previous is not None: self.assertEqual(vectors, previous)
                 previous = vectors
-                html = (site/'index.html').read_text()
+                html = (site/'index.html').read_text(encoding='utf-8')
                 self.assertNotIn('<picture>', html)
                 if format == 'adoc': self.assertIn('<figcaption>Figure 1. A useful diagram</figcaption>', html)
                 self.assertIn('Explanation.', html)
                 self.run_build('--entrypoint','index.'+format)
                 self.assertEqual(vectors, {f.name:f.read_bytes() for f in (site/'images').glob('*.svg')})
                 self.run_build('--entrypoint','index.'+format, command='prepare')
-                manifest = json.loads((self.root/'.docs-prepared/manifest.json').read_text())
+                manifest = json.loads((self.root/'.docs-prepared/manifest.json').read_text(encoding='utf-8'))
                 self.assertEqual(manifest['schema_version'],3)
                 self.assertEqual([a['kind'] for a in manifest['assets']], ['vector']*5)
                 for asset in manifest['assets']:
                     self.assertEqual(hashlib.sha256((self.root/'.docs-prepared'/asset['svg']).read_bytes()).hexdigest(),asset['svg_sha256'])
                 shutil.rmtree(self.root/'.docs-prepared')
-                if shutil.which('pdftotext'):
+                if shutil.which('pdftotext') and shutil.which('pdffonts') and shutil.which('pdfimages'):
                     text = subprocess.check_output(['pdftotext', str(site/'manual.pdf'), '-'], text=True)
                     for label in ['Start','Done','Request','Reply','CUSTOMER','ORDER','Worker','Task','Idle','Working']:
                         self.assertIn(label,text)
@@ -502,7 +504,7 @@ class RepositoryTests(unittest.TestCase):
         options = ('--entrypoint', 'index.md', '--pdf-image-dpi', '72')
         self.run_build(*options, command='prepare')
         prepared = self.root/'.docs-prepared'
-        manifest = json.loads((prepared/'manifest.json').read_text())
+        manifest = json.loads((prepared/'manifest.json').read_text(encoding='utf-8'))
         assets = {asset['kind']: asset for asset in manifest['assets']}
         self.assertEqual(set(assets), {'raster', 'vector'})
         raster = assets['raster']
@@ -520,7 +522,7 @@ class RepositoryTests(unittest.TestCase):
         site = self.root/'.docs-out/site'
         self.assertEqual((site/'wide.png').read_bytes(), png)
         self.assertEqual((site/vector['href']).read_bytes(), svg)
-        self.assertIn(f"![Diagram]({vector['href']})", (site/'index.md').read_text())
+        self.assertIn(f"![Diagram]({vector['href']})", (site/'index.md').read_text(encoding='utf-8'))
         if shutil.which('pdfimages'):
             images = subprocess.check_output(['pdfimages', '-list', str(site/'manual.pdf')], text=True)
             dimensions = [(int(fields[3]), int(fields[4])) for line in images.splitlines()
@@ -584,31 +586,32 @@ class RepositoryTests(unittest.TestCase):
     def test_markdown_images_static_files_and_successful_replacement(self):
         self.source('index.md', '# Home\n\n![Pixel](images/pixel.png)\n')
         image = self.docs/'images/pixel.png'; image.parent.mkdir(); image.write_bytes(png_bytes())
-        (self.docs/'example.json').write_text('{"ok":true}')
+        (self.docs/'example.json').write_text('{"ok":true}', encoding='utf-8', newline='')
         output = self.prior(); self.run_build('--entrypoint','index.md')
         self.assertFalse((output/'keep').exists())
         self.assertEqual((output/'site/images/pixel.png').read_bytes(), png_bytes())
-        self.assertEqual((output/'site/example.json').read_text(), '{"ok":true}')
+        self.assertEqual((output/'site/example.json').read_text(encoding='utf-8'), '{"ok":true}')
     def test_custom_entrypoint_supplies_index_when_no_index_source(self):
         self.source('guide.md', '# Guide\n')
         self.run_build('--entrypoint','guide.md')
         site = self.root/'.docs-out/site'
-        self.assertIn('href="index.md"', (site/'index.html').read_text())
-        self.assertIn('href="guide.md"', (site/'guide.html').read_text())
+        self.assertIn('href="index.md"', (site/'index.html').read_text(encoding='utf-8'))
+        self.assertIn('href="guide.md"', (site/'guide.html').read_text(encoding='utf-8'))
         self.assertEqual((site/'index.md').read_bytes(), (site/'guide.md').read_bytes())
     def test_github_outputs_are_absolute(self):
         self.source('index.md','# Home\n'); outputs = self.root/'outputs'
-        result = subprocess.run([BINARY,'build','--workspace',str(self.root),'--entrypoint','index.md'], capture_output=True, text=True,
+        result = subprocess.run([BINARY,'build','--workspace',str(self.root),'--entrypoint','index.md'], capture_output=True, text=True, encoding='utf-8', errors='replace',
             env={**os.environ,'PATH':'/nonexistent','GITHUB_OUTPUT':str(outputs)}, timeout=90)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-        self.assertIn(f'site-directory={self.root}/.docs-out/site\n',outputs.read_text())
-        self.assertIn(f'pdf-path={self.root}/.docs-out/manual.pdf\n',outputs.read_text())
+        # Windows drive paths are reported with "/" separators.
+        self.assertIn(f'site-directory={self.root.as_posix()}/.docs-out/site\n',outputs.read_text(encoding='utf-8'))
+        self.assertIn(f'pdf-path={self.root.as_posix()}/.docs-out/manual.pdf\n',outputs.read_text(encoding='utf-8'))
     def test_prepare_materializes_without_rendering_or_overwriting(self):
         self.source('index.md','# Home\n')
         self.run_build('--entrypoint','index.md',command='prepare')
-        prepared = self.root/'.docs-prepared'; manifest = json.loads((prepared/'manifest.json').read_text())
+        prepared = self.root/'.docs-prepared'; manifest = json.loads((prepared/'manifest.json').read_text(encoding='utf-8'))
         self.assertEqual(manifest['schema_version'],3)
-        self.assertEqual((prepared/manifest['manual']['input']).read_text(),'# Home\n')
+        self.assertEqual((prepared/manifest['manual']['input']).read_text(encoding='utf-8'),'# Home\n')
         self.assertFalse((prepared/'manual.pdf').exists())
         before = (prepared/'manifest.json').read_bytes()
         self.run_build('--entrypoint','index.md',command='prepare',success=False)
@@ -632,7 +635,7 @@ class RepositoryTests(unittest.TestCase):
         self.run_build('--entrypoint','index.md',success=False); self.unchanged(output)
     def test_symlinks_in_source_or_output_ancestors_reject(self):
         self.source('index.md','# Home\n'); outside = self.root/'outside'; outside.mkdir()
-        (outside/'secret.md').write_text('# Secret\n')
+        (outside/'secret.md').write_text('# Secret\n', encoding='utf-8', newline='')
         (self.docs/'secret.md').symlink_to(outside/'secret.md')
         output = self.prior(); self.run_build('--entrypoint','index.md',success=False); self.unchanged(output)
         (self.docs/'secret.md').unlink(); (self.root/'linked').symlink_to(outside, target_is_directory=True)
@@ -642,13 +645,13 @@ class RepositoryTests(unittest.TestCase):
         self.source('index.md','# Home\n'); output = self.prior()
         for path in ('docs','docs/out','.','../out','/tmp/out'):
             self.run_build('--entrypoint','index.md','--output-directory',path,success=False); self.unchanged(output)
-        stage = self.root/'.docs-out.roc-docs-stage'; stage.mkdir(); (stage/'keep').write_text('interrupted')
+        stage = self.root/'.docs-out.roc-docs-stage'; stage.mkdir(); (stage/'keep').write_text('interrupted', encoding='utf-8', newline='')
         self.run_build('--entrypoint','index.md',success=False); self.unchanged(output)
-        self.assertEqual((stage/'keep').read_text(),'interrupted')
+        self.assertEqual((stage/'keep').read_text(encoding='utf-8'),'interrupted')
     def test_corrupt_image_and_static_collision_leave_publication_unchanged(self):
         self.source('index.md','# Home\n\n![Pixel](pixel.png)\n'); (self.docs/'pixel.png').write_bytes(b'not a PNG')
         output = self.prior(); self.run_build('--entrypoint','index.md',success=False); self.unchanged(output)
-        self.source('index.md','# Home\n'); (self.docs/'pixel.png').unlink(); (self.docs/'index.html').write_text('collision')
+        self.source('index.md','# Home\n'); (self.docs/'pixel.png').unlink(); (self.docs/'index.html').write_text('collision', encoding='utf-8', newline='')
         self.run_build('--entrypoint','index.md',success=False); self.unchanged(output)
     def test_pdf_and_image_route_collisions_reject_before_publication(self):
         self.source('index.md','# Home\n'); output = self.prior()
@@ -668,16 +671,97 @@ class RepositoryTests(unittest.TestCase):
         self.assertTrue((output/'link').is_symlink())
         self.assertEqual(outside.read_bytes(),b'outside bytes')
         self.assertEqual((output/'keep').read_bytes(),b'previous publication')
+    def test_asciidoc_combined_bold_italic_callouts_and_upright_code(self):
+        import re
+        import xml.etree.ElementTree as ET
+        self.source(
+            'index.adoc',
+            '= Style Showcase\n\n'
+            '[#target]\n== Prose and Code\n\n'
+            'RegularAscii *BoldAscii* _ItalicAscii_ *_ConstrainedCombined_* '
+            '**__StrongOuterCombined__** __**ItalicOuterCombined**__ '
+            '<<target,*_LinkedCombined_*>> `PlainCode` _`ItalicCode`_ *`BoldCode`* *_`CombinedCode`_*.\n\n'
+            'NOTE: Note callout body.\n\n'
+            'TIP: Tip callout body.\n\n'
+            'IMPORTANT: Important callout body.\n\n'
+            'WARNING: Warning callout body.\n\n'
+            'CAUTION: Caution callout body.\n',
+        )
+        self.run_build()
+        site = self.root/'.docs-out/site'
+        html = (site/'index.html').read_text(encoding='utf-8')
+        for label in ('BoldAscii', 'ItalicAscii', 'ConstrainedCombined', 'StrongOuterCombined', 'ItalicOuterCombined', 'LinkedCombined', 'PlainCode', 'ItalicCode', 'BoldCode', 'CombinedCode'):
+            self.assertIn(label, html)
+        for kind in ('note', 'tip', 'important', 'warning', 'caution'):
+            self.assertIn(f'class="admonition {kind}"', html)
+        pdf = self.root/'.docs-out/manual.pdf'
+        if shutil.which('pdftotext') and shutil.which('pdffonts'):
+            text = subprocess.check_output(['pdftotext', str(pdf), '-'], text=True)
+            combined = ['ConstrainedCombined', 'StrongOuterCombined', 'ItalicOuterCombined', 'LinkedCombined']
+            codes = ['PlainCode', 'ItalicCode', 'BoldCode', 'CombinedCode']
+            for label in ['RegularAscii', 'BoldAscii', 'ItalicAscii', *combined, *codes, 'Note callout body.', 'Tip callout body.', 'Important callout body.', 'Warning callout body.', 'Caution callout body.']:
+                self.assertIn(label, text)
+            fonts = subprocess.check_output(['pdffonts', str(pdf)], text=True)
+            for face in ['Inter-Regular', 'Inter-Bold', 'Inter-Italic', 'Inter-BoldItalic', 'Merriweather-Bold', 'FiraCode-Regular']:
+                self.assertIn(face, fonts)
+            self.assertNotIn('FiraCode-Italic', fonts)
+            raw = pdf.read_bytes()
+            blobs = [raw]
+            for match in re.finditer(rb'stream\r?\n(.*?)\r?\nendstream', raw, re.S):
+                try:
+                    blobs.append(zlib.decompress(match.group(1)))
+                except Exception:
+                    pass
+            decompressed = b'\n'.join(blobs)
+            for tag in (b'/S /Strong', b'/S /Em', b'/S /Link', b'/S /Code'):
+                self.assertIn(tag, decompressed)
+            self.assertNotIn(b'/S /Quote', decompressed)
+            if shutil.which('pdftohtml'):
+                subset_prefixes = {}
+                for line in fonts.splitlines()[2:]:
+                    parts = line.split()
+                    if parts and '+' in parts[0]:
+                        prefix, name = parts[0].split('+', 1)
+                        subset_prefixes[name] = prefix
+                xml_out = subprocess.check_output(['pdftohtml', '-xml', '-stdout', str(pdf)], text=True)
+                xml_out = xml_out[xml_out.index('<pdf2xml'):]
+                xml_out = re.sub(r'(<pdf2xml[^>]*>)[^<]*(<page)', r'\1\2', xml_out)
+                xml_out = re.sub(r'(</page>)[^<]*(<page)', r'\1\2', xml_out)
+                root = ET.fromstring(xml_out)
+                specs = {spec.attrib['id']: spec.attrib.get('family', '') for spec in root.findall('.//fontspec')}
+                runs = [(''.join(el.itertext()), specs.get(el.attrib.get('font', ''), '')) for el in root.findall('.//text')]
+                bi_prefix = subset_prefixes['Inter-BoldItalic']
+                mono_prefix = subset_prefixes['FiraCode-Regular']
+                for label in combined:
+                    matched = [family for content, family in runs if label in content]
+                    self.assertTrue(matched and all(family.startswith(bi_prefix + '+') for family in matched), (label, matched, bi_prefix))
+                for label in codes:
+                    matched = [family for content, family in runs if label in content]
+                    self.assertTrue(matched and all(family.startswith(mono_prefix + '+') for family in matched), (label, matched, mono_prefix))
+        # Unsupported glyph inside combined bold italic must reject atomically without touching previous output.
+        before = pdf.read_bytes()
+        self.source('index.adoc', '= Missing\n\n**__🦄__**\n')
+        result = self.run_build(success=False)
+        self.assertIn('text.coverage_missing', result.stdout + result.stderr)
+        self.assertEqual(pdf.read_bytes(), before)
+
     def test_optional_api_requires_explicit_tool_and_failed_generation_rolls_back(self):
-        self.source('index.md','# Home\n'); (self.root/'main.roc').write_text('placeholder')
+        self.source('index.md','# Home\n'); (self.root/'main.roc').write_text('placeholder', encoding='utf-8', newline='')
         output = self.prior()
         self.run_build('--entrypoint','index.md','--api-entrypoint','main.roc','--roc-command','missing-compiler',success=False)
         self.unchanged(output)
-        compiler = self.root/'fake-roc'
-        compiler.write_text(f'#!{sys.executable}\nimport pathlib,sys\npath=pathlib.Path(next(a[9:] for a in sys.argv if a.startswith("--output=")))\npath.mkdir(parents=True)\n(path/"index.html").write_text("API reference")\n')
-        compiler.chmod(0o755)
+        script = 'import pathlib,sys\npath=pathlib.Path(next(a[9:] for a in sys.argv if a.startswith("--output=")))\npath.mkdir(parents=True)\n(path/"index.html").write_text("API reference", encoding="utf-8", newline="")\n'
+        if os.name == 'nt':
+            # Windows starts a batch file, not a shebang script.
+            (self.root/'fake-roc.py').write_text(script, encoding='utf-8', newline='')
+            compiler = self.root/'fake-roc.cmd'
+            compiler.write_text(f'@"{sys.executable}" "%~dp0fake-roc.py" %*\r\n', encoding='utf-8', newline='')
+        else:
+            compiler = self.root/'fake-roc'
+            compiler.write_text(f'#!{sys.executable}\n{script}', encoding='utf-8', newline='')
+            compiler.chmod(0o755)
         self.run_build('--entrypoint','index.md','--api-entrypoint','main.roc','--roc-command',str(compiler))
-        self.assertEqual((output/'site/api/index.html').read_text(),'API reference')
+        self.assertEqual((output/'site/api/index.html').read_text(encoding='utf-8'),'API reference')
 
 
 if __name__ == '__main__': unittest.main()

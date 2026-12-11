@@ -14,10 +14,13 @@ ConstantData :: [].{
 		if source.to_utf8().len() > 1048576 {
 			return Err({ kind: "limit", message: "source exceeds 1 MiB", start: 0, end: 0 })
 		}
-		p = RocSyntax.parse_str(source)
+		p = RocSyntax.parse_str(source, {})
 		if p.status != Complete or !p.consumed or !p.diagnostics.is_empty() {
-			d = p.diagnostics.first() ?? { code: UnexpectedToken, start: 0, end: 0 }
-			return Err({ kind: "parse", message: "module must parse completely without diagnostics", start: d.start, end: d.end })
+			span = match p.diagnostics.first() {
+				Ok(d) => d.problem.span
+				Err(_) => { start: 0, end: 0 }
+			}
+			return Err({ kind: "parse", message: "module must parse completely without diagnostics", start: span.start, end: span.end })
 		}
 		declarations = children(p, node(p, p.root)).keep_if(|n| n.kind == Declaration)
 		if declarations.len() > 10000 {
@@ -72,7 +75,7 @@ visit = |p, bindings, n, active, depth, budget| {
 			String(decode_string(spelling, n)?)
 		}
 		NumberLiteral => {
-			digits = if spelling.starts_with("-") spelling.to_utf8().drop_first(1) else spelling.to_utf8()
+			digits = if (spelling.starts_with("-")) spelling.to_utf8().drop_first(1) else spelling.to_utf8()
 			if digits.is_empty() or !digits.all(|b| b >= '0' and b <= '9') {
 				return Err(error(n, "unsupported", "only decimal integer literals are supported"))
 			}
@@ -174,7 +177,7 @@ decode_string = |spelling, n| {
 				var $scalar = 0.U64
 				while $i < bytes.len() and (bytes.get($i) ?? 0) != ')' {
 					c = bytes.get($i) ?? 0
-					digit = if c >= '0' and c <= '9' U8.to_u64(c - '0') else if c >= 'a' and c <= 'f' U8.to_u64(c - 'a') + 10 else U8.to_u64(c - 'A') + 10
+					digit = if (c >= '0' and c <= '9') U8.to_u64(c - '0') else if (c >= 'a' and c <= 'f') U8.to_u64(c - 'a') + 10 else U8.to_u64(c - 'A') + 10
 					$scalar = $scalar * 16 + digit
 					$i = $i + 1
 				}

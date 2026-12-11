@@ -1,171 +1,166 @@
 = Contribute to roc-automation
 
-This chapter is for someone changing roc-automation itself: its manual or its
-shared actions. It assumes the rest of the manual.
+This chapter is for contributors changing roc-automation itself: its manual,
+shared actions or tools. It assumes familiarity with the rest of the manual.
 
 == Propose a change
 
-Use issues for bug reports and design discussion, and pull requests for
-changes. Explain the affected behavior, the change, and how it was validated.
-Report vulnerabilities privately, as `SECURITY.md` describes. Commits are
-signed, and changes reach the default branch through pull requests.
+Use issues for bug reports and design discussion, and pull requests for code
+and documentation changes. State the affected behavior, what changed and how
+you tested it. Report vulnerabilities privately as `SECURITY.md` describes.
+Commits must be signed, and every change lands on the default branch through a
+pull request.
 
 == Change the manual
 
-The sources are the AsciiDoc files under `docs/`.
-xref:documentation.adoc#write-for-the-shared-renderer[Write for the shared renderer]
-lists the conventions they follow.
+Manual chapters live as AsciiDoc files under `docs/`. Follow
+xref:documentation.adoc#write-for-the-shared-renderer[Write for the shared renderer].
 
-Build the site, PDF and static Markdown locally with a precompiled renderer:
+Build the website, PDF and static Markdown locally with a precompiled renderer:
 
 [source,sh]
 ----
 /path/to/roc-docs build --workspace . --pdf-filename roc-automation.pdf --docs-version 3
 ----
 
-The output is written to `.docs-out/`. The `Documentation` workflow runs the
-same build on every pull request and deploys from the default branch. Upstream
-CI builds and caches the renderer; downstream consumers supply the released
-binary. To develop the renderer itself, follow
+Output writes to `.docs-out/`. The `Documentation` workflow runs the same build
+on pull requests and deploys from the default branch. Upstream CI builds and
+caches the renderer; downstream repositories supply the released binary. To
+work on the renderer itself, see
 xref:maintain-roc-docs.adoc#maintain-the-documentation-renderer[Maintain the documentation renderer]
-for its compiler, dependencies, architecture and verification procedures.
-The action uses the shared renderer and built-in theme. Python is used by the
-independent test harness; rendering does not invoke it.
+for its Roc `0.1.0` compiler pin, dependencies, module layout and verification
+checks. The action invokes the native renderer with its built-in theme; Python
+runs only in the independent test harness.
 
 Apply xref:documentation.adoc#keep-documentation-current[the editorial review]
-to the affected chapter, README and contributor guide. Delete material without
-a current reader purpose instead of moving it to an archive chapter.
+to any chapter, README or contributor guide you touch. Delete paragraphs with
+no current reader purpose; do not move obsolete text into an archive chapter.
 
 == Explain the risk and control where they apply
 
-For a change to automation behavior, a workflow boundary or an evidence claim,
-update the relevant chapter's risk-and-control narrative. State a concrete
-failure or attack scenario, the guiding principle, the mechanism that addresses
+Whenever you change automation behavior, a workflow boundary or an evidence
+claim, update the owning chapter's risk-and-control section. Name a concrete
+failure or attack scenario, the guiding principle, the control that prevents
 it, the test or observation that verifies it, and the assumptions that remain.
-Name the affected source, compiler, artifact, target or authority when it matters.
-Explain a tradeoff in terms of that risk rather than a framework score.
+Identify the affected source, compiler, artifact, target or authority where it
+matters, and frame tradeoffs around that concrete risk.
 
-Use connected prose beside the operational guidance. Do not add a generic
-security checklist to every task or duplicate command reference material.
-Keep the explanation specific to the chapter. Update
-xref:risks-and-controls.adoc#risk-and-control-reference[the reference mapping]
-when a risk or control moves, gains another owner chapter or changes its
-verification. The reference links to the authoritative narrative instead of
-maintaining a second copy of its rules.
+Write connected prose beside the operational steps. Avoid bolting generic
+security checklists onto every task or duplicating command reference tables.
+Keep each explanation local to its chapter, and update
+xref:risks-and-controls.adoc#risk-and-control-reference[the reference index]
+when a risk or control moves, gains another owning chapter or changes
+verification. That index links to the authoritative narrative and never
+duplicates its rules.
 
-Review failures as well as the happy path. Useful regressions demonstrate that
-wrong identities, stale or incomplete evidence, unsafe paths and interrupted
-execution cannot become a pass or privileged operation. A configuration check
-establishes configuration; runtime and operational claims need corresponding
-execution or observation. Describe intended practice without asserting that
-an unimplemented utility already provides it.
+Test failure paths alongside happy paths. Useful regressions prove that wrong
+identities, stale or incomplete evidence, unsafe paths and interrupted runs
+cannot turn into passes or privileged writes. A configuration check confirms
+configuration only; runtime and operational claims need execution or
+observation evidence. Describe planned practice clearly without claiming an
+unbuilt tool already enforces it.
 
 == Investigate before expanding the model
 
-Further investigations use a scoped agent task whose outputs are a concrete
-proposal and a GitHub issue, creating or updating the appropriate issue rather
-than duplicating it. Give the agent a realistic scenario to investigate, the
-affected boundary, primary sources to consult, and existing behavior to inspect.
-Ask it to assess applicability, failure modes, cost, alternatives and residual
-assumptions, with proposed changes and acceptance evidence. Separate verified
-findings from hypotheses. Keep private vulnerability details in the private
+Run larger investigations as a scoped agent task producing a concrete proposal
+and creating or updating a single GitHub issue. Give the task a realistic
+scenario, the affected boundary, primary sources to read and existing code to
+inspect. Ask for applicability, failure modes, cost, alternatives, residual
+assumptions, proposed changes and acceptance tests, keeping verified findings
+separate from hypotheses. Keep private vulnerability details in the private
 reporting channel.
 
-Maintainers review the result before turning it into normative guidance or
-implementation. Investigation findings and implementation gaps stay in issues;
-the manual records the chosen practice and rationale. Do not create framework
-requirements, governance policy or product-specific security promises as an
-incidental outcome of an automation investigation.
+Maintainers review findings before adopting them into normative guidance or
+code. Investigation logs and open implementation gaps belong in issues; the
+manual records the chosen practice and rationale. Keep automation
+investigations scoped to shared tooling without inventing framework rules,
+governance policy or product-specific security promises.
 
 == Change a shared action
 
 Read xref:security-model.adoc#the-three-workflows[the trust model] first. It is
-normative: a change to an action's behavior or permissions keeps those
-boundaries and arrives with regression tests for them.
-Controller implementation references live beside their source, separate from
-the consumer manual.
+normative: any change to an action's behavior or permissions must preserve
+those boundaries and include regression tests. Controller implementation
+references live beside their source, separate from the consumer manual.
 
-`actions/nightly-report` and `actions/publish-release` are Roc scripts,
-`scripts/nightly_report.roc` and `scripts/publish_release.roc`, and their tests
-are `expect` tests that `blueprint run check` runs;
-xref:contributing.adoc#change-an-action-that-is-a-roc-script[Change an action that is a Roc script]
-says how they are built and tested. The documentation action invokes the native
-renderer through its shell wrapper. Other controllers and the independent test
-harnesses use Python. Python 3.10 or later and the standard library are sufficient
-for their tests:
+`actions/nightly-report` and `actions/publish-release` wrap Roc scripts
+(`scripts/nightly_report.roc` and `scripts/publish_release.roc`) tested by
+`expect` suites under `blueprint run check`; see
+xref:contributing.adoc#change-an-action-that-is-a-roc-script[Change an action that is a Roc script].
+`actions/build-docs` runs the native renderer through a thin shell wrapper.
+Other controllers and independent test harnesses use Python 3.10+ and the
+standard library:
 
 [source,sh]
 ----
 python3 -m unittest discover -s tests -v
 ----
 
-* Add regression tests for fixes and tests for new behavior, especially for
-  stale commit or run evidence, branch ownership, permissions and malformed
-  input.
-* Keep each token permission on the job that needs it.
-* Never execute candidate code in a job that can write.
-* Pin external actions and workflows to full commit SHAs. Use `$/actions/NAME`
-  for actions in this repository, inheriting the containing workflow or action's
-  immutable revision without resolving against the caller workspace.
-* Use the standard library unless an additional runtime dependency has an
+* Add regression tests for fixes and new behavior, especially stale commit or
+  run evidence, branch ownership, permissions and malformed inputs.
+* Grant each token permission only on the job that needs it.
+* Never execute candidate code in a job with write access.
+* Pin external actions and workflows to full commit SHAs. Reference actions in
+  this repository with `$/actions/NAME` so they inherit the workflow's own
+  immutable revision without reading the caller workspace.
+* Stick to the Python standard library unless a new runtime dependency has an
   explicit justification.
-* Review dependency changes and address actionable static-analysis findings.
+* Review dependency updates and address actionable static-analysis findings.
 
 == Change a script
 
-The repository's own automation is Roc scripts under `scripts/`, written as
-xref:repository.adoc#write-automation-as-roc-scripts[Write product-specific automation as Roc scripts]
-describes. With `blueprint` installed as
-xref:environment.adoc#get-the-blueprint-binary[Get `blueprint`] describes:
+Repository automation lives in Roc scripts under `scripts/`, following
+xref:repository.adoc#write-automation-as-roc-scripts[Write product-specific automation as Roc scripts].
+With `blueprint` installed (see
+xref:environment.adoc#get-the-blueprint-binary[Get `blueprint`]), run:
 
 [source,sh]
 ----
 blueprint run check
 ----
 
-It runs the `expect` tests of the modules under `scripts/src/`, checks each
-script with `roc-stable`, checks their formatting, and holds every script's
-`roc` field to the release `Blueprint.roc` names. CI runs the same task.
+That task runs `expect` tests under `scripts/src/`, checks each script with
+`roc-stable` (Roc `0.1.0`, pinned in `Blueprint.roc`), checks formatting and
+verifies every script's `roc` header pin matches `Blueprint.roc`. CI runs the
+same task.
 
-`scripts/check_settings.roc` must stay read-only. Its one request function
-states the `GET` method, and what it decides from GitHub's answers is pure
-logic in `scripts/src/Settings.roc`. A change to a check arrives with `expect`
-tests for the passing and the failing answer, and a setting that cannot be read
-is reported as unknown. CI does not run it against a repository, because that
-needs administration access; see
+`scripts/check_settings.roc` must stay read-only. Its single request function
+uses `GET`, and its decisions are pure logic in `scripts/src/Settings.roc`.
+Every check change needs `expect` tests for passing and failing API responses,
+and unreadable settings must report unknown. CI skips running it live because
+it needs repository administration access; see
 xref:settings.adoc#confirm-the-settings[Confirm the settings].
 
 [#change-an-action-that-is-a-roc-script]
 === Change an action that is a Roc script
 
-`scripts/nightly_report.roc` and `scripts/publish_release.roc` run with write
-tokens, so they are held to
+Because `scripts/nightly_report.roc` and `scripts/publish_release.roc` run with
+write tokens, they must satisfy
 xref:security-model.adoc#what-the-jobs-with-write-access-run[What the jobs with write access run]
-and to the rules for every shared action.
+plus the shared-action rules above.
 
-Every decision is in a module without effects: `scripts/src/NightlyReport.roc`,
-`scripts/src/PublishRelease.roc`, and `scripts/src/GitHub.roc` for the `gh`
-invocation and the checks the two share. A module checks the inputs into a
-plan, and then decides one step at a time: given the answer to the last
-request, it names the next request or the end. The script only carries each
-request to `gh`, or to the runner's disk, and brings the answer back.
+All decision logic lives in pure modules: `scripts/src/NightlyReport.roc`,
+`scripts/src/PublishRelease.roc` and shared `gh` helpers in
+`scripts/src/GitHub.roc`. Each module validates inputs into a plan and steps
+through decisions one response at a time, naming either the next request or the
+final result while the script executes each `gh` or disk call and returns the
+response.
 
-* A change to a validation rule, to the order of the requests, to what a
-  failure leaves behind or to an error message arrives with an `expect` test.
-  The tests drive the same step functions against a pretend repository and
-  compare the whole sequence of requests, so none of them reaches GitHub.
-* Keep the method of every request stated in `GitHub.args`, and the token out
-  of every plan, argument and message. `gh` reads it from `GH_TOKEN`.
-* A local check comes before the first request. In `PublishRelease` the local
-  steps and the requests are different types, so a step that reads GitHub
-  cannot be placed among the local checks.
-* The privileged actions invoke the sibling installer directly with their own
-  repository root as `GITHUB_WORKSPACE`. Preserve this isolation: the consumer's
-  Blueprint must never configure the privileged report or publication tools.
+* Any change to validation rules, request order, failure cleanup or error
+  messages needs an `expect` test driving the step functions against a mock
+  repository and asserting the exact request sequence offline.
+* State every HTTP method explicitly in `GitHub.args`, and keep the token out
+  of plans, arguments and messages; `gh` reads `GH_TOKEN` from the environment.
+* Run local checks before the first network call. `PublishRelease` gives local
+  checks and GitHub requests separate types so a network call cannot slip into
+  local validation.
+* Privileged actions call the sibling installer with their own repository root
+  as `GITHUB_WORKSPACE`. Keep this isolation intact so a consumer's
+  `Blueprint.roc` never configures privileged report or publish tooling.
 
-To run a script by hand, give it the environment the action gives it: the
-inputs as `INPUT_*`, the token as `GH_TOKEN`, and the runner's `GITHUB_*`
-variables. A pass with a title that no issue has only lists issues:
+To test a script manually, supply the same `INPUT_*`, `GH_TOKEN` and `GITHUB_*`
+variables the action provides. A passing probe with an unused issue title only
+lists issues:
 
 [source,sh]
 ----
@@ -176,17 +171,16 @@ GH_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=<owner>/<name> \
   blueprint run nightly-report
 ----
 
-`ci.yml` runs `actions/nightly-report` itself with those inputs, in a job whose
-token can only read issues. No job there holds a token that can write issues or
-releases, so the requests that write are covered by the `expect` tests and not
-by a run against GitHub.
+`ci.yml` runs `actions/nightly-report` with those same inputs in a job that
+holds only `issues: read`. Because no CI job holds write access to issues or
+releases, write transitions are verified by the offline `expect` tests.
 
 == Release the tools
 
-The tools release includes the action programs, `roc-policy`, `roc-docs` and
-the published-release compatibility runner. `Release tools` defines each tool's
-build targets and native acceptance matrix. To build the Linux action programs
-locally:
+A tools release packages the action programs, `roc-policy`, `roc-docs` and the
+published-release compatibility runner, all built with Roc `0.1.0`.
+`release-tools.yml` defines each tool's target matrix and native acceptance
+tests. To compile the Linux action programs locally:
 
 [source,sh]
 ----
@@ -194,29 +188,41 @@ blueprint run build-tools
 ----
 
 This writes `dist/<tool>-<system>` for `x86_64-linux` and `aarch64-linux`.
-Other utilities use their own build entrypoints; see their maintenance references.
+`release-tools.yml` also builds native macOS and `x86_64-windows` executables
+(publishing Windows binaries as `<tool>-x86_64-windows`, which Blueprint exposes
+with a `.exe` suffix on Windows). Other utilities have their own build scripts;
+see their maintenance chapters and READMEs.
 
-The workflow publishes under `tools-<version>` after read-only build jobs and
-native tests of the exact artifacts. Tests run without a checkout, Nix or build
-compiler, using the complete distributed runtime and declared external helpers.
-The dispatch-only publisher receives those files as inert bytes through
-`actions/publish-release`.
+`release-tools.yml` publishes under `tools-<version>` after read-only build
+jobs and native tests of the exact artifacts. Artifact test jobs run with no
+checkout, Nix or build compiler, exercising the exact binaries and declared
+helpers. The `build` job records the producing attempt, `build-evidence.json`
+and exact `sha256sums.txt` inventory so retries keep the producing build
+identity. The default-branch dispatch-only `publish` job holds
+`contents: write`, `id-token: write` and `attestations: write` behind the
+`release` environment, checks out only `actions/publish-release` at its own
+workflow SHA, verifies the transferred inert files against that inventory,
+attests the complete tested asset set with `actions/attest`, verifies and
+exports `tools-<version>.provenance.jsonl` (checking Sigstore verification,
+exact subject digests, workflow, source SHA, run/attempt and hosted-runner
+policy), and passes those inert files to `actions/publish-release`.
 
-A pull request builds and tests as a dry run. Before dispatching a release,
-commit its notes as `docs/releases/tools-<version>.md`; remove the source notes
-when the published release owns them.
+Pull requests run the build and native tests as a dry run (`0.0.1-dryrun`).
+Before dispatching a real release, commit its notes at
+`docs/releases/tools-<version>.md`; remove that file once the published release
+owns the notes.
 
 == Release a shared action
 
-Repositories reference an action by full commit SHA and adopt a new one through
-a Dependabot or maintainer pull request. Nothing updates them automatically.
+Consumer repositories pin actions by full commit SHA and adopt updates through
+Dependabot or maintainer pull requests; nothing updates automatically.
 
-Shared workflows and composite actions reference sibling actions with GitHub's
-`$/` syntax. The consumer's full workflow SHA fixes the complete shared
-implementation, including the installer and its checksum registry. Change the
-action, workflow and tests together; there is no separate internal pin to bump.
-External dependencies still require reviewed full SHAs. This composition targets
-GitHub.com; `$/` is not supported on GitHub Enterprise Server.
+Shared workflows and composite actions call sibling actions with GitHub's `$/`
+syntax, so a consumer's workflow SHA fixes the entire shared implementation,
+including installers and checksum registries. Update actions, workflows and
+tests in the same change (there is no internal pin to bump) while continuing to
+pin external dependencies by full SHA. Because GitHub Enterprise Server lacks
+`$/` support, this composition targets GitHub.com.
 
-Use a unique version tag for a published release, record any assigned
-vulnerability identifiers for fixes, and never move an existing tag.
+Tag every published release with a unique version, list any assigned
+vulnerability identifiers for security fixes, and never move an existing tag.

@@ -1,0 +1,50 @@
+name: Restore verified release documentation
+description: Verify selected release-document ZIP archives by identity, size and SHA-256 and restore their regular files beneath a fresh destination alongside optional working-tree documentation.
+
+inputs:
+  manifest:
+    description: Path to a JSON restore plan manifest (mutually exclusive with manifest-json)
+    default: ''
+  manifest-json:
+    description: Inline JSON restore plan manifest (mutually exclusive with manifest)
+    default: ''
+  destination:
+    description: Fresh destination directory override; defaults to the destination field in the manifest
+    default: ''
+  inventory-out:
+    description: Output path for the deterministic JSON restore inventory
+    default: ''
+  cache-dir:
+    description: Optional directory for content-addressed verified archive caching; cached bytes are rehashed before every use
+    default: ''
+  token:
+    description: Token for GitHub release metadata API requests only; archive downloads send no credential
+    default: ${{ github.token }}
+
+outputs:
+  destination:
+    description: Path to the published destination directory
+    value: ${{ steps.restore.outputs.destination }}
+  inventory:
+    description: Path to the written JSON restore inventory
+    value: ${{ steps.restore.outputs.inventory }}
+  mount-count:
+    description: Number of restored mounts recorded in the inventory
+    value: ${{ steps.restore.outputs.mount-count }}
+
+runs:
+  using: composite
+  steps:
+    - id: restore
+      name: Verify and restore release documentation
+      shell: bash
+      env:
+        INPUT_MANIFEST: ${{ inputs.manifest }}
+        INPUT_MANIFEST_JSON: ${{ inputs.manifest-json }}
+        INPUT_DESTINATION: ${{ inputs.destination }}
+        INPUT_INVENTORY_OUT: ${{ inputs.inventory-out }}
+        INPUT_CACHE_DIR: ${{ inputs.cache-dir }}
+        INPUT_TOKEN: ${{ inputs.token }}
+        HELPER: ${{ github.action_path }}/restore_release_docs.py
+        PYTHON_COMMAND: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+      run: '"$PYTHON_COMMAND" "$HELPER" --action'

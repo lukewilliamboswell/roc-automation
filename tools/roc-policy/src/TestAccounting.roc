@@ -1,3 +1,4 @@
+import HostPath
 import parser.RocSyntax
 
 ## Inventories static expects and compares runner evidence without executing it.
@@ -16,7 +17,7 @@ TestAccounting :: [].{
 	## are valid but are not separate required test entries.
 	inventory : Str, List(U8) -> Try(FileInventory, Str)
 	inventory = |path, bytes| {
-		parsed = RocSyntax.parse_bytes(bytes)
+		parsed = RocSyntax.parse_bytes(bytes, {})
 		if parsed.status != Complete or !parsed.consumed or !parsed.diagnostics.is_empty() {
 			return Err("${path}: test inventory requires a complete parse")
 		}
@@ -27,7 +28,7 @@ TestAccounting :: [].{
 			while $index < all_expects.len() and (all_expects.get($index) ?? test).start < test.start {
 				$index = $index + 1
 			}
-			before = if $index == 0 False else (all_expects.get($index - 1) ?? { ..test, line: 0 }).line == test.line
+			before = if ($index == 0) False else (all_expects.get($index - 1) ?? { ..test, line: 0 }).line == test.line
 			after = (all_expects.get($index + 1) ?? { ..test, line: 0 }).line == test.line
 			if before or after {
 				return Err("${path}:${test.line.to_str()}: multiple expect sites start on one static-test line; location evidence is ambiguous")
@@ -41,7 +42,7 @@ TestAccounting :: [].{
 	## line evidence from human output, not span receipts or compiler provenance.
 	verify_locations : FileInventory, Str, Str -> Try(List(Issue), Str)
 	verify_locations = |expected, absolute_path, output| {
-		if !absolute_path.starts_with("/") or absolute_path.contains("\n") or absolute_path.contains("\r") {
+		if !HostPath.is_absolute(absolute_path) or absolute_path.contains("\n") or absolute_path.contains("\r") {
 			return Err("location matching requires a single-line absolute source path")
 		}
 		checked = inventory(expected.path, expected.source.to_utf8())?
@@ -54,7 +55,8 @@ TestAccounting :: [].{
 		reported_total = summary_count(output)?
 		var $locations = []
 		var $total = 0.U64
-		for line in output.split_on("\n") {
+		for raw_line in output.split_on("\n") {
+			line = raw_line.drop_suffix("\r")
 			if line.starts_with("PASS: ") {
 				$total = $total + 1
 				location = line.drop_prefix("PASS: ")
@@ -65,10 +67,10 @@ TestAccounting :: [].{
 					return Err("compiler PASS location must have a positive line")
 				}
 				path = Str.join_with(parts.drop_last(1), ":")
-				if !path.starts_with("/") {
-					return Err("compiler PASS location must use an absolute path")
+				if path.is_empty() or path.contains("\r") or path.contains("\n") {
+					return Err("compiler PASS location must include a source path")
 				}
-				if path == absolute_path {
+				if HostPath.same_source(path, absolute_path, expected.path) {
 					$locations = $locations.append(number)
 				}
 			}
@@ -99,23 +101,24 @@ TestAccounting :: [].{
 	## Callers must independently enforce the compiler process exit status.
 	summary_count : Str -> Try(U64, Str)
 	summary_count = |output| {
-		if output.contains("\u(001b)") or output.split_on("\n").any(|line| line.starts_with("FAIL: ") or line.ends_with(" failed")) {
+		raw_lines = output.split_on("\n").map(|line| line.drop_suffix("\r"))
+		if output.contains("\u(001b)") or raw_lines.any(|line| line.starts_with("FAIL: ") or line.ends_with(" failed")) {
 			return Err("test summary must be uncolored and successful")
 		}
-		lines = output.split_on("\n").keep_if(|line| !line.trim().is_empty())
+		lines = raw_lines.keep_if(|line| !line.trim().is_empty())
 		summaries = lines.keep_if(|line| line.starts_with("All ("))
 		line = match summaries {
 			[one] => one
 			_ => return Err("expected exactly one Roc success summary")
 		}
-		uncached_line = if line.ends_with(" (cached)") line.drop_suffix(" (cached)") else line
+		uncached_line = if (line.ends_with(" (cached)")) line.drop_suffix(" (cached)") else line
 		parts = uncached_line.drop_prefix("All (").split_on(") tests passed in ")
 		(count_text, duration) = match parts {
 			[count, elapsed] => (count, elapsed)
 			_ => return Err("invalid Roc success summary")
 		}
 		count = decimal(count_text)?
-		elapsed = if duration.ends_with(" ms.") duration.drop_suffix(" ms.") else if duration.ends_with(" s.") duration.drop_suffix(" s.") else return Err("invalid summary duration unit")
+		elapsed = if (duration.ends_with(" ms.")) duration.drop_suffix(" ms.") else if (duration.ends_with(" s.")) duration.drop_suffix(" s.") else return Err("invalid summary duration unit")
 		components = elapsed.split_on(".")
 		if components.is_empty() or components.len() > 2 or !components.all(|part| !part.is_empty() and part.to_utf8().all(|byte| byte >= 48 and byte <= 57)) {
 			return Err("invalid summary duration")
@@ -181,4 +184,4 @@ with_lines = |bytes, tests| {
 	$out
 }
 
-compare = |a, b| if a < b Before else if a > b After else Same
+compare = |a, b| if (a < b) Before else if (a > b) After else Same

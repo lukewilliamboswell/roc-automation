@@ -1,12 +1,12 @@
 app [main!] {
-	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.25.0/CZsY7tYZwR3rj9kYbpaCfxki2yVAaRL8bBwMLvB2xkbA.tar.zst",
-	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/2.1.0-rc.1/6dvNG3Q2mx53i4YPJN2ZGK98WdXnBMMuceAmDsCq7BEd.tar.zst",
+	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/7.0.0/AQYo9jyEyvvZDqbburZzjF2v1H2Ei1PSsipXYeQypWyh.tar.zst",
 }
 import parser.RocSyntax
 import src/PublicDocs
 main! = |_| Ok({})
 
-issues = |path, source| PublicDocs.check(path, RocSyntax.parse_str(source))
+issues = |path, source| PublicDocs.check(path, RocSyntax.parse_str(source, {}))
 expect issues("Thing.roc", "## A thing.\nThing := [].{\n## Returns one.\none : U64\none = 1\n}\nhelper = 2").is_empty()
 expect issues("Thing.roc", "Thing :: [].{\none : U64\none = 1\n}").len() == 2
 expect issues("Thing.roc", "## Type\nThing := [].{\n## Nested\nNested := [].{\nmethod = 1\n}\n}").len() == 1

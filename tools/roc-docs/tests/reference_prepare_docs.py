@@ -586,12 +586,12 @@ def prepare_docs(workspace, docs_directory='docs', entrypoint='index.adoc', outp
     for name, content in outputs.items():
         path = output / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
+        path.write_text(content, encoding='utf-8', newline='')
     for name, content in payloads.items():
         path = output / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-    (output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    (output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8', newline='')
     return manifest
 
 

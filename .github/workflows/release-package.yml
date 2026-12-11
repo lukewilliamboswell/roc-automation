@@ -57,6 +57,22 @@ on:
         description: Blueprint or Kai task that writes generated manual sources before rendering, given RELEASE_VERSION and BUNDLE_URL; empty skips it
         type: string
         default: ''
+      platform-build-task:
+        description: Blueprint or Kai task that builds the platform host(s) and writes the platform bundle into platform-bundle-dir; empty for pure packages
+        type: string
+        default: ''
+      platform-bundle-dir:
+        description: Relative directory where platform-build-task writes the platform bundle, passed to release-package build --platform-bundle; must be set with platform-build-task
+        type: string
+        default: ''
+      builder-runner:
+        description: Hosted runner for the read-only build job (ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, or windows-2025)
+        type: string
+        default: ubuntu-24.04
+      test-runners:
+        description: 'JSON array of 1 to 5 distinct hosted runners from the supported allowlist that each test the exact built release archive'
+        type: string
+        default: '["ubuntu-24.04"]'
     outputs:
       version:
         description: The version built and tested, 0.0.1-dryrun for a dry run
@@ -78,15 +94,48 @@ defaults:
     shell: bash
 
 jobs:
+  plan:
+    name: Validate release plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      builder-runner: ${{ steps.plan.outputs.builder-runner }}
+      test-runners: ${{ steps.plan.outputs.test-runners }}
+      platform-build-task: ${{ steps.plan.outputs.platform-build-task }}
+      platform-bundle-dir: ${{ steps.plan.outputs.platform-bundle-dir }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .roc-automation
+          sparse-checkout: actions/publish-release
+          persist-credentials: false
+
+      - id: plan
+        name: Validate runner allowlist and platform bundle inputs
+        env:
+          INPUT_BUILDER_RUNNER: ${{ inputs.builder-runner }}
+          INPUT_TEST_RUNNERS: ${{ inputs.test-runners }}
+          INPUT_PLATFORM_BUILD_TASK: ${{ inputs.platform-build-task }}
+          INPUT_PLATFORM_BUNDLE_DIR: ${{ inputs.platform-bundle-dir }}
+        run: python3 .roc-automation/actions/publish-release/release_package_plan.py plan
+
   build:
     name: Build and test the source
-    runs-on: ubuntu-24.04
+    needs: plan
+    runs-on: ${{ needs.plan.outputs.builder-runner }}
     timeout-minutes: ${{ inputs.build-timeout-minutes }}
     permissions:
       contents: read
+    env:
+      PYTHON_COMMAND: ${{ startsWith(needs.plan.outputs.builder-runner, 'windows-') && 'python' || 'python3' }}
     outputs:
       version: ${{ steps.request.outputs.version }}
       prerelease: ${{ steps.request.outputs.prerelease }}
+      build-attempt: ${{ steps.request.outputs.run-attempt }}
+      test-runners: ${{ needs.plan.outputs.test-runners }}
       nightly: ${{ steps.nightly.outputs.tag }}
       assets: ${{ steps.assets.outputs.list }}
       sbom-subjects: ${{ steps.build.outputs.bundles }}
@@ -117,7 +166,7 @@ jobs:
             *-*) prerelease=true ;;
             *) prerelease=false ;;
           esac
-          printf 'version=%s\nprerelease=%s\n' "$version" "$prerelease" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\nprerelease=%s\nrun-attempt=%s\n' "$version" "$prerelease" "${GITHUB_RUN_ATTEMPT:-1}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -156,7 +205,7 @@ jobs:
 
       - id: tool
         name: Select Blueprint or Kai
-        run: python3 .roc-automation/actions/setup-kai/setup_kai.py tool .
+        run: '"$PYTHON_COMMAND" .roc-automation/actions/setup-kai/setup_kai.py tool .'
 
       # Blueprint or Kai provisions the release-package utility the
       # repository's lock names, and every other locked tool, as it does for a
@@ -178,8 +227,7 @@ jobs:
           SETUP: ${{ inputs.setup-command }}
         run: |
           set -euo pipefail
-          mapfile -t argv < <(jq -er '.[]' <<< "$SETUP")
-          "${argv[@]}"
+          "$PYTHON_COMMAND" -c 'import json, os, subprocess; argv = json.loads(os.environ["SETUP"]); assert isinstance(argv, list) and argv and all(isinstance(x, str) and x for x in argv); subprocess.run(argv, check=True)'
 
       - name: Check the package
         if: inputs.check-task != ''
@@ -197,6 +245,15 @@ jobs:
           TOOL: ${{ steps.tool.outputs.tool }}
         run: '"$TOOL" run release-package -- check-version "$VERSION"'
 
+      - name: Build the platform host and bundle
+        if: needs.plan.outputs.platform-build-task != ''
+        env:
+          TOOL: ${{ steps.tool.outputs.tool }}
+          TASK: ${{ needs.plan.outputs.platform-build-task }}
+          PLATFORM_BUNDLE_DIR: ${{ needs.plan.outputs.platform-bundle-dir }}
+          RELEASE_VERSION: ${{ steps.request.outputs.version }}
+        run: '"$TOOL" run "$TASK"'
+
       - name: Test the examples against the working tree
         env:
           RP_DIRECTORY: ${{ runner.temp }}/release-package
@@ -211,8 +268,15 @@ jobs:
           RP_REPOSITORY: ${{ github.repository }}
           RP_AUTOMATION: ${{ job.workflow_repository }}@${{ job.workflow_sha }}
           VERSION: ${{ steps.request.outputs.version }}
+          PLATFORM_BUNDLE_DIR: ${{ needs.plan.outputs.platform-bundle-dir }}
           TOOL: ${{ steps.tool.outputs.tool }}
-        run: '"$TOOL" run release-package -- build "$VERSION"'
+        run: |
+          set -euo pipefail
+          if [ -n "$PLATFORM_BUNDLE_DIR" ]; then
+            "$TOOL" run release-package -- build "$VERSION" --platform-bundle "$PLATFORM_BUNDLE_DIR"
+          else
+            "$TOOL" run release-package -- build "$VERSION"
+          fi
 
       - name: Prepare the reviewed SBOM composition
         if: inputs.sbom-author != '' && inputs.sbom-task != ''
@@ -343,17 +407,23 @@ jobs:
           retention-days: 7
 
   test:
-    name: Test the release candidate
+    name: Test the release candidate (${{ matrix.runner }})
     needs: build
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.build.outputs.test-runners) }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
+    env:
+      PYTHON_COMMAND: ${{ startsWith(matrix.runner, 'windows-') && 'python' || 'python3' }}
     steps:
       # The candidate files are tested as the exact bytes that would be
       # published. The repository is checked out only for its Blueprint or Kai
       # configuration, which provisions the locked utility; no package source
-      # is built or run.
+      # or platform host is built or run.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -372,7 +442,7 @@ jobs:
 
       - id: tool
         name: Select Blueprint or Kai
-        run: python3 .roc-automation/actions/setup-kai/setup_kai.py tool .
+        run: '"$PYTHON_COMMAND" .roc-automation/actions/setup-kai/setup_kai.py tool .'
 
       - name: Install Blueprint
         if: steps.tool.outputs.tool == 'blueprint'
@@ -397,8 +467,7 @@ jobs:
           SETUP: ${{ inputs.setup-command }}
         run: |
           set -euo pipefail
-          mapfile -t argv < <(jq -er '.[]' <<< "$SETUP")
-          "${argv[@]}"
+          "$PYTHON_COMMAND" -c 'import json, os, subprocess; argv = json.loads(os.environ["SETUP"]); assert isinstance(argv, list) and argv and all(isinstance(x, str) and x for x in argv); subprocess.run(argv, check=True)'
 
       # The archived examples name the release URLs of the bundles, which do not
       # exist yet: the bundles are served from a loopback address in their place.
@@ -409,11 +478,27 @@ jobs:
           TOOL: ${{ steps.tool.outputs.tool }}
         run: '"$TOOL" run release-package -- test-archive'
 
+      - name: Record native test receipt
+        env:
+          INPUT_RECEIPT_PATH: ${{ runner.temp }}/release-test-result/result-${{ matrix.runner }}.json
+          INPUT_RUNNER: ${{ matrix.runner }}
+          INPUT_BUILD_ATTEMPT: ${{ needs.build.outputs.build-attempt }}
+          INPUT_VERSION: ${{ needs.build.outputs.version }}
+        run: '"$PYTHON_COMMAND" .roc-automation/actions/publish-release/release_package_plan.py record-test'
+
+      - name: Upload native test receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-test-result-${{ matrix.runner }}
+          path: ${{ runner.temp }}/release-test-result/result-${{ matrix.runner }}.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Retain command logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-test-logs
+          name: release-test-logs-${{ matrix.runner }}
           path: ${{ runner.temp }}/release-package/
           if-no-files-found: ignore
           retention-days: 7
@@ -421,7 +506,7 @@ jobs:
   publish:
     name: Publish the release
     needs: [build, test]
-    if: inputs.version != ''
+    if: inputs.version != '' && github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
@@ -444,6 +529,20 @@ jobs:
         with:
           name: release-candidate
           path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-test-result-*
+          merge-multiple: true
+          path: test-results
+
+      - name: Verify complete native test matrix
+        env:
+          INPUT_RESULTS_DIR: test-results
+          INPUT_TEST_RUNNERS: ${{ needs.build.outputs.test-runners }}
+          INPUT_BUILD_ATTEMPT: ${{ needs.build.outputs.build-attempt }}
+          INPUT_VERSION: ${{ needs.build.outputs.version }}
+        run: python3 .roc-automation/actions/publish-release/release_package_plan.py verify-matrix
 
       - name: Verify transferred SBOM subject and sidecar bindings
         if: inputs.sbom-author != ''

@@ -93,6 +93,26 @@
     "source_invocation": "roc-run-direct-v1",
     "payload_mib": 16
   },
+  "0.15.0": {
+    "url": "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/roc-blueprint-sbom-6qVbnefn9PSgtrn36qhXpdkbvhfSPAKGP1o3Nan9N2ih.tar.zst",
+    "compiler": "nightly-2026-12-09-43f9ac8",
+    "generator": "Tool: blueprint-sbom-0.15.0",
+    "binaries": {
+      "x86_64-linux": "6aa5ab2f3d73e44a839ea6550bb1e2b8e634c14be188ded038ba4c5c93d34402",
+      "aarch64-linux": "a3ffda1608057d07feed5cc5f2d870a78d233019abab762f71e43dc5a9fd9fa2",
+      "aarch64-darwin": "878050bcb10129e0917cf656f76c6a847b46ae449433e33819b49a76562f2a1e",
+      "x86_64-darwin": "d578173938961dd8e35c4558675af326f07bb03069a02a8c0daed8e289b5f83a",
+      "x86_64-windows": "9e5012f08a894bac644976a5a8fc1a4551de6840074a18d57111c3e889dd0388"
+    },
+    "features": [
+      "members",
+      "manifest",
+      "complete-manifest"
+    ],
+    "profile": "blueprint-spdx-3.0-v2",
+    "source_invocation": "roc-run-direct-v1",
+    "payload_mib": 16
+  },
   "kai": {
     "0.0.12": {
       "plugin": "https://github.com/thebrandonlucas/kai/releases/download/v0.0.12/sbom-HzyZunZdK6VM3Ve3WK2cVtnFtRcTH6qUU6T65ZNG17TF.tar.zst",

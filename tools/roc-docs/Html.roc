@@ -29,8 +29,8 @@ Html :: [].{
 	}
 
 	plain : List(Markdown.Inline) -> Str
-	plain = |inlines| Str.join_with(
-		inlines.map(
+	plain = |items| Str.join_with(
+		items.map(
 			|inline| match inline {
 				Text(text) | InlineCode(text) => text
 				Strong(children) | Emphasis(children) | Strikethrough(children) => plain(children)
@@ -123,11 +123,11 @@ Html :: [].{
 		Ok($result)
 	}
 
-	source = |language, source| {
+	source = |language, code| {
 		Str.join_with(
-			CodeHighlight.highlight(language, source).map(
+			CodeHighlight.highlight(language, code).map(
 				|span| {
-					text = escape(SyntaxHighlight.text(source, span))
+					text = escape(SyntaxHighlight.text(code, span))
 					if (span.category == Trivia) text else "<span class=\"syntax-${SyntaxHighlight.name(span.category)}\">${text}</span>"
 				},
 			),
@@ -290,9 +290,10 @@ Html :: [].{
 		}
 		version = if (metadata.version.is_empty()) "" else "<span id=\"${version_id}\">${escape(metadata.version)}</span>"
 		author = if (metadata.author.is_empty()) "" else "<span id=\"${author_id}\">${escape(metadata.author)}</span>"
+		repository = if (metadata.repository_url.is_empty()) "" else "<a href=\"${escape(metadata.repository_url)}\">Source repository</a>"
 		description = if (remark == "") "" else "<span id=\"${remark_id}\">${escape(remark)}</span>"
 		navigation = if (selected.is_empty()) "" else "<nav id=\"${toc_id}\" class=\"toc\" aria-label=\"Contents\"><details open><summary id=\"${toc_title_id}\">Contents</summary><ul>${toc(selected)}</ul></details></nav>"
-		"<!doctype html><html lang=\"${escape(metadata.language)}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>${escape($page_title)}</title><style>${stylesheet}${highlight_styles()}</style></head><body class=\"${if (selected.is_empty()) "no-toc" else "with-toc"}\"><a class=\"skip-link\" href=\"#${main_id}\">Skip to content</a><header id=\"${header_id}\">${$title}<div class=\"metadata\">${author}${version}${description}<a href=\"${escape(metadata.pdf_filename)}\">Download PDF</a></div></header>${navigation}<main id=\"${main_id}\" tabindex=\"-1\">${$body}</main><footer id=\"${footer_id}\"><span id=\"${footer_text_id}\">${escape(metadata.author)}</span></footer><script>${behavior}</script></body></html>"
+		"<!doctype html><html lang=\"${escape(metadata.language)}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>${escape($page_title)}</title><style>${stylesheet}${highlight_styles()}</style></head><body class=\"${if (selected.is_empty()) "no-toc" else "with-toc"}\"><a class=\"skip-link\" href=\"#${main_id}\">Skip to content</a><header id=\"${header_id}\">${$title}<div class=\"metadata\">${author}${version}${description}<a href=\"${escape(metadata.pdf_filename)}\">Download PDF</a>${repository}</div></header>${navigation}<main id=\"${main_id}\" tabindex=\"-1\">${$body}</main><footer id=\"${footer_id}\"><span id=\"${footer_text_id}\">${escape(metadata.author)}</span></footer><script>${behavior}</script></body></html>"
 	}
 
 	chrome_id = |base, body| {

@@ -42,7 +42,8 @@ class NativeActionShellTests(unittest.TestCase):
             "--pdf-filename", "manual.pdf", "--docs-version", "v1",
             "--pdf-image-dpi", "144", "--title", "Title $(touch sentinel)",
             "--author", "Author", "--language", "en", "--api-entrypoint", "",
-            "--roc-command", "roc", "--site-url", "https://example.com/manual/", "--markdown", "true",
+            "--roc-command", "roc", "--site-url", "https://example.com/manual/",
+            "--repository-url", "https://github.com/owner/project", "--markdown", "true",
         ]
         result = self.invoke(*arguments)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -78,7 +79,7 @@ class NativeActionShellTests(unittest.TestCase):
     def test_invalid_options_and_missing_values_do_not_execute_engine(self):
         for arguments in (("--backend", "legacy"), ("--backend", "roc"),
                           ("--theme-directory", "theme"), ("--renderer-binary",),
-                          ("--workspace",), ("--unexpected", "x"), ("--markdown",),
+                          ("--workspace",), ("--repository-url",), ("--unexpected", "x"), ("--markdown",),
                           ("--markdown", "yes"), ("--markdown", "true", "--markdown", "false")):
             with self.subTest(arguments=arguments):
                 result = self.invoke(*arguments)

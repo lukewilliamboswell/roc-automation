@@ -27,13 +27,13 @@ PolicyPlan :: [].{
 			return Err("schema_version must be 1 or 2")
 		}
 		roots = paths(required(fields, "roots")?)?
-		test_roots = if contains_key(fields, "test_roots") paths(required(fields, "test_roots")?)? else roots
+		test_roots = if (contains_key(fields, "test_roots")) paths(required(fields, "test_roots")?)? else roots
 		test_main = optional_string(fields, "test_main", "")?
 		if test_main != "" and !PolicyConfig.safe_path(test_main) {
 			return Err("test_main must be a safe relative path")
 		}
 		exclude = optional_globs(fields, "exclude", [])?
-		max_warnings = if contains_key(fields, "max_warnings") integer(required(fields, "max_warnings")?)? else 18446744073709551615
+		max_warnings = if (contains_key(fields, "max_warnings")) integer(required(fields, "max_warnings")?)? else 18446744073709551615
 		var $profiles = []
 		if contains_key(fields, "profiles") {
 			profile_entries = items(required(fields, "profiles")?)?
@@ -50,7 +50,7 @@ PolicyPlan :: [].{
 				path = optional_string(f, "path", "")?
 				definition_name = optional_string(f, "definition", "profile")?
 				sha256 = optional_string(f, "sha256", "")?
-				profile_version = if contains_key(f, "version") integer(required(f, "version")?)? else 0
+				profile_version = if (contains_key(f, "version")) integer(required(f, "version")?)? else 0
 				if builtin != "" {
 					if !valid_id(builtin) or profile_version == 0 or contains_key(f, "path") or contains_key(f, "definition") or contains_key(f, "sha256") {
 						return Err("builtin profiles require builtin and a positive version only")
@@ -63,7 +63,7 @@ PolicyPlan :: [].{
 				$profiles = $profiles.append({ name, builtin, version: profile_version, path, definition: definition_name, sha256 })
 			}
 		}
-		rules = if contains_key(fields, "rules") decode_rules(required(fields, "rules")?, "local:${definition}")? else []
+		rules = if (contains_key(fields, "rules")) decode_rules(required(fields, "rules")?, "local:${definition}")? else []
 		var $overrides = []
 		if contains_key(fields, "overrides") {
 			override_entries = items(required(fields, "overrides")?)?
@@ -109,7 +109,7 @@ PolicyPlan :: [].{
 				Ok(found) => found
 				Err(_) => return Err("missing profile source ${descriptor.name}")
 			}
-			normalized = if descriptor.builtin != "" { ..entry.profile, sha256: descriptor.sha256 } else entry.profile
+			normalized = if (descriptor.builtin != "") { ..entry.profile, sha256: descriptor.sha256 } else entry.profile
 			if normalized != descriptor {
 				return Err("loaded profile descriptor does not match")
 			}
@@ -118,7 +118,7 @@ PolicyPlan :: [].{
 			if integer(required(f, "schema_version")?)? != 2 {
 				return Err("profiles require schema_version 2")
 			}
-			origin = if descriptor.builtin != "" "builtin:${descriptor.builtin}@${descriptor.version.to_str()}#${entry.profile.sha256}" else "${descriptor.path}@${descriptor.sha256}"
+			origin = if (descriptor.builtin != "") "builtin:${descriptor.builtin}@${descriptor.version.to_str()}#${entry.profile.sha256}" else "${descriptor.path}@${descriptor.sha256}"
 			profile_rules = required(f, "rules")?
 			if items(profile_rules)?.len() + $rules.len() + plan.rules.len() > 10000 {
 				return Err("at most 10000 final rules are supported")
@@ -206,7 +206,7 @@ evaluate = |source, definition| match ConstantData.evaluate(source, definition) 
 
 object : ConstantData.Value, List(Str) -> Try(List((Str, ConstantData.Value)), Str)
 object = |value, allowed| match ConstantData.unwrap(value).kind {
-	Record(fields) => if fields.all(|(k, _)| allowed.contains(k)) Ok(fields) else Err("unknown configuration field")
+	Record(fields) => if (fields.all(|(k, _)| allowed.contains(k))) Ok(fields) else Err("unknown configuration field")
 	_ => Err("expected a record")
 }
 
@@ -253,13 +253,13 @@ strings = |v| {
 }
 
 optional_string : List((Str, ConstantData.Value)), Str, Str -> Try(Str, Str)
-optional_string = |f, k, d| if contains_key(f, k) string(required(f, k)?) else Ok(d)
+optional_string = |f, k, d| if (contains_key(f, k)) string(required(f, k)?) else Ok(d)
 
 optional_bool : List((Str, ConstantData.Value)), Str, Bool -> Try(Bool, Str)
-optional_bool = |f, k, d| if contains_key(f, k) boolean(required(f, k)?) else Ok(d)
+optional_bool = |f, k, d| if (contains_key(f, k)) boolean(required(f, k)?) else Ok(d)
 
 fold : Str -> Str
-fold = |s| Str.from_utf8_lossy(s.to_utf8().map(|b| if b >= 'A' and b <= 'Z' b + 32 else b))
+fold = |s| Str.from_utf8_lossy(s.to_utf8().map(|b| if (b >= 'A' and b <= 'Z') b + 32 else b))
 
 valid_id : Str -> Bool
 valid_id = |s| !s.is_empty() and s.split_on("/").all(|part| !part.is_empty() and part != "." and part != ".." and part.to_utf8().all(|b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or (b >= '0' and b <= '9') or b == '-' or b == '_' or b == '.'))
@@ -267,7 +267,7 @@ valid_id = |s| !s.is_empty() and s.split_on("/").all(|part| !part.is_empty() and
 paths : ConstantData.Value -> Try(List(Str), Str)
 paths = |v| {
 	xs = strings(v)?
-	if xs.is_empty() or !xs.all(PolicyConfig.safe_path) Err("roots must be nonempty safe relative paths") else Ok(xs)
+	if (xs.is_empty() or !xs.all(PolicyConfig.safe_path)) Err("roots must be nonempty safe relative paths") else Ok(xs)
 }
 
 globs : ConstantData.Value -> Try(List(Str), Str)
@@ -276,11 +276,11 @@ globs = |v| {
 	for x in xs {
 		_ok = PathGlob.validate(x)?
 	}
-	if xs.any(|x| xs.keep_if(|y| y == x).len() > 1) Err("duplicate glob") else Ok(xs)
+	if (xs.any(|x| xs.keep_if(|y| y == x).len() > 1)) Err("duplicate glob") else Ok(xs)
 }
 
 optional_globs : List((Str, ConstantData.Value)), Str, List(Str) -> Try(List(Str), Str)
-optional_globs = |f, k, d| if contains_key(f, k) globs(required(f, k)?) else Ok(d)
+optional_globs = |f, k, d| if (contains_key(f, k)) globs(required(f, k)?) else Ok(d)
 
 level : ConstantData.Value -> Try([Off, Warning, Error], Str)
 level = |v| match ConstantData.unwrap(v).kind {
@@ -376,7 +376,7 @@ decode_rules = |v, origin| {
 			return Err("missing required rule option")
 		}
 		legacy = { kind, scope: "", name: "roc", value: "", channels: [Comments, Identifiers, Prose], allow: [], accepted_identifiers: [], words: [] }
-		rule = { id, legacy, include: optional_globs(f, "include", ["**"])?, exclude: optional_globs(f, "exclude", [])?, level: if contains_key(f, "level") level(required(f, "level")?)? else Error, require_match: optional_bool(f, "require_match", True)?, origin, trace: [origin] }
+		rule = { id, legacy, include: optional_globs(f, "include", ["**"])?, exclude: optional_globs(f, "exclude", [])?, level: if (contains_key(f, "level")) level(required(f, "level")?)? else Error, require_match: optional_bool(f, "require_match", True)?, origin, trace: [origin] }
 		changes = f.keep_if(|(k, _)| !["id", "kind", "include", "exclude", "level", "require_match"].contains(k))
 		$out = $out.append(validate_rule(apply_fields(rule, changes, False)?)?)
 	}
@@ -413,10 +413,10 @@ apply_fields = |rule, changes, operations| {
 				$r = { ..$r, require_match: boolean(value)? }
 			}
 			"include" => {
-				$r = { ..$r, include: if operations update_strings($r.include, value, False, True)? else globs(value)? }
+				$r = { ..$r, include: if (operations) update_strings($r.include, value, False, True)? else globs(value)? }
 			}
 			"exclude" => {
-				$r = { ..$r, exclude: if operations update_strings($r.exclude, value, False, True)? else globs(value)? }
+				$r = { ..$r, exclude: if (operations) update_strings($r.exclude, value, False, True)? else globs(value)? }
 			}
 			"name" | "phrase" => {
 				$leaf = { ..$leaf, name: string(value)? }
@@ -425,14 +425,14 @@ apply_fields = |rule, changes, operations| {
 				$leaf = { ..$leaf, value: string(value)? }
 			}
 			"accepted_words" => {
-				accepted = if operations update_strings($leaf.allow, value, True, False)? else words(value)?
+				accepted = if (operations) update_strings($leaf.allow, value, True, False)? else words(value)?
 				if !accepted.all(|word| word.to_utf8().all(word_byte)) {
 					return Err("accepted_words entries must be single word components; use accepted_identifiers for whole identifiers")
 				}
 				$leaf = { ..$leaf, allow: accepted }
 			}
 			"accepted_identifiers" => {
-				$leaf = { ..$leaf, accepted_identifiers: if operations update_strings($leaf.accepted_identifiers, value, True, False)? else words(value)? }
+				$leaf = { ..$leaf, accepted_identifiers: if (operations) update_strings($leaf.accepted_identifiers, value, True, False)? else words(value)? }
 			}
 			"channels" => {
 				if operations {
@@ -440,8 +440,8 @@ apply_fields = |rule, changes, operations| {
 					if contains_key(f, "replace") {
 						$leaf = { ..$leaf, channels: channels(required(f, "replace")?)? }
 					} else {
-						add = if contains_key(f, "add") channels(required(f, "add")?)? else []
-						remove = if contains_key(f, "remove") channels(required(f, "remove")?)? else []
+						add = if (contains_key(f, "add")) channels(required(f, "add")?)? else []
+						remove = if (contains_key(f, "remove")) channels(required(f, "remove")?)? else []
 						if add.any(|x| remove.contains(x)) {
 							return Err("contradictory channel operations")
 						}
@@ -464,8 +464,8 @@ apply_fields = |rule, changes, operations| {
 					if contains_key(f, "replace") {
 						$leaf = { ..$leaf, words: corrections(required(f, "replace")?)? }
 					} else {
-						add = if contains_key(f, "add") corrections(required(f, "add")?)? else []
-						remove = if contains_key(f, "remove") words(required(f, "remove")?)?.map(fold) else []
+						add = if (contains_key(f, "add")) corrections(required(f, "add")?)? else []
+						remove = if (contains_key(f, "remove")) words(required(f, "remove")?)?.map(fold) else []
 						if add.any(|(k, _)| remove.contains(fold(k))) {
 							return Err("contradictory correction operations")
 						}
@@ -492,18 +492,18 @@ apply_fields = |rule, changes, operations| {
 operation : ConstantData.Value -> Try(List((Str, ConstantData.Value)), Str)
 operation = |v| {
 	f = object(v, ["replace", "add", "remove"])?
-	if f.is_empty() or (contains_key(f, "replace") and f.len() != 1) Err("collection operations require replace or add/remove") else Ok(f)
+	if (f.is_empty() or (contains_key(f, "replace") and f.len() != 1)) Err("collection operations require replace or add/remove") else Ok(f)
 }
 
 update_strings : List(Str), ConstantData.Value, Bool, Bool -> Try(List(Str), Str)
 update_strings = |current, v, folded, is_glob| {
 	f = operation(v)?
 	if contains_key(f, "replace") {
-		return if is_glob globs(required(f, "replace")?) else words(required(f, "replace")?)
+		return if (is_glob) globs(required(f, "replace")?) else words(required(f, "replace")?)
 	}
-	add = if contains_key(f, "add") (if is_glob globs(required(f, "add")?)? else words(required(f, "add")?)?) else []
-	remove = if contains_key(f, "remove") (if is_glob globs(required(f, "remove")?)? else words(required(f, "remove")?)?) else []
-	normalized = |s| if folded fold(s) else s
+	add = if (contains_key(f, "add")) (if (is_glob) globs(required(f, "add")?)? else words(required(f, "add")?)?) else []
+	remove = if (contains_key(f, "remove")) (if (is_glob) globs(required(f, "remove")?)? else words(required(f, "remove")?)?) else []
+	normalized = |s| if (folded) fold(s) else s
 	if add.any(|s| remove.any(|r| normalized(s) == normalized(r))) {
 		return Err("contradictory collection operations")
 	}

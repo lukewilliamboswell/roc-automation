@@ -1,32 +1,37 @@
 = Roc policy utility
 
-`roc-policy` checks repository-specific source policies without installing a Roc
-compiler, Git, Python or Nix at runtime. Configuration lives in `Blueprint.roc`;
-local constant references and record field access keep facts in one place.
-Schema 2 composes embedded or digest-pinned offline profiles with named rules,
-ordered overrides, exclusions and severity. `explain-config --path` shows effective
-settings and provenance; `list-profiles` lists embedded defaults.
-The separate `run-tests` command explicitly requires and invokes a supplied Roc
-compiler. Source checks and inventory discovery never execute project code.
-Test accounting uses native verbose PASS locations and accepts normal cached
-results; it does not audit a separate CI entrypoint or promise native test IDs.
+`roc-policy` checks repository source policies and compiler pins without
+requiring a Roc compiler, Git, Python or Nix at runtime. Policy configuration
+lives in `Blueprint.roc`, using local constant references and field access to
+keep facts in one place. Schema 2 composes embedded or digest-pinned offline
+profiles with named rules, ordered overrides, exclusions and severity.
+`check-pins` validates script shebangs, compiler pins, `RocPackages` URLs and
+legacy pin files directly from `Blueprint.roc` without a `repository_policy`
+block. `explain-config --path` shows effective settings and override traces;
+`list-profiles` lists embedded defaults.
 
-See `docs/policy.adoc` for the configuration, commands, supported analysis and
-execution-evidence contracts. `src/ConstantData.roc` has no policy, CLI or I/O
-dependencies; `src/ConstantData.adoc` documents its supported subset.
+`check`, `check-pins` and `manifest` never execute project code. The separate
+`run-tests` command explicitly requires a supplied Roc compiler, checks native
+verbose `PASS` locations and accepts normal cached results; it verifies static
+expectation lines without auditing external CI entrypoints or providing native
+test IDs.
+
+See `docs/policy.adoc` for configuration, commands, analysis rules and
+test-accounting contracts. `src/ConstantData.roc` has no policy, CLI or I/O
+dependencies; `src/ConstantData.adoc` documents its supported data subset.
 
 == Develop
 
-Use nightly `nightly-2026-10-15-38e6c42`, independently of this repository's
-controller-tooling compiler. From the repository root:
+Use Roc `0.1.0` from the repository root:
 
 [source,sh]
 ----
-export ROC=/path/to/nightly-2026-10-15-38e6c42/roc
+export ROC=/path/to/roc-0.1.0/roc
 export ROC_CACHE_DIR=/tmp/roc-policy-cache
 "$ROC" check tools/roc-policy/main.roc
+"$ROC" fmt --check tools/roc-policy
 python3 tools/roc-policy/vendor/typos/verify.py
-for suite in constants public_docs text_policy typo_data test_accounting path_glob sha256 embedded_profiles policy_plan; do
+for suite in constants public_docs text_policy typo_data test_accounting path_glob sha256 embedded_profiles policy_plan compiler_pins; do
     "$ROC" test "tools/roc-policy/test_$suite.roc"
 done
 "$ROC" tools/roc-policy/build.roc -- aarch64-darwin
@@ -34,17 +39,21 @@ ROC_POLICY_BINARY="$PWD/dist/roc-policy-aarch64-darwin" \
 ROC_POLICY_TEST_COMPILER="$ROC" python3 tools/roc-policy/tests/test_cli.py -v
 ----
 
-The optional build argument chooses `x86_64-linux`, `aarch64-linux` or
-`aarch64-darwin`; without it all targets are built. Linux targets link statically
-with musl. The build script does not publish. The source-free Python test harness
-uses the standard library and passes a nonexistent PATH to utility invocations.
-Only its optional real-compiler tests require `ROC_POLICY_TEST_COMPILER`.
+The optional build argument chooses `x86_64-linux`, `aarch64-linux`,
+`aarch64-darwin` or `x86_64-windows`; omitting it builds all four targets. On
+Windows, run the commands in Git Bash with `python` instead of `python3`; the
+build writes `dist/roc-policy-x86_64-windows.exe`, which the tools release
+publishes as `roc-policy-x86_64-windows`. Linux binaries link statically with
+musl. The build script never publishes. The source-free Python test harness uses
+only the standard library and runs the utility with a nonexistent `PATH`; only
+its optional real-compiler tests need `ROC_POLICY_TEST_COMPILER`.
 
-The tools release workflow builds on native target runners, runs module tests,
-and tests each exact final artifact in a separate job without checkout, compiler
-or Nix installation. The existing privileged publisher consumes only artifacts.
+`release-tools.yml` builds on native target runners, runs every module test
+suite, tests each exact final artifact in a separate job with no checkout,
+compiler or Nix, and lets the privileged publish job attest and export
+`tools-<version>.provenance.jsonl` before publishing the inert assets.
 
 The spelling correction CSV is pinned and embedded at compile time. See
-`vendor/typos/PROVENANCE.adoc` for its source, license, digest and update process.
-`roc-policy --licenses` prints the embedded MIT notice, including from a binary
-distributed without the source tree.
+`vendor/typos/PROVENANCE.adoc` for its source, license, digest and update
+procedure. `roc-policy --licenses` prints the embedded MIT notice from any
+standalone binary.

@@ -38,7 +38,21 @@ BuildFiles :: [].{
 		Ok(bytes)
 	}
 	list! : Path => Try(List(Entry), Str)
-	list! = |root| walk!(root, root, 0, [])
+	list! = |root| walk!(root, "", 0, [])
+
+	## Windows canonical paths are verbatim (\\?\C:\...), where "/" is not a
+	## separator. A drive or UNC path with "/" separators joins on every system.
+	portable : Path -> Try(Path, Str)
+	portable = |path| {
+		text = Path.to_str(path).map_err(|_| "paths must be valid UTF-8")?
+		if text.starts_with("\\\\?\\UNC\\") {
+			Ok(Path.utf8("//${Str.join_with(text.drop_prefix("\\\\?\\UNC\\").split_on("\\"), "/")}"))
+		} else if text.starts_with("\\\\?\\") {
+			Ok(Path.utf8(Str.join_with(text.drop_prefix("\\\\?\\").split_on("\\"), "/")))
+		} else {
+			Ok(path)
+		}
+	}
 	copy! : Path, Path => Try({}, Str)
 	copy! = |source, target| {
 		if !Path.is_file!(source).map_err(|e| Str.inspect(e))? {
@@ -63,8 +77,8 @@ BuildFiles :: [].{
 
 parent_of = |path| Path.utf8(Str.join_with(Path.display(path).split_on("/").drop_last(1), "/"))
 
-walk! : Path, Path, U64, List(BuildFiles.Entry) => Try(List(BuildFiles.Entry), Str)
-walk! = |root, current, depth, found| {
+walk! : Path, Str, U64, List(BuildFiles.Entry) => Try(List(BuildFiles.Entry), Str)
+walk! = |current, prefix, depth, found| {
 	if depth > 32 {
 		return Err("documentation directory nesting exceeds limit")
 	}
@@ -73,14 +87,20 @@ walk! = |root, current, depth, found| {
 	if children.len() + $files.len() > 8192 {
 		return Err("documentation file count exceeds limit")
 	}
+	parent = Path.to_str(current).map_err(|_| "documentation paths must be valid UTF-8")?
 	for child in children {
 		text = Path.to_str(child).map_err(|_| "documentation paths must be valid UTF-8")?
-		prefix = "${Path.display(root)}/"
-		if !text.starts_with(prefix) {
-			return Err("filesystem returned a path outside documentation root")
-		}
-		relative = text.drop_prefix(prefix)
-		if !BuildOptions.safe_path(relative) {
+		# Windows lists children of a "/"-separated directory with a backslash.
+		name =
+			if text.starts_with("${parent}/") {
+				text.drop_prefix("${parent}/")
+			} else if text.starts_with("${parent}\\") {
+				text.drop_prefix("${parent}\\")
+			} else {
+				return Err("filesystem returned a path outside documentation root")
+			}
+		relative = if (prefix == "") name else "${prefix}/${name}"
+		if name.contains("/") or !BuildOptions.safe_path(relative) {
 			return Err("unsafe documentation filename: ${relative}")
 		}
 		match Path.type!(child).map_err(|e| Str.inspect(e))? {
@@ -88,7 +108,7 @@ walk! = |root, current, depth, found| {
 				$files = $files.append({ path: relative, absolute: child })
 			}
 			IsDir => {
-				$files = walk!(root, child, depth + 1, $files)?
+				$files = walk!(child, relative, depth + 1, $files)?
 			}
 			_ => return Err("documentation tree contains a symlink or special file: ${relative}")
 		}

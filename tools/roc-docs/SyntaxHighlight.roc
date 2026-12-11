@@ -13,15 +13,15 @@ SyntaxHighlight :: [].{
 	## A readable light palette shared by HTML and PDF adapters.
 	light : Theme
 	light = {
-		text: { red: 43, green: 49, blue: 61 },
-		comment: { red: 82, green: 101, blue: 115 },
-		name: { red: 52, green: 84, blue: 164 },
-		type_name: { red: 0, green: 90, blue: 133 },
-		keyword: { red: 118, green: 57, blue: 165 },
-		number: { red: 156, green: 61, blue: 16 },
-		string: { red: 36, green: 99, blue: 51 },
-		symbol: { red: 70, green: 83, blue: 105 },
-		invalid: { red: 172, green: 38, blue: 52 },
+		text: { red: 38, green: 46, blue: 39 },
+		comment: { red: 90, green: 102, blue: 91 },
+		name: { red: 31, green: 86, blue: 118 },
+		type_name: { red: 24, green: 98, blue: 72 },
+		keyword: { red: 136, green: 52, blue: 42 },
+		number: { red: 148, green: 76, blue: 18 },
+		string: { red: 44, green: 102, blue: 52 },
+		symbol: { red: 82, green: 92, blue: 82 },
+		invalid: { red: 176, green: 36, blue: 30 },
 	}
 
 	## Lexer-only: partial snippets are highlighted without requiring a valid
@@ -38,8 +38,8 @@ SyntaxHighlight :: [].{
 			}
 			$cursor = token.end
 			if token.end > token.start {
-				text = Str.from_utf8(lexed.source.sublist({ start: token.start, len: token.end - token.start }))
-				if text.is_err() {
+				chunk = Str.from_utf8(lexed.source.sublist({ start: token.start, len: token.end - token.start }))
+				if chunk.is_err() {
 					return plain(source)
 				}
 				span = { start: token.start, end: token.end, category: RocSyntax.highlight_category(token.kind) }

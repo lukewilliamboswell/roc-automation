@@ -1,48 +1,49 @@
 = Publish linker inputs from a pull request
 
-This chapter specifies the operational contract for
+This chapter defines the operational contract for
 `actions/publish-build-inputs`. Read
-xref:platforms.adoc#native-build-inputs[Native build inputs] first for the ownership,
-rebuild, and consumer model. The
-xref:security-model.adoc#linker-input-release-publisher[trust model] is normative
-for the publisher's authority boundaries.
+xref:platforms.adoc#native-build-inputs[Native build inputs] first for the
+ownership, rebuild and consumer model, and
+xref:security-model.adoc#linker-input-release-publisher[the trust model] for
+the publisher's authority boundaries.
 
-A platform repository can need new linker-input bytes before the change that uses
-them is mergeable. The producer therefore runs on a same-repository pull-request
-branch, while publication remains controlled by a workflow dispatched from the
-trusted default branch. The release belongs to that exact PR commit. It is not a
-temporary preview and is not rebuilt or promoted after merge.
+A platform repository often needs new linker-input bytes before the pull request
+that uses them can merge. To solve that ordering problem, an unprivileged
+producer builds the candidate on a same-repository pull-request branch while a
+privileged publisher dispatched from the default branch verifies and publishes
+it. The resulting immutable release belongs to that exact PR commit; it is never
+rebuilt, relabeled or promoted after merge.
 
-This resolves a deliberate ordering problem: the material change and its build
-recipe must be reviewed together, but routine validation cannot consume the new
-bytes until they have an immutable release and lock. Building on the PR preserves
-that exact source identity. Dispatching publication from the default branch keeps
-release credentials and controller selection under already-reviewed policy. A
-single PR job doing both would allow changed producer code to publish or write its
-own asserted digest.
+Running the producer on the PR preserves the exact source identity, while
+dispatching publication from the default branch keeps release credentials and
+controller code under already-reviewed policy. Letting one PR job do both would
+allow unreviewed producer changes to publish releases or assert their own
+digests.
 
 [#risk-linker-publication]
 == Risks and controls for linker-input publication
 
-An untrusted producer can supply a successful run or attestation for a different
-commit, or add an undeclared file to a native-input release. Bind admission to
-the selected producer and complete artifact inventory. The privileged controller
-checks run/source identities, manifest targets, sizes, hashes and attestations,
-then re-downloads published assets before accepting the release and lock.
-Regression tests cover stale evidence and interrupted publication. Attestation
-establishes the verified producer's statement; it does not demonstrate native
-code correctness or replace consumer-facing link tests.
+An untrusted producer could point to a passing run from another commit or slip
+an undeclared file into a native-input release. The privileged controller ties
+admission to the selected producer run and complete file inventory: it verifies
+run and source identities, manifest targets, sizes, hashes, SBOM sidecar
+bindings and attestations, then re-downloads every published asset before
+finalizing the release and writing the lock. Regression tests cover stale
+evidence and interrupted publication. Attestations verify what the producer
+built; they never prove native code is bug-free or replace consumer link tests.
 
 == Producer contract
 
-The unprivileged producer workflow builds and tests every supported target from
-the PR branch. It uploads one flat Actions artifact containing top-level regular
+The unprivileged producer workflow builds and tests every supported target on
+the PR branch and uploads one flat Actions artifact containing top-level regular
 files only:
 
-* `build-input-release.json`; and
-* one deterministic archive for every target declared by the manifest.
+* `build-input-release.json`;
+* one deterministic `.tar` archive for every target declared in the manifest;
+  and
+* for schema version 3 manifests, the declared per-target SBOM sidecars.
 
-The manifest is canonical JSON with this envelope:
+The manifest uses canonical JSON with this envelope:
 
 [source,json]
 ----
@@ -66,33 +67,49 @@ The manifest is canonical JSON with this envelope:
 }
 ----
 
-Use the platform's complete supported target set rather than publishing a partial
-replacement under the same contract. The input fingerprint covers every source,
-recipe, tool pin, generated input, target option, and other value that can affect
-the archives. It determines whether the selected release is current for the
-working tree; each asset SHA-256 identifies the exact bytes.
+Publish the platform's complete supported target set in every release; never
+publish a partial replacement under the same contract. `input_fingerprint`
+covers every source file, recipe, tool pin, generated input and target option
+that can change the archives, showing whether the lock matches the working tree,
+while each asset `sha256` identifies the exact bytes.
 
-This manifest and its generated lock describe source, target and artifact
-identities; they are not an SBOM of the native components in those archives.
-The release SBOM practice is defined in
-xref:software-bill-of-materials.adoc#publish-and-consume-software-bills-of-materials[Publish and consume software bills of materials].
-Bind each target's SBOM to the final archive digest and distribute it at an
-authenticated immutable location. Generate and validate the inventory in the
-read-only producer. The publication contract must explicitly declare every
-sidecar, its subject and its digest, and verify and attest the complete inert
-file set. Undeclared files fail admission; SBOM distribution must preserve the
-same inventory and trust boundaries as the native archives.
+Manifests and locks record source, target and artifact identities—they are not
+themselves SBOMs. See
+xref:software-bill-of-materials.adoc#publish-and-consume-software-bills-of-materials[Publish and consume software bills of materials]
+for the release SBOM practice. Schema versions 1 and 2 admit target `.tar`
+archives only (schema 2 adds `component_builds` producer metadata). Schema
+version 3 adds a required `sbom_sidecars` map keyed by the exact target set
+(with optional `component_builds`):
 
-The producer must have no release, repository-write, or pull-request-write
-permission. Generate GitHub build-provenance attestations for the manifest and
-each target archive. Producer jobs may compile and execute PR code because they
-do not possess publication authority.
+* Each target lists 1 to 4 unique sidecar formats drawn from `spdx-3.0.1`
+  (`.spdx.json`), `spdx-2.3` (`.spdx-2.3.json`), `cyclonedx-1.7` (`.cdx.json`)
+  and `sbom-manifest` (`.sbom-manifest.json`), including at least one SBOM
+  document sidecar.
+* Each entry declares `asset` (`<target-archive><suffix>`), `size`, `sha256`,
+  `format` and `subject` (`target`, final `.tar` `asset` filename and final
+  `.tar` `sha256`).
+* Generate and check these sidecars in the read-only producer. The controller
+  reads bounded regular files (up to 16 MiB per SBOM JSON document, 1 MiB for
+  `.sbom-manifest.json`), validates each document's subject identity against the
+  final target `.tar` archive (and cross-checks `.sbom-manifest.json` when
+  present), and verifies producer attestations on `build-input-release.json`,
+  every target archive and every declared sidecar.
+
+Any undeclared file in the candidate artifact fails admission. SBOM sidecars
+move through the exact same inventory, readback, draft-recovery and trust checks
+as the native `.tar` archives.
+
+Give the producer job no release, repository-write or pull-request-write
+permissions. Generate GitHub build-provenance attestations for
+`build-input-release.json`, every target archive and (in schema 3) every
+declared SBOM sidecar. Producer jobs can safely compile and run PR code because
+they hold no publication authority.
 
 == Trusted publisher contract
 
-The platform owns a small `workflow_dispatch` publisher workflow on its default
-branch. That workflow uses the `actions/publish-build-inputs` composite action
-from `roc-automation` at one reviewed full commit SHA and supplies only:
+Each platform keeps a small `workflow_dispatch` publisher workflow on its
+default branch. That workflow pins `actions/publish-build-inputs` to one
+reviewed full commit SHA and passes only five inputs:
 
 * the same-repository pull-request number;
 * the producer workflow filename;
@@ -100,8 +117,8 @@ from `roc-automation` at one reviewed full commit SHA and supplies only:
 * the repository-relative lock path; and
 * the release tag prefix.
 
-Give that job `actions: write`, `attestations: read`, `contents: write`, and
-`pull-requests: read`; set all other permissions to none. A typical caller is:
+Grant the job `actions: write`, `attestations: read`, `contents: write` and
+`pull-requests: read`, with all other permissions set to none:
 
 [source,yaml]
 ----
@@ -135,111 +152,107 @@ jobs:
           release-prefix: linker-inputs
 ----
 
-The composite action obtains its controller implementation from that exact
-`roc-automation` revision. Its privileged job does not check out the platform PR,
-execute platform scripts, import candidate modules, or source files from the
-candidate artifact.
+The action loads its controller directly from that pinned `roc-automation`
+commit. The privileged job never checks out the platform PR, runs platform
+scripts, imports candidate code or executes anything from the artifact.
 
 The controller requires a manual dispatch on the live default-branch commit. It
-resolves the open PR, dispatches the named producer workflow at the exact current
-PR head, captures the resulting run, and rejects a run whose repository, event,
-workflow, ref, SHA, or conclusion differs. It validates the artifact's complete
-file set, bounded extraction, manifest schema, target set, byte sizes, and hashes.
-It then verifies every attestation against the expected repository, producer
-workflow, source ref, and source SHA.
+looks up the open PR, dispatches the named producer workflow at that exact PR
+head, waits for the run, and rejects any run whose repository, event, workflow,
+ref, SHA or conclusion mismatches. Next, it checks the artifact's complete file
+set, bounded extraction, manifest schema, target set, byte sizes, SHA-256
+digests, schema-3 SBOM bindings and every GitHub attestation against the
+expected repository, producer workflow, source ref and source SHA.
 
-The release tag is the configured prefix followed by `-sha256-` and the SHA-256
-of the exact manifest bytes. The controller creates a draft, uploads the manifest,
-generated lock, and declared target archives, verifies their complete names and
-sizes, re-downloads every release asset into a clean directory, verifies its
-SHA-256 against the candidate, then publishes. Existing mismatched tags or
-releases are rejected; an interrupted draft can be resumed only when every
-published byte matches the candidate.
-Enable immutable releases in the platform repository.
+The release tag is `<release-prefix>-sha256-<manifest-sha256>`. The controller
+creates a draft release, uploads the manifest, generated lock, target archives
+and any declared SBOM sidecars, checks their names and sizes, re-downloads every
+release asset into a clean temporary directory and hashes it against the
+candidate before publishing. Existing mismatched tags or releases fail closed;
+an interrupted draft resumes only when every uploaded byte matches the
+candidate. Enable immutable releases in the platform repository.
 
-`actions/publish-build-inputs` is the single supported linker-input publication
-contract. Keeping one path matters because archive admission, draft recovery,
-attestation verification, immutable publication, and lock adoption are one trust
-boundary; parallel publishers would duplicate security-sensitive policy and could
-silently diverge.
+`actions/publish-build-inputs` is the single supported linker-input publisher.
+Archive admission, draft recovery, attestation checks, immutable publication and
+lock commits form one trust boundary; parallel publisher scripts would duplicate
+security policy and drift.
 
-Finally, the controller creates one lease-guarded, GitHub-signed commit on the PR
-branch. It modifies only the configured lock path and verifies the resulting
-signature, file set, parent, and live PR head. Any competing branch update stops
-publication adoption rather than being overwritten.
-
-The signature establishes the commit creator and integrity; the lock-only shape
-limits what that privileged identity can change. Neither protection substitutes
-for the other. The lease prevents the publisher from attaching a valid lock to a
-newer, unverified PR head or overwriting maintainer work that arrived during the
-release operation.
+Finally, the controller writes one lease-guarded, GitHub-signed commit to the PR
+branch touching only the configured lock path, then verifies the commit
+signature, changed file list, parent and live PR head. If another commit landed
+on the PR while the build ran, the lease stops lock adoption instead of
+overwriting maintainer work or attaching a lock to an unverified head.
 
 == Recover interrupted publication
 
-The optional `producer-run` action input selects an existing successful producer
-run instead of dispatching another build. The run must be a completed successful
-manual dispatch of the configured workflow, from the same repository, branch,
-and exact current PR head. Recovery repeats candidate inventory, content, and
-attestation verification; it does not reuse a prior admission decision.
+Pass the optional `producer-run` input to reuse an existing completed producer
+run instead of dispatching a fresh build. That run must be a successful manual
+dispatch of the configured workflow from the same repository, branch and exact
+current PR head. Recovery repeats every candidate, digest, sidecar and
+attestation check—it never reuses an earlier admission decision.
 
-Expose `producer-run` as an optional string in the trusted default-branch caller
-and pass it through to the action. Leave it empty for a new build. A moved PR head
-requires a new matching producer run.
+Expose `producer-run` as an optional string input in the default-branch caller
+and leave it empty for a fresh build. If the PR head moved, run a new producer
+build first.
 
-Draft recovery searches all release-list pages. New drafts use the release ID
-returned by creation, without requiring immediate visibility in tag or release
-list projections. Asset downloads use their numeric IDs, so a draft needs no
-published Git tag. Every recovered asset is downloaded and hashed before the
-same release ID is published and checked for immutability. Unexpected or partial
-asset sets fail without replacement or deletion.
+Draft recovery scans all release-list pages. New drafts track the release ID
+returned at creation instead of waiting on tag or release-list projections, and
+readback downloads assets by numeric ID so drafts need no published tag. Every
+recovered asset is re-downloaded and hashed before publishing and checking
+immutability. Unexpected or partial asset sets fail without deleting or
+replacing anything.
 
 == Review and merge the adoption
 
 The generated lock records the manifest identity, source identity, input
-fingerprint, release, repository, and every target archive's filename, SHA-256,
-and size. Publication and lock creation are one admission transaction, but the
-lock is not adopted until the updated PR passes its required checks and is merged.
+fingerprint, release tag, repository and every target archive's filename,
+SHA-256 and size; schema version 3 also copies `sbom_sidecars` (and optional
+`component_builds`) as inert data. Publication and lock creation happen together,
+but adoption completes only when the updated PR passes its required checks and
+merges.
 
-Review the PR as a dependency change:
+Review the PR as a dependency update:
 
 [arabic]
-. Confirm that the source changes actually require or intentionally regenerate
-linker inputs and that the producer-input inventory is complete.
-. Inspect the producer and publisher run links, exact source SHA, attestations,
-target coverage, and consumer-facing link tests.
-. Confirm that the publisher added only the lock and that its commit is verified.
-. Rerun routine validation on the new PR head. It must consume the release through
-the lock and must not rebuild linker inputs.
-. Merge with a merge commit so the exact attested producer commit and signed
-lock commit remain in history.
+. Confirm that the source changes legitimately require new linker inputs and
+  that the producer's input inventory is complete.
+. Check the producer and publisher run links, exact source SHA, attestations,
+  target coverage and consumer link tests.
+. Confirm that the publisher commit is verified and changed only the lock file.
+. Rerun routine PR CI on the updated head so it consumes the new release through
+  the lock without rebuilding linker inputs.
+. Merge with a merge commit so the attested producer commit and signed lock
+  commit remain reachable in history.
 
-Do not rebuild, copy, retag, or promote the release after merge. The merged lock
-permanently selects the PR-built bytes. If source or build inputs change again,
-produce a new candidate and content-derived release. Byte-identical recovery may
-reuse the same content identity; changed bytes require a new identity.
+Never rebuild, copy, retag or promote the release after merge—the merged lock
+permanently selects those PR-built bytes. Keeping the PR-built release preserves
+the exact chain from source SHA through producer tests and attestations to the
+lock; rebuilding on `main` would produce different bytes under different
+evidence. Any further change to sources or recipes produces a new candidate and
+a new content-derived release.
 
-Keeping the PR-built release is what preserves the chain from source SHA through
-producer tests and attestations to the reviewed lock. Rebuilding on the default
-branch would create different bytes with different evidence even if the source
-appeared equivalent, while promotion would add ceremony without strengthening a
-content-derived identity. Permanent releases consume storage, but avoid ambiguity
-about which candidate was actually admitted and support later audit or rollback.
-
-Fork pull requests cannot receive the signed lock commit. Move an accepted change
-to a same-repository branch before publication. Do not grant a fork or PR workflow
-write credentials as a workaround.
+Fork pull requests cannot receive the signed lock commit. Move an accepted
+contribution to a same-repository branch before running the publisher; never
+grant write permissions to a fork or PR workflow.
 
 == Routine consumption
 
-Ordinary pull requests, nightly compatibility runs, local builds, and platform
-release assembly read the committed lock. They restore or download each selected
-archive, recompute size and SHA-256 even on a cache hit, validate the archive and
-manifest, and install it through fresh staging. They do not call the attestation
-service and do not fall back to a source build when the cache is empty.
+Ordinary pull requests, nightly compatibility runs, local builds and platform
+release assembly read the committed lock using
+xref:actions.adoc#fetch-build-inputs[`actions/fetch-build-inputs`] (or the same
+verification contract locally). The action accepts schema version 1, 2 or 3
+locks, checks optional `expected-fingerprint`, `expected-repository` and
+`expected-kind` guards, restores or downloads each selected `.tar` archive
+without credentials, re-verifies exact byte size and SHA-256 on every download
+and cache hit, validates archive entries, and atomically stages regular files
+under a fresh destination. It never calls remote attestation services or falls
+back to a source build on a cache miss. For unpublished local `.tar` testing,
+pass `candidate-archives` overrides through the exact same validation and
+staging path.
 
-A cache key is an optimization derived from the reviewed content identity. The
-lock, not the cache key or release name, authorizes bytes. A missing archive is a
-download/cache failure; a stale input fingerprint is a request for an intentional
-new linker-input release. See
-xref:artifact-verification.adoc#separate-admission-from-routine-use[Separate admission from routine use] for the distinction
-between admission evidence and routine integrity checks.
+A cache key is a storage optimization derived from the locked digest—the lock
+itself authorizes the bytes. A missing archive fails the download; a stale
+`expected-fingerprint` signals that a maintainer must run the producer and
+publisher cycle. See
+xref:artifact-verification.adoc#separate-admission-from-routine-use[Separate admission from routine use]
+for how admission evidence and routine integrity checks split.

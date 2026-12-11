@@ -98,7 +98,7 @@ runs:
     # package compiler. No consumer Blueprint, Nix environment or code is needed.
     - uses: $/actions/setup-roc-nightly
       with:
-        nightly-tag: nightly-2026-10-09-258ab27
+        nightly-tag: 0.1.0
     - id: build
       shell: bash
       env:

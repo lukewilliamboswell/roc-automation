@@ -33,7 +33,7 @@ raw_drawing = |picture| {
 					NoStroke => AuthorNoStroke
 					Stroke(s) => AuthorSolidStroke({ color: color(s.color), width: unit(s.width) })
 				}
-				$drawing = $drawing.path(path, { fill, stroke })
+				$drawing = $drawing.path({ path, style: { fill, stroke } })
 			}
 			Text(label) => {
 				$drawing = add_label({ base: $drawing, label, style: { bold: False, italic: False, underline: False }, view: picture.view })
@@ -51,11 +51,11 @@ add_label = |{ base, label, style, view }| {
 	pdf_label : Scene.Label
 	pdf_label = { text: label.text, origin: point({ point: label.origin, view }), size: unit(label.size), align: label.align, color: color(label.color) }
 	var $out = if style.bold and style.italic {
-		base.text_in(Quote, pdf_label)
+		base.text_in({ role: Quote, label: pdf_label })
 	} else if style.bold {
-		base.text_in(Strong, pdf_label)
+		base.text_in({ role: Strong, label: pdf_label })
 	} else if style.italic {
-		base.text_in(Emphasis, pdf_label)
+		base.text_in({ role: Emphasis, label: pdf_label })
 	} else base.text(pdf_label)
 	if style.underline {
 		face = if style.bold and style.italic {
@@ -75,7 +75,7 @@ add_label = |{ base, label, style, view }| {
 		)
 		y = label.origin.y + label.size * 0.1
 		path = Scene.PathBuilder.start.move_to(point({ point: { x: left, y }, view })).line_to(point({ point: { x: left + width, y }, view })).finish()
-		$out = $out.path(path, Scene.solid_stroke(color(label.color), unit(label.size * 0.05)))
+		$out = $out.path({ path, style: Scene.solid_stroke(color(label.color), unit(label.size * 0.05)) })
 	}
 	$out
 }

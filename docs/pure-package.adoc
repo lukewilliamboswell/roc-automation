@@ -67,10 +67,13 @@ when adding another shared operation.
 
 == Declare the utility and tasks
 
-Copy the example's structure and choose your package name and PDF filename.
-The renderer recipe names one release; `{system}` selects the release asset
-for each declared system. `roc-stable` is a separately fetched fixed tool.
-Bare `roc` is expected from the host and is never supplied by that recipe.
+Copy the example's structure and choose your package name and PDF filename. The
+renderer recipe names one release, and `{system}` selects the asset for each
+declared system. `roc-stable` is fetched separately as a fixed tool: the starter
+below pins a nightly with `Recipes.roc_nightly(...)`, while repositories on
+Blueprint 0.15.0 or newer can pin Roc 0.1.0 with `Recipes.roc_release("0.1.0")`
+without duplicating archive URLs. Bare `roc` comes from the host and never
+appears in that recipe.
 
 [source,roc]
 ----
@@ -99,20 +102,19 @@ blueprint run tooling-version
 ----
 
 Review and commit `Blueprint.roc` and `Blueprint.lock`. Check every utility URL,
-per-system SHA-256, length and newly admitted download host. On an update,
-compare the utility's entries with the upstream release manifest. The setup
-action's full SHA fixes its reviewed Blueprint installer and checksum registry;
-it reads the Blueprint release from the platform URL rather than another
-workflow version pin.
+per-system SHA-256, length, and newly admitted download host, and compare updated
+utility entries against the upstream release manifest. The setup action's full
+SHA fixes its reviewed Blueprint installer and checksum registry, reading the
+Blueprint release directly from the platform URL so workflows carry no duplicate
+version pin.
 
-Blueprint installs its embedded fixed configuration compiler into its
-verified store before any Roc CLI is installed globally. No GitHub compiler
-bootstrap download is needed. This compiler is separate from the downloaded
-renderer and the floating package compiler; the example's fixed `roc-stable`
-recipe also remains a separate reviewed pin. Roc package bundles occupy Roc's
-package cache and are not covered by the artifact cache below. Task-only
+Blueprint installs its embedded configuration compiler into its verified store
+before any global Roc CLI exists, with no GitHub bootstrap download. That
+embedded compiler stays separate from the downloaded renderer, the floating
+package compiler, and any fixed `roc-stable` recipe. Roc package bundles live in
+Roc's own package cache outside the Blueprint artifact cache below. Task-only
 `RocPackages` bundles are pinned by their URL hashes and verified on initial
-unbundling, rather than listed in `Blueprint.lock`. Existing extracted package
+unbundling, leaving them out of `Blueprint.lock`. Existing extracted package
 directories are reused without rehashing, as
 xref:security-model.adoc#compilers[the compiler trust model] explains.
 
@@ -158,14 +160,15 @@ is used; its length and identity must match the lock. A damaged artifact and
 its derived trees are removed and the release bytes are downloaded again.
 An unavailable or mismatching replacement cannot become a usable tool.
 
-An exact cache hit is a transfer optimization, not verification. Restoring it
-still transfers cache bytes from GitHub. The Blueprint executable has a separate,
-default-on cache keyed by release, system and reviewed digest; restored executable
-bytes are rehashed before use. Disable it with `cache-binary: false`.
-`binary-cache-hit` describes verified executable reuse; `cache-hit` describes
-the artifact store. Neither changes a version pin. Ordinary GitHub branch and pull-request cache
-visibility applies: a PR can restore an eligible default-branch cache and its
-new cache is scoped to that PR; a failed job does not save a successful cache.
+An exact cache hit saves downloads without acting as verification; GitHub still
+transfers the cached bytes and Blueprint still hashes them. The Blueprint
+executable uses a separate default-on cache keyed by release, system, and
+reviewed digest, with restored bytes rehashed before use (disable it with
+`cache-binary: false`). `binary-cache-hit` reports verified executable reuse,
+while `cache-hit` reports the artifact store. Neither cache changes a version
+pin. Standard GitHub cache scoping applies: a PR can restore an eligible
+default-branch cache, saves its own cache under the PR scope, and saves nothing
+when the job fails.
 
 Cache keys include system, Blueprint release, installer/registry identity,
 workflow, logical tool set and lock digest. `cache-workload` is required when
@@ -226,7 +229,7 @@ verification and any downloads. The measured renderer command excludes the
 host Python wrapper's RSS and output-directory scanning time. If the command
 starts an API compiler, its children contribute to the reported command cost.
 
-Measure generated-input preparation and API generation as separately labelled
+Measure generated-input preparation and API generation as separately labeled
 commands when comparing renderer costs. `blueprint-tool` exports
 `measure-script` for these stages; invoke it with the host Python interpreter:
 
@@ -236,10 +239,10 @@ python3 "$MEASURE_SCRIPT" --label preparation --metrics "$RUNNER_TEMP/preparatio
 python3 "$MEASURE_SCRIPT" --label api --metrics "$RUNNER_TEMP/api.json" -- blueprint run api-docs
 ----
 
-These task names are repository-defined stages, not built-in Blueprint APIs.
+Those task names are repository-defined stages that you name in `Blueprint.roc`.
 Keep browser and independent PDF-reader acceptance outside the measurement.
 Review stable routes and anchors, exact source blocks, tables, figures,
-release-specific PDF filenames and API assembly before changing publication.
+release-specific PDF filenames, and API assembly before changing publication.
 Deploy jobs consume only the accepted site artifact and keep their write tokens
 separate from all repository tasks.
 

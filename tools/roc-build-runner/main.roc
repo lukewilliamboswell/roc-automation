@@ -1,7 +1,7 @@
 # Native sandbox build runner, protocol v1. The caller supplies immutable
 # recipes and tools; no caller library or controller module is imported.
 app [main!] {
-	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.26.0-rc2/Gj3zVDr3qrQa6aTh7Z1zgUfe9NeBE6R76T5ho3xrc8af.tar.zst",
+	pf: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 }
 
 import pf.Cmd
@@ -9,11 +9,12 @@ import pf.Env
 import pf.OsStr
 import pf.Path
 import pf.Stderr
+import pf.System
 
 path : Str -> Path
 path = |value| Path.from_os_str(OsStr.from_str(value))
 
-native_command! : OsStr => Cmd
+native_command! : OsStr => Cmd.Command
 native_command! = |program| Cmd.new(program)
 
 valid_name : Str -> Bool
@@ -213,7 +214,7 @@ run_build! = |file| {
 	work.create_dir!()?
 	copy_tree!(source, work)?
 	# Store files are read-only; the project copy is the build's to change.
-	native_command!(OsStr.from_str(spec.chmod)).args(["-R", "u+w", "--"].map(OsStr.from_str)).arg(work.to_os_str()).exec!()?
+	native_command!(OsStr.from_str(spec.chmod)).args(["-R", "u+w", "--"].map(OsStr.from_str)).arg(work.to_os_str()).call!()?
 	home = top.join("runner-home")
 	home.create_dir!()?
 	cache = roc_build_cache!(spec.roc_packages, spec.ln, top)?
@@ -307,7 +308,7 @@ roc_build_cache! = |declared, ln, top| {
 		}
 		native_command!(OsStr.from_str(program)).args(["-s", "--", bundle.path].map(OsStr.from_str))
 			.arg(directory.join(bundle.name).to_os_str())
-			.exec!()
+			.call!()
 			.map_err(|_| Invalid("cannot link Roc package ${bundle.name}"))?
 	}
 	Ok(Private(cache))
@@ -317,8 +318,9 @@ roc_build_cache! = |declared, ln, top| {
 ## namespaces must both differ from those the caller observed for itself.
 require_isolation! : () => Try({}, _)
 require_isolation! = || {
-	if Env.platform!().os != LINUX {
-		return Err(Invalid("${isolation_remedy} This runner requires local Linux namespaces."))
+	match System.target!().os() {
+		Linux(_) => {}
+		_ => return Err(Invalid("${isolation_remedy} This runner requires local Linux namespaces."))
 	}
 	location = Env.var_str!("ROC_BUILD_RUNNER_WITNESS").map_err(|_| Invalid("${isolation_remedy} Missing sandbox witness."))?
 	if !absolute_path(location) {

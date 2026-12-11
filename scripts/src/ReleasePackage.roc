@@ -1,4 +1,5 @@
 import GitHub
+import ReleaseNotes
 
 ## Names, URLs and notes of what a Roc package release publishes. This module
 ## has no effects, so every rule here is covered by the `expect` tests below
@@ -38,10 +39,10 @@ ReleasePackage := [].{
 	## are relative forward-slash names on every host, including mixed input paths.
 	relative_file : Str, Str, Bool -> Try(Str, [OutsideDirectory])
 	relative_file = |directory, file, windows| {
-		portable = |value| if windows value.replace_each("\\", "/") else value
+		portable = |value| if (windows) value.replace_each("\\", "/") else value
 		prefix = "${portable(directory).drop_suffix("/")}/"
 		name = portable(file)
-		if name.starts_with(prefix) Ok(name.drop_prefix(prefix)) else Err(OutsideDirectory)
+		if (name.starts_with(prefix)) Ok(name.drop_prefix(prefix)) else Err(OutsideDirectory)
 	}
 
 	## `x.y.z`, optionally with a `-prerelease` suffix of letters, digits,
@@ -163,7 +164,7 @@ ReleasePackage := [].{
 		if !root.ends_with("/main.roc") or directory == "" or !GitHub.is_plain(directory, "-_/") or directory.contains("//") {
 			return Err(NotABundleRoot(root))
 		}
-		infix = if directory == "package" "" else Str.join_with(Str.split_on(directory.drop_suffix("/package"), "/"), "-")
+		infix = if (directory == "package") "" else Str.join_with(Str.split_on(directory.drop_suffix("/package"), "/"), "-")
 		if infix != "" and (!GitHub.is_plain(infix, "-_") or infix.starts_with("-")) {
 			return Err(NotABundleRoot(root))
 		}
@@ -178,9 +179,9 @@ ReleasePackage := [].{
 	release_bundles : List(Bundle) -> Try(List(Bundle), [NoPrimary(Str)])
 	release_bundles = |found| {
 		has_platform = found.any(|bundle| bundle.kind == Platform)
-		primary = if has_platform platform_root else package_root
-		named = found.map(|bundle| if has_platform and bundle.root == package_root { ..bundle, infix: "package" } else bundle)
-		ordered = named.sort_with(|a, b| if a.root == b.root Same else if a.root == primary Before else if b.root == primary After else if GitHub.sort([a.root, b.root]) == [a.root, b.root] Before else After)
+		primary = if (has_platform) platform_root else package_root
+		named = found.map(|bundle| if (has_platform and bundle.root == package_root) { ..bundle, infix: "package" } else bundle)
+		ordered = named.sort_with(|a, b| if (a.root == b.root) Same else if (a.root == primary) Before else if (b.root == primary) After else if (GitHub.sort([a.root, b.root]) == [a.root, b.root]) Before else After)
 		match ordered {
 			[first, ..] if first.root == primary => Ok(ordered)
 			_ => Err(NoPrimary(primary))
@@ -194,7 +195,7 @@ ReleasePackage := [].{
 	placeholder = |bundle|
 		match bundle.kind {
 			Platform => "{platform-url}"
-			Package => if bundle.infix == "" or bundle.root == package_root "{package-url}" else "{${bundle.infix}-url}"
+			Package => if (bundle.infix == "" or bundle.root == package_root) "{package-url}" else "{${bundle.infix}-url}"
 		}
 
 	## The tracked `.roc` files of the platform directory, relative to it,
@@ -213,7 +214,7 @@ ReleasePackage := [].{
 	## file name carries the repository name and the bundle's infix.
 	bundle_file : Package, Bundle, Str, Bool -> Str
 	bundle_file = |pkg, bundle, created, single|
-		if single and bundle.infix == "" created else if bundle.infix == "" "${pkg.name}-${created}" else "${pkg.name}-${bundle.infix}-${created}"
+		if (single and bundle.infix == "") created else if (bundle.infix == "") "${pkg.name}-${created}" else "${pkg.name}-${bundle.infix}-${created}"
 
 	## Whether `value` is a bundle file name: a content hash with `.tar.zst`,
 	## with an optional `<name>-` or `<name>-<infix>-` prefix.
@@ -225,7 +226,7 @@ ReleasePackage := [].{
 	## repository's own package.
 	published_bundle_file : Package, Bundle, List(Str) -> [One(Str), None, Several]
 	published_bundle_file = |pkg, bundle, assets| {
-		wanted = if bundle.infix == "" ["", pkg.name] else ["${pkg.name}-${bundle.infix}"]
+		wanted = if (bundle.infix == "") ["", pkg.name] else ["${pkg.name}-${bundle.infix}"]
 		matching = assets.keep_if(
 			|asset| valid_bundle_file(asset) and match Str.split_last(asset.drop_suffix(".tar.zst"), "-") {
 				Ok({ before, .. }) => wanted.contains(before)
@@ -279,7 +280,7 @@ ReleasePackage := [].{
 				"# ${pkg.name} ${version} examples",
 				"",
 				"These are the ${pkg.name} examples as they were when ${version} was released.",
-				"Each application depends on that release's ${if urls.len() == 1 "package" else "packages"}:",
+				"Each application depends on that release's ${if (urls.len() == 1) "package" else "packages"}:",
 				"",
 			]
 				.concat(urls.map(|url| "    ${url}"))
@@ -304,29 +305,14 @@ ReleasePackage := [].{
 	notes_title = |pkg, version| "= ${pkg.name} ${version}"
 
 	## Render authored AsciiDoc notes as the Markdown body of a GitHub release,
-	## with each bundle's placeholder replaced by its URL. The notes must open
-	## with `title`, use every placeholder, and leave no other `{...-url}`
-	## unresolved. Only what release notes use is converted: headings, source
-	## blocks and links. Paragraphs, lists and `code` read the same in both.
-	render_notes : Str, { title : Str, urls : List({ placeholder : Str, url : Str }) } -> Try(Str, [WrongTitle(Str), UnusedPlaceholder(Str), UnresolvedPlaceholder(Str), UnclosedBlock])
-	render_notes = |source, { title, urls }|
-		match Str.split_on(source, "\n") {
-			[first, .. as body] if first == title => {
-				for binding in urls {
-					if !source.contains(binding.placeholder) {
-						return Err(UnusedPlaceholder(binding.placeholder))
-					}
-				}
-				replaced = body.map(|line| urls.fold(line, |text, binding| Str.replace_each(text, binding.placeholder, binding.url)))
-				lines = convert(replaced, Prose, [])?
-				match lines.keep_oks(unresolved) {
-					[name, ..] => Err(UnresolvedPlaceholder(name))
-					[] => Ok("${Str.join_with(lines, "\n").trim()}\n")
-				}
-			}
-			[first, ..] => Err(WrongTitle(first))
-			[] => Err(WrongTitle(""))
-		}
+	## with each bundle's placeholder replaced by its URL. Delegates directly
+	## to `ReleaseNotes.render` so whole-build releases and standalone
+	## `render-notes` share the exact same conversion and validation rules.
+	render_notes : Str, { title : Str, urls : List({ placeholder : Str, url : Str }) } -> Try(Str, ReleaseNotes.Error)
+	render_notes = |source, { title, urls }| {
+		bindings = urls.map(|entry| { name: entry.placeholder.drop_prefix("{").drop_suffix("}"), value: entry.url })
+		ReleaseNotes.render(source, { title, bindings, xref_base: Err(Missing) })
+	}
 
 	## The closing section of the notes: what the release was built and tested
 	## with. No header pins the package compiler, so this is where a release
@@ -339,7 +325,7 @@ ReleasePackage := [].{
 				"",
 				"- Package and examples built and tested with `roc` ${record.compiler}",
 			]
-				.concat(if record.automation == "" [] else ["- Released by the shared roc-automation workflow at `${record.automation}`"])
+				.concat(if (record.automation == "") [] else ["- Released by the shared roc-automation workflow at `${record.automation}`"])
 				.append(""),
 			"\n",
 		)
@@ -357,72 +343,17 @@ safe_components = |parts|
 	!parts.is_empty() and parts.all(
 		|part| {
 			stem = Str.join_with(Str.split_on(part, ".").take_first(1), "")
-			upper = Str.from_utf8_lossy(Str.to_utf8(stem).map(|byte| if byte >= 'a' and byte <= 'z' byte - 32 else byte))
+			upper = Str.from_utf8_lossy(Str.to_utf8(stem).map(|byte| if (byte >= 'a' and byte <= 'z') byte - 32 else byte))
 			GitHub.is_plain(part, "-._") and part != "." and part != ".." and !part.ends_with(".") and !["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"].contains(upper)
 		},
 	)
-
-convert : List(Str), [Prose, Block], List(Str) -> Try(List(Str), [UnclosedBlock])
-convert = |lines, state, out|
-	match (state, lines) {
-		(Prose, []) => Ok(out)
-		(Block, []) => Err(UnclosedBlock)
-		(Block, ["----", .. as rest]) => convert(rest, Prose, out.append("```"))
-		(Block, [line, .. as rest]) => convert(rest, Block, out.append(line))
-		(Prose, [declared, "----", .. as rest]) if declared.starts_with("[source") => convert(rest, Block, out.append("```${language(declared)}"))
-		(Prose, ["----", .. as rest]) => convert(rest, Block, out.append("```"))
-		(Prose, [line, .. as rest]) => convert(rest, Prose, out.append(links(heading(line))))
-	}
-
-# `[source,roc]` names its language second.
-language = |declared|
-	match Str.split_on(declared.drop_prefix("[").drop_suffix("]"), ",") {
-		[_, name, ..] => name.trim()
-		_ => ""
-	}
-
-# Release notes are a chapter of the manual, so their sections start at `==`.
-heading = |line|
-	if line.starts_with("=== ") {
-		"### ${line.drop_prefix("=== ")}"
-	} else if line.starts_with("== ") {
-		"## ${line.drop_prefix("== ")}"
-	} else {
-		line
-	}
-
-# AsciiDoc writes a link as `https://example.com[text]`.
-links = |line|
-	match Str.split_first(line, "https://") {
-		Ok({ before, after }) =>
-			match Str.split_first(after, "[") {
-				Ok({ before: address, after: rest }) if !address.contains(" ") =>
-					match Str.split_first(rest, "]") {
-						Ok({ before: text, after: remainder }) => "${before}[${text}](https://${address})${links(remainder)}"
-						Err(_) => line
-					}
-				_ => "${before}https://${links(after)}"
-			}
-		Err(_) => line
-	}
-
-# The name of a `{...-url}` placeholder still in `line`.
-unresolved = |line|
-	match Str.split_first(line, "-url}") {
-		Ok({ before, .. }) =>
-			match Str.split_last(before, "{") {
-				Ok({ after, .. }) if !after.contains(" ") => Ok("{${after}-url}")
-				_ => Err(Resolved)
-			}
-		Err(_) => Err(Resolved)
-	}
 
 numbers = |version| Str.split_on(version, ".").map(|part| U64.from_str(part).ok_or(0))
 
 compare_numbers = |left, right|
 	match (left, right) {
 		([a, .. as left_rest], [b, .. as right_rest]) =>
-			if a < b Before else if a > b After else compare_numbers(left_rest, right_rest)
+			if (a < b) Before else if (a > b) After else compare_numbers(left_rest, right_rest)
 		([], []) => Same
 		([], _) => Before
 		(_, []) => After
@@ -518,7 +449,7 @@ expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\nNothing to install.\n",
 expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\n{package-url} and {tzdb-url}\n", release) == Err(UnresolvedPlaceholder("{tzdb-url}"))
 expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\n{package-url} and {tzdb-url}\n", { ..release, urls: release.urls.append({ placeholder: "{tzdb-url}", url: "https://example.com/Z.tar.zst" }) }) == Ok("https://example.com/Abc.tar.zst and https://example.com/Z.tar.zst\n")
 expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\n{package-url}\n", { ..release, urls: release.urls.append({ placeholder: "{tzdb-url}", url: "https://example.com/Z.tar.zst" }) }) == Err(UnusedPlaceholder("{tzdb-url}"))
-expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\n{package-url}\n\n----\nnever closed\n", release) == Err(UnclosedBlock)
+expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\n{package-url}\n\n----\nnever closed\n", release) == Err(UnclosedBlock("----"))
 expect ReleasePackage.render_notes("= roc-ansi 0.14.0\n\n----\n{package-url}\n----\n", release) == Ok("```\nhttps://example.com/Abc.tar.zst\n```\n")
 expect ReleasePackage.render_notes("", release) == Err(WrongTitle(""))
 expect ReleasePackage.built_with({ compiler: "nightly-2", automation: "" }) == "## Built with\n\n- Package and examples built and tested with `roc` nightly-2\n"

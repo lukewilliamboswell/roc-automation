@@ -1,10 +1,10 @@
 app [main!] {
-	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.26.0-rc2/Gj3zVDr3qrQa6aTh7Z1zgUfe9NeBE6R76T5ho3xrc8af.tar.zst",
-	deflate: "https://github.com/lukewilliamboswell/roc-deflate/releases/download/0.4.0-rc2/BE186Swhzh5dYZjaECgLSQFb17wiLtq4UkxTmiFAPWze.tar.zst",
-	font: "https://github.com/lukewilliamboswell/roc-font/releases/download/0.1.0-rc4/3Es9Gca6KTySYDqcDPHwVqpAqJk6KwT9G4xkcLoYaSsx.tar.zst",
-	mermaid: "https://github.com/lukewilliamboswell/roc-graph-layout/releases/download/0.3.0-rc3/mermaid-A9th2FTnD4nQrV1nkr9mMZFp6JkK4aNzt7Gi6HAGHWrr.tar.zst",
-	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/3.0.0/6xsRdRqenJrAb4wG7HaST4Xh349vD5sHAJDsKTK6E3dr.tar.zst",
-	pdf: "https://github.com/lukewilliamboswell/roc-pdf/releases/download/0.2.0/2hTpvYoKFHy8C6VeEgiv4FgWkP4oNTVupc1XCN8UwdiZ.tar.zst",
+	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	deflate: "https://github.com/lukewilliamboswell/roc-deflate/releases/download/0.4.0-rc4/FoGWbhCP9K1Qk7HA9wcSxHYTpiwTHmCpfNUZx7rAGSSk.tar.zst",
+	font: "https://github.com/lukewilliamboswell/roc-font/releases/download/0.2.2/ANMZU7M32nj7s2pKZnbjHpzsJjJSMFNoYMdEFa6KYo8Z.tar.zst",
+	mermaid: "https://github.com/lukewilliamboswell/roc-graph-layout/releases/download/0.4.0/mermaid-GGurUnvtW1WKWrLQd3LxYtugyMJqxktj8tqewZdByAzf.tar.zst",
+	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/7.0.0/AQYo9jyEyvvZDqbburZzjF2v1H2Ei1PSsipXYeQypWyh.tar.zst",
+	pdf: "https://github.com/lukewilliamboswell/roc-pdf/releases/download/0.4.0/4birRt4WMdgUvECy9sThGynNBvXbPFxRuEh3toQebwyP.tar.zst",
 }
 
 import cli.OsStr
@@ -101,7 +101,7 @@ main! = |arguments| {
 		raster = ImageAssets.fit(pixels, original.width, original.height, if (rendered_width * options.pdf_image_dpi < 72000) 1 else rendered_width * options.pdf_image_dpi // 72000, if (rendered_height * options.pdf_image_dpi < 72000) 1 else rendered_height * options.pdf_image_dpi // 72000)?
 		$assets = $assets.append({ href: spec.href, name: spec.href, data: Raster({ dimensions: { width: raster.width.to_u32_wrap(), height: raster.height.to_u32_wrap() }, png, pixels: raster.pixels, size: { width: Layout.Unit.millipoints(rendered_width.to_i64_wrap()), height: Layout.Unit.millipoints(rendered_height.to_i64_wrap()) } }) })
 	}
-	adapted = DiagramAdapter.markdown({ blocks: Markdown.parse_str(source), path: options.input, ordinal: 0, cache: DiagramAdapter.empty_cache, depth: 0 }).map_err(|e| DiagramRejected(DiagramAdapter.message(e)))?
+	adapted = DiagramAdapter.markdown({ blocks: Markdown.parse_str(source, {}), path: options.input, ordinal: 0, cache: DiagramAdapter.empty_cache, depth: 0 }).map_err(|e| DiagramRejected(DiagramAdapter.message(e)))?
 	for diagram in DiagramAdapter.diagrams(adapted.cache) {
 		href = DiagramAdapter.href(diagram)
 		picture = DiagramAdapter.picture(diagram)
@@ -163,7 +163,7 @@ parse = |args| {
 		["render", source, destination, .. as rest] => (source, destination, rest)
 		_ => return Err("usage: roc-docs render INPUT.md NEW_OUTPUT_DIRECTORY [options]; see --help")
 	}
-	var $metadata = { title: "Manual", author: "", version: "unreleased", language: "en", pdf_filename: "manual.pdf" }
+	var $metadata = { title: "Manual", author: "", version: "unreleased", language: "en", pdf_filename: "manual.pdf", repository_url: "" }
 	var $mode = Both
 	var $dpi = 144.U64
 	var $assets = []

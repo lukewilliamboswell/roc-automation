@@ -1,0 +1,110 @@
+name: Fetch verified build inputs
+description: Consume a publisher-generated build-input lock (or local candidate .tar archives), verify exact byte length and SHA-256 on every use, and atomically stage regular files beneath a fresh destination.
+
+inputs:
+  lock:
+    description: Path to publisher-generated build-input lock JSON (schema 1, 2, or 3); optional when every target is supplied via candidate-archives
+    default: ''
+  targets:
+    description: Newline- or comma-separated target names to select
+    required: true
+  destination:
+    description: Fresh destination directory under which selected archives are staged
+    required: true
+  expected-fingerprint:
+    description: Optional expected source.input_fingerprint SHA-256; fails if the lock is stale
+    default: ''
+  expected-repository:
+    description: Optional expected owner/repo repository identity
+    default: ''
+  expected-kind:
+    description: Optional expected lock kind identifier
+    default: ''
+  cache-dir:
+    description: Optional local directory for content-addressed verified archive caching; cached bytes are rehashed before every use
+    default: ''
+  candidate-archives:
+    description: Optional newline-separated TARGET=PATH overrides for exercising unpublished local .tar archives without downloading
+    default: ''
+  receipt-out:
+    description: Optional path to write the inert JSON receipt
+    default: ''
+  flat:
+    description: Stage a single selected target directly into destination instead of destination/<target>
+    default: 'false'
+  cache:
+    description: Restore and save verified archives in the Actions cache keyed by locked SHA-256; restored bytes are verified before every use
+    default: 'false'
+
+outputs:
+  destination:
+    description: Path to the published destination directory
+    value: ${{ steps.fetch.outputs.destination }}
+  receipt:
+    description: Path to the written inert JSON receipt
+    value: ${{ steps.fetch.outputs.receipt }}
+  cache-hit:
+    description: Whether all selected targets were satisfied from verified cached bytes
+    value: ${{ steps.fetch.outputs.cache-hit }}
+  release:
+    description: Selected release tag from the lock, or empty in candidate-only mode
+    value: ${{ steps.fetch.outputs.release }}
+  input-fingerprint:
+    description: Selected source.input_fingerprint from the lock, or empty in candidate-only mode
+    value: ${{ steps.fetch.outputs.input-fingerprint }}
+
+runs:
+  using: composite
+  steps:
+    - id: prepare
+      name: Validate lock and compute content-addressed cache identity
+      shell: bash
+      env:
+        INPUT_LOCK: ${{ inputs.lock }}
+        INPUT_TARGETS: ${{ inputs.targets }}
+        INPUT_DESTINATION: ${{ inputs.destination }}
+        INPUT_EXPECTED_FINGERPRINT: ${{ inputs.expected-fingerprint }}
+        INPUT_EXPECTED_REPOSITORY: ${{ inputs.expected-repository }}
+        INPUT_EXPECTED_KIND: ${{ inputs.expected-kind }}
+        INPUT_CACHE_DIR: ${{ inputs.cache-dir }}
+        INPUT_CANDIDATE_ARCHIVES: ${{ inputs.candidate-archives }}
+        INPUT_FLAT: ${{ inputs.flat }}
+        INPUT_CACHE: ${{ inputs.cache }}
+        HELPER: ${{ github.action_path }}/fetch_build_inputs.py
+        PYTHON_COMMAND: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+      run: '"$PYTHON_COMMAND" "$HELPER" --action-prepare'
+
+    - id: restore
+      name: Restore verified build-input archives
+      if: steps.prepare.outputs.use-actions-cache == 'true'
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: ${{ steps.prepare.outputs.cache-dir }}
+        key: ${{ steps.prepare.outputs.cache-key }}
+
+    - id: fetch
+      name: Verify and stage selected build-input archives
+      shell: bash
+      env:
+        INPUT_LOCK: ${{ inputs.lock }}
+        INPUT_TARGETS: ${{ inputs.targets }}
+        INPUT_DESTINATION: ${{ inputs.destination }}
+        INPUT_EXPECTED_FINGERPRINT: ${{ inputs.expected-fingerprint }}
+        INPUT_EXPECTED_REPOSITORY: ${{ inputs.expected-repository }}
+        INPUT_EXPECTED_KIND: ${{ inputs.expected-kind }}
+        INPUT_CACHE_DIR: ${{ steps.prepare.outputs.cache-dir }}
+        INPUT_CANDIDATE_ARCHIVES: ${{ inputs.candidate-archives }}
+        INPUT_RECEIPT_OUT: ${{ inputs.receipt-out }}
+        INPUT_FLAT: ${{ inputs.flat }}
+        INPUT_CACHE: ${{ inputs.cache }}
+        HELPER: ${{ github.action_path }}/fetch_build_inputs.py
+        PYTHON_COMMAND: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+      run: '"$PYTHON_COMMAND" "$HELPER" --action'
+
+    # Save immediately after admission so nothing the job runs later can alter cached bytes.
+    - name: Save verified build-input archives
+      if: steps.prepare.outputs.use-actions-cache == 'true' && steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: ${{ steps.prepare.outputs.cache-dir }}
+        key: ${{ steps.prepare.outputs.cache-key }}

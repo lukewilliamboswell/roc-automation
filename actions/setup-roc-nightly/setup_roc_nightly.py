@@ -31,9 +31,19 @@ from typing import Callable
 REPOSITORY = "roc-lang/nightlies"
 API = f"https://api.github.com/repos/{REPOSITORY}/releases"
 DOWNLOADS = f"https://github.com/{REPOSITORY}/releases/download"
-TAG = re.compile(r"nightly-[A-Za-z0-9][A-Za-z0-9._-]{0,119}")
+RELEASE_REPOSITORY = "roc-lang/roc"
+RELEASE_API = f"https://api.github.com/repos/{RELEASE_REPOSITORY}/releases"
+RELEASE_DOWNLOADS = f"https://github.com/{RELEASE_REPOSITORY}/releases/download"
+NIGHTLY_TAG = re.compile(r"nightly-[A-Za-z0-9][A-Za-z0-9._-]{0,119}")
+RELEASE_TAG = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?")
+TAG = NIGHTLY_TAG
 SHA256 = re.compile(r"[0-9a-f]{64}")
 ASSET_NAME = re.compile(r"roc_nightly-[A-Za-z0-9._-]{1,180}")
+RESERVED_WINDOWS_NAMES = frozenset({
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+})
 # Runner (RUNNER_OS, RUNNER_ARCH) to the platform and archive type in nightly asset names.
 PLATFORMS = {
     ("Linux", "X64"): ("linux_x86_64", "tar.gz"),
@@ -74,10 +84,20 @@ def platform_for(runner_os: str, runner_arch: str) -> tuple[str, str]:
     return platform
 
 
+def is_release_tag(tag: str) -> bool:
+    return bool(RELEASE_TAG.fullmatch(tag))
+
+
 def checked_tag(tag: str) -> str:
-    if not TAG.fullmatch(tag):
-        raise ValueError(f"{tag!r} is not a Roc nightly tag such as nightly-2026-11-18-a520eed")
+    if not (NIGHTLY_TAG.fullmatch(tag) or RELEASE_TAG.fullmatch(tag)):
+        raise ValueError(f"{tag!r} is not a Roc nightly tag such as nightly-2026-11-18-a520eed or release version such as 0.1.0")
     return tag
+
+
+def source_for(tag: str) -> tuple[str, str, str]:
+    if is_release_tag(tag):
+        return RELEASE_API, RELEASE_DOWNLOADS, "roc"
+    return API, DOWNLOADS, "roc_nightly"
 
 
 def retrying(action: Callable[[], bytes | None], what: str):
@@ -130,18 +150,24 @@ def select(metadata: dict, platform: str, extension: str, requested: str) -> dic
     assets = metadata.get("assets")
     if not isinstance(assets, list):
         raise ValueError("release metadata lists no assets")
-    prefix = f"roc_nightly-{platform}-"
-    matches = [asset for asset in assets if isinstance(asset, dict) and isinstance(asset.get("name"), str)
-               and asset["name"].startswith(prefix) and asset["name"].endswith("." + extension)]
+    _, downloads, kind = source_for(tag)
+    if kind == "roc":
+        expected_name = f"roc-{platform}-{tag}.{extension}"
+        matches = [asset for asset in assets if isinstance(asset, dict) and asset.get("name") == expected_name]
+    else:
+        prefix = f"roc_nightly-{platform}-"
+        matches = [asset for asset in assets if isinstance(asset, dict) and isinstance(asset.get("name"), str)
+                   and asset["name"].startswith(prefix) and asset["name"].endswith("." + extension)]
     if len(matches) != 1:
         raise ValueError(f"{tag} has {len(matches)} compiler assets for {platform}; expected exactly one")
     asset = matches[0]
     name, size, digest = asset["name"], asset.get("size"), asset.get("digest")
-    if not ASSET_NAME.fullmatch(name) or not positive(asset.get("id")) or not positive(size) or size > MAX_ARCHIVE_BYTES:
+    valid_name = (name == f"roc-{platform}-{tag}.{extension}") if kind == "roc" else bool(ASSET_NAME.fullmatch(name))
+    if not valid_name or not positive(asset.get("id")) or not positive(size) or size > MAX_ARCHIVE_BYTES:
         raise ValueError(f"invalid compiler asset metadata for {name}")
     if not isinstance(digest, str) or not digest.startswith("sha256:") or not SHA256.fullmatch(digest[7:]):
         raise ValueError(f"{tag} publishes no SHA-256 digest for {name}")
-    url = f"{DOWNLOADS}/{tag}/{name}"
+    url = f"{downloads}/{tag}/{name}"
     if asset.get("browser_download_url") != url:
         raise ValueError(f"{name} is not served from {url}")
     return {"tag": tag, "asset": name, "size": size, "sha256": digest[7:], "url": url,
@@ -151,7 +177,12 @@ def select(metadata: dict, platform: str, extension: str, requested: str) -> dic
 def resolve(env, request: Request = request_metadata) -> dict:
     platform, extension = platform_for(env.get("RUNNER_OS", ""), env.get("RUNNER_ARCH", ""))
     requested = env.get("INPUT_NIGHTLY_TAG", "").strip()
-    url = f"{API}/tags/{checked_tag(requested)}" if requested else f"{API}/latest"
+    if requested:
+        tag = checked_tag(requested)
+        api, _, _ = source_for(tag)
+        url = f"{api}/tags/{tag}"
+    else:
+        url = f"{API}/latest"
     try:
         metadata = json.loads(request(url, env.get("INPUT_TOKEN", "")))
     except json.JSONDecodeError as error:
@@ -231,44 +262,103 @@ def admitted(path: Path, selection: dict) -> bool:
     return path.stat().st_size == selection["size"] and hmac.compare_digest(sha256_of(path), selection["sha256"])
 
 
-def member_parts(name: str, top: str) -> tuple[str, ...]:
-    """Every archive member must lie inside the compiler directory the asset is named for."""
+def member_parts(name: str, top: str, *, is_dir: bool = False) -> tuple[str, ...]:
+    """Every archive member must be a portable relative path inside the compiler directory."""
+    if not name or any(ord(c) < 32 or ord(c) == 127 for c in name):
+        raise ValueError(f"archive member {name!r} contains control characters")
     if "\\" in name or name.startswith("/") or re.match(r"[A-Za-z]:", name):
         raise ValueError(f"archive member {name!r} is not a relative path")
+    if not is_dir and name.endswith("/"):
+        raise ValueError(f"archive file member {name!r} ends with '/'")
     parts = tuple(part for part in PurePosixPath(name).parts if part != ".")
     if not parts or parts[0] != top or ".." in parts:
         raise ValueError(f"archive member {name!r} is outside {top}/")
+    for part in parts:
+        if part.endswith(".") or part.endswith(" ") or ":" in part \
+                or part.split(".", 1)[0].rstrip(" ").upper() in RESERVED_WINDOWS_NAMES:
+            raise ValueError(f"archive member {name!r} has an unsafe or reserved Windows path component {part!r}")
     return parts
+
+
+class ArchiveInventory:
+    """Reject duplicate paths, file/directory collisions and case-insensitive aliases."""
+
+    def __init__(self) -> None:
+        self.seen_members: set[tuple[str, ...]] = set()
+        self.files: set[tuple[str, ...]] = set()
+        self.directories: set[tuple[str, ...]] = set()
+        self.spellings: dict[tuple[str, ...], tuple[str, ...]] = {}
+
+    def add(self, parts: tuple[str, ...], is_dir: bool, raw_name: str) -> None:
+        key = tuple(part.lower() for part in parts)
+        if key in self.seen_members:
+            raise ValueError(f"archive member {raw_name!r} duplicates or collides with another member")
+        for length in range(1, len(parts) + 1):
+            prefix = parts[:length]
+            prefix_key = key[:length]
+            previous = self.spellings.setdefault(prefix_key, prefix)
+            if previous != prefix:
+                raise ValueError(f"archive member {raw_name!r} has a case-colliding path")
+        ancestors = [key[:length] for length in range(1, len(parts))]
+        if any(ancestor in self.files for ancestor in ancestors):
+            raise ValueError(f"archive member {raw_name!r} collides with a file path")
+        if is_dir:
+            if key in self.files:
+                raise ValueError(f"archive member {raw_name!r} collides with a file path")
+            self.directories.add(key)
+        else:
+            if key in self.directories:
+                raise ValueError(f"archive member {raw_name!r} collides with a directory path")
+            self.files.add(key)
+        self.directories.update(ancestors)
+        self.seen_members.add(key)
 
 
 def extract(archive: Path, selection: dict, destination: Path) -> Path:
     top = selection["directory"]
     total = 0
+    inventory = ArchiveInventory()
     if selection["extension"] == "zip":
         with zipfile.ZipFile(archive) as bundle:
             members = bundle.infolist()
             if len(members) > MAX_MEMBERS:
                 raise ValueError("the compiler archive has too many members")
             for member in members:
-                member_parts(member.filename, top)
-                if stat.S_ISLNK(member.external_attr >> 16):
+                if member.orig_filename != member.filename:
+                    raise ValueError(f"archive member {member.filename!r} contains a NUL byte")
+                is_dir = member.is_dir()
+                mode = member.external_attr >> 16
+                kind = stat.S_IFMT(mode)
+                if stat.S_ISLNK(mode):
                     raise ValueError(f"archive member {member.filename!r} is a symlink")
+                if kind != 0 and kind not in (stat.S_IFREG, stat.S_IFDIR):
+                    raise ValueError(f"archive member {member.filename!r} is neither a file nor a directory")
+                if member.create_system == 0 and (member.external_attr & 0x400):
+                    raise ValueError(f"archive member {member.filename!r} is a symlink or reparse point")
+                if member.file_size < 0 or (is_dir and member.file_size != 0):
+                    raise ValueError(f"archive member {member.filename!r} has an invalid size")
+                parts = member_parts(member.filename, top, is_dir=is_dir)
+                inventory.add(parts, is_dir, member.filename)
                 total += member.file_size
-            if total > MAX_EXTRACTED_BYTES:
-                raise ValueError("the compiler archive expands beyond the extraction limit")
+                if total > MAX_EXTRACTED_BYTES:
+                    raise ValueError("the compiler archive expands beyond the extraction limit")
             bundle.extractall(destination)
     else:
         with tarfile.open(archive, "r:gz") as bundle:
-            members = bundle.getmembers()
-            if len(members) > MAX_MEMBERS:
-                raise ValueError("the compiler archive has too many members")
-            for member in members:
-                member_parts(member.name, top)
+            members: list[tarfile.TarInfo] = []
+            while (member := bundle.next()) is not None:
+                if len(members) >= MAX_MEMBERS:
+                    raise ValueError("the compiler archive has too many members")
                 if not (member.isfile() or member.isdir()):
                     raise ValueError(f"archive member {member.name!r} is neither a file nor a directory")
+                if member.size < 0:
+                    raise ValueError(f"archive member {member.name!r} has an invalid size")
+                parts = member_parts(member.name, top, is_dir=member.isdir())
+                inventory.add(parts, member.isdir(), member.name)
                 total += member.size
-            if total > MAX_EXTRACTED_BYTES:
-                raise ValueError("the compiler archive expands beyond the extraction limit")
+                if total > MAX_EXTRACTED_BYTES:
+                    raise ValueError("the compiler archive expands beyond the extraction limit")
+                members.append(member)
             bundle.extractall(destination, members=members, filter="data")
     root = destination / top
     executable = root / ("roc.exe" if selection["extension"] == "zip" else "roc")
@@ -302,28 +392,32 @@ def install(selection: dict, install_root: Path, store: Path | None, download: F
     scratch = Path(tempfile.mkdtemp(prefix="roc-nightly-", dir=install_root))
     candidate = scratch / selection["asset"]
     hit = False
-    if store is not None:
-        private_directory(store)
-        if copy_cached(store / selection["asset"], candidate, selection["size"]):
-            hit = admitted(candidate, selection)
-            if not hit:
-                print("The cached Roc archive does not match its published digest; downloading it again")
-    if not hit:
-        candidate.unlink(missing_ok=True)
-        download(selection["url"], candidate, selection["size"])
-        if not admitted(candidate, selection):
-            raise ValueError(f"{selection['url']} does not match the size {selection['size']} and SHA-256 {selection['sha256']} {selection['tag']} publishes")
+    try:
         if store is not None:
-            handle, name = tempfile.mkstemp(prefix=".verified-", dir=store)
-            try:
-                with os.fdopen(handle, "wb") as output, candidate.open("rb") as source:
-                    shutil.copyfileobj(source, output, 1024 * 1024)
-                Path(name).replace(store / selection["asset"])
-            finally:
-                Path(name).unlink(missing_ok=True)
-    root = extract(candidate, selection, scratch)
-    candidate.unlink()
-    return root, hit
+            private_directory(store)
+            if copy_cached(store / selection["asset"], candidate, selection["size"]):
+                hit = admitted(candidate, selection)
+                if not hit:
+                    print("The cached Roc archive does not match its published digest; downloading it again")
+        if not hit:
+            candidate.unlink(missing_ok=True)
+            download(selection["url"], candidate, selection["size"])
+            if not admitted(candidate, selection):
+                raise ValueError(f"{selection['url']} does not match the size {selection['size']} and SHA-256 {selection['sha256']} {selection['tag']} publishes")
+            if store is not None:
+                handle, name = tempfile.mkstemp(prefix=".verified-", dir=store)
+                try:
+                    with os.fdopen(handle, "wb") as output, candidate.open("rb") as source:
+                        shutil.copyfileobj(source, output, 1024 * 1024)
+                    Path(name).replace(store / selection["asset"])
+                finally:
+                    Path(name).unlink(missing_ok=True)
+        root = extract(candidate, selection, scratch)
+        candidate.unlink()
+        return root, hit
+    except BaseException:
+        shutil.rmtree(scratch, ignore_errors=True)
+        raise
 
 
 SELECTION_FIELDS = ("tag", "platform", "asset", "size", "sha256", "url", "directory", "extension")
@@ -335,14 +429,18 @@ def selection_from(env) -> dict:
     platform, extension = platform_for(env.get("RUNNER_OS", ""), env.get("RUNNER_ARCH", ""))
     if selection["platform"] != platform or selection["extension"] != extension:
         raise ValueError("the selected asset is for another platform")
-    checked_tag(selection["tag"])
+    tag = checked_tag(selection["tag"])
     if not selection["size"].isdigit() or not 0 < int(selection["size"]) <= MAX_ARCHIVE_BYTES:
         raise ValueError("the selected size is not a positive byte count")
     selection["size"] = int(selection["size"])
-    if not SHA256.fullmatch(selection["sha256"]) or not ASSET_NAME.fullmatch(selection["asset"]) \
-            or not selection["asset"].startswith(f"roc_nightly-{platform}-") \
+    _, downloads, kind = source_for(tag)
+    if kind == "roc":
+        valid_asset = selection["asset"] == f"roc-{platform}-{tag}.{extension}"
+    else:
+        valid_asset = bool(ASSET_NAME.fullmatch(selection["asset"])) and selection["asset"].startswith(f"roc_nightly-{platform}-")
+    if not SHA256.fullmatch(selection["sha256"]) or not valid_asset \
             or selection["asset"] != f"{selection['directory']}.{extension}" \
-            or selection["url"] != f"{DOWNLOADS}/{selection['tag']}/{selection['asset']}":
+            or selection["url"] != f"{downloads}/{tag}/{selection['asset']}":
         raise ValueError("the selected asset identity is malformed")
     return selection
 

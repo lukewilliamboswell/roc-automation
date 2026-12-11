@@ -1,5 +1,6 @@
 import mermaid.Mermaid
 import mermaid.Drawing
+import mermaid.Theme
 import mermaid.Flowchart
 import mermaid.Sequence
 import mermaid.EntityRelationship
@@ -210,9 +211,44 @@ checked_draw = |source| {
 		}
 	}
 	# Parse and bound the appropriate family before entering layout.
-	picture = Mermaid.draw(source).map_err(|problems| Upstream(problems))?
+	picture = Mermaid.draw_with(source, diagram_options).map_err(|problems| Upstream(problems))?
 	validate_picture(picture)?
 	Ok(picture)
+}
+
+diagram_options : Mermaid.Options
+diagram_options = Mermaid.Options.{
+	theme: Theme.Options.{
+		background: Drawing.rgb(0xFAF7EF),
+		node_fill: Drawing.rgb(0xFFFCF2),
+		node_stroke: Drawing.rgb(0x2E3D31),
+		node_text: Drawing.rgb(0x17221B),
+		node_palette: [
+			{ fill: Drawing.rgb(0xFFFCF2), stroke: Drawing.rgb(0x2E3D31) },
+			{ fill: Drawing.rgb(0xEAECDC), stroke: Drawing.rgb(0x53685A) },
+			{ fill: Drawing.rgb(0xF6F1E4), stroke: Drawing.rgb(0x7B927F) },
+		],
+		note_fill: Drawing.rgb(0xF6F1E4),
+		note_stroke: Drawing.rgb(0x7B927F),
+		note_text: Drawing.rgb(0x17221B),
+		line: Drawing.rgb(0x53685A),
+		line_width: 1.6,
+		label_background: Drawing.rgb(0xFAF7EF),
+		label_background_opacity: 0.92,
+		transition_label_background: Drawing.rgb(0xFAF7EF),
+		message_colors: Theme.MessageColors.{
+			line: Drawing.rgb(0x53685A),
+			note_stroke: Drawing.rgb(0xC02E25),
+			control_fill: Drawing.rgb(0xEAECDC),
+		},
+		label_text: Drawing.rgb(0x262E27),
+		accent: Drawing.rgb(0x1F5C43),
+		group_fill: Drawing.rgb(0xEAECDC),
+		group_stroke: Drawing.rgb(0x7B927F),
+		corners: Rounded,
+		corner_radius: 6,
+		shadow: Shadow({ dx: 2, dy: 2, opacity: 0.05 }),
+	},
 }
 
 validate_picture : Drawing.Picture -> Try({}, DiagramAdapter.Problem)

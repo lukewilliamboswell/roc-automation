@@ -18,7 +18,7 @@ import font.Font as BundledFont
 ## Pure reusable Markdown-to-HTML/PDF rendering with embedded licensed fonts.
 Renderer :: [].{
 
-	Metadata : { title : Str, author : Str, version : Str, language : Str, pdf_filename : Str }
+	Metadata : { title : Str, author : Str, version : Str, language : Str, pdf_filename : Str, repository_url : Str }
 	Asset : { href : Str, name : Str, data : [Raster({ dimensions : Image.Dimensions, pixels : List(U8), png : List(U8), size : Layout.Size }), Vector({ picture : DiagramAdapter.Picture, svg : List(U8) })] }
 	safe_path = |path| safe_text(path) and !path.is_empty() and !path.starts_with("/") and !path.contains("\\") and path.split_on("/").all(|part| part != "" and part != "." and part != "..")
 	safe_text = |text| text.to_utf8().all(|byte| byte >= 32 and byte != 127)
@@ -31,7 +31,7 @@ Renderer :: [].{
 	## Render both formats before the caller writes any output. Runtime assets are
 	## explicit raster or admitted vector data.
 	render = |source, metadata, assets, mode| {
-		blocks = normalize(Markdown.parse_str(source))?
+		blocks = normalize(Markdown.parse_str(source, {}))?
 		html = if (mode == PdfOnly) "" else html_document(blocks, metadata, assets)?
 		if mode == HtmlOnly {
 			return Ok({ html, pdf: [], pages: 0 })
@@ -133,6 +133,7 @@ Renderer :: [].{
 		}
 		Ok({ blocks: $result, used: $used, count: $count })
 	}
+
 	validate_inlines : List(Markdown.Inline), U64 -> Try({}, [DocumentTooComplex])
 	validate_inlines = |inlines, depth| {
 		if depth > 64 {
@@ -158,7 +159,7 @@ Renderer :: [].{
 	register_fonts = || {
 		latin : List(Font.Script)
 		latin = ["Latn"]
-		add = |registry, bytes| registry.register(bytes, { provision: BuiltIn, scripts: latin }, Font.ValidationLimits.default).map_err(|error| FontRejected(error))
+		add = |registry, bytes| registry.register({ bytes, registration: { provision: BuiltIn, scripts: latin }, limits: Font.ValidationLimits.default }).map_err(|error| FontRejected(error))
 		regular = add(Font.Registry.empty, BundledFont.sans_bytes)?
 		bold = add(regular.registry, BundledFont.sans_bold_bytes)?
 		italic = add(bold.registry, BundledFont.sans_italic_bytes)?
@@ -171,41 +172,72 @@ Renderer :: [].{
 	rgb = |red, green, blue| Color.srgb8({ red, green, blue })
 
 	renderer_options = |fonts| {
+		sans_family : Font.FamilyFaces
+		sans_family = {
+			regular: fonts.regular,
+			bold: Available(fonts.bold),
+			italic: Available(fonts.italic),
+			bold_italic: Available(fonts.bold_italic),
+		}
+		# Keep inline code upright Fira Code even inside emphasis or strong prose.
+		mono_upright : Font.FamilyFaces
+		mono_upright = {
+			regular: fonts.mono,
+			bold: Available(fonts.mono),
+			italic: Available(fonts.mono),
+			bold_italic: Available(fonts.mono),
+		}
 		options : Pdf.Options
 		options = {
 			fonts: Registered(fonts.registry),
 			page_size: A4,
 			theme: {
 				face: fonts.regular,
-				body: { color: rgb(43, 49, 61), size: 11, leading: 15 },
-				paragraph_spacing: 0,
-				page_margin: { top: 40, right: 62, bottom: 38, left: 62 },
-				title: { face: Face(fonts.heading), color: rgb(23, 53, 90), size: 34, leading: 42 },
+				family: Registered(sans_family),
+				font_selection: StyleFaces,
+				source_code: Face(fonts.mono),
+				body: { color: rgb(38, 45, 39), size: 10.5, leading: 15.5 },
+				furniture: Own({ face: Face(fonts.regular), color: rgb(97, 106, 93), size: 8.5, leading: 11 }),
+				bullet_indent: 16,
+				paragraph_spacing: 4,
+				page_margin: { top: 42, right: 62, bottom: 40, left: 62 },
+				title: { face: Face(fonts.heading), color: rgb(23, 34, 27), size: 28, leading: 36 },
 				headings: {
-					all: { face: Face(fonts.heading), color: rgb(23, 53, 90), size: 13, leading: 18 },
-					h1: Own({ face: Face(fonts.heading), color: rgb(23, 53, 90), size: 20, leading: 27 }),
-					h2: Own({ face: Face(fonts.heading), color: rgb(23, 53, 90), size: 14, leading: 21 }),
+					all: { face: Face(fonts.heading), color: rgb(56, 72, 60), size: 11, leading: 15.5 },
+					h1: Own({ face: Face(fonts.heading), color: rgb(23, 34, 27), size: 19, leading: 25 }),
+					h2: Own({ face: Face(fonts.heading), color: rgb(35, 53, 41), size: 14.5, leading: 20 }),
+					h3: Own({ face: Face(fonts.heading), color: rgb(46, 61, 49), size: 12, leading: 17 }),
 				},
-				inline: { code: { font: Face(fonts.mono), scale: Percent(82), color: Themed(rgb(39, 62, 94)) }, strong: { font: Face(fonts.bold) }, emphasis: { font: Face(fonts.italic) }, quote: { font: Face(fonts.bold_italic) } },
-				link: { color: Themed(rgb(22, 91, 160)), underline: Underline({ offset: 1, thickness: 0.4 }) },
+				inline: {
+					code: { font: Family(Registered(mono_upright)), scale: Percent(84), color: Themed(rgb(35, 68, 52)) },
+					strong: { font: Inherited },
+					emphasis: { font: Inherited },
+					strong_emphasis: { font: Inherited },
+					quote: { font: Face(fonts.bold_italic) },
+				},
+				link: { color: Themed(rgb(31, 92, 67)), underline: Underline({ offset: 1.2, thickness: 0.45 }) },
 				table: {
-					cell_padding: 7,
-					row_gap: 8,
-					header_fill: Fill(rgb(229, 237, 247)),
-					header_color: Themed(rgb(23, 53, 90)),
-					body_fills: { odd: Fill(rgb(247, 249, 252)) },
-					rule: Rule({ color: rgb(173, 192, 215), width: 0.6 }),
-					body_rule: Rule({ color: rgb(225, 231, 238), width: 0.3 }),
+					cell_padding: 6.5,
+					row_gap: 7,
+					header_fill: Fill(rgb(234, 236, 220)),
+					header_color: Themed(rgb(23, 34, 27)),
+					body_fills: { odd: NoFill, even: Fill(rgb(250, 248, 241)) },
+					rule: Rule({ color: rgb(123, 146, 127), width: 0.75 }),
+					body_rule: Rule({ color: rgb(222, 216, 198), width: 0.35 }),
+					frame: Rule({ color: rgb(194, 189, 169), width: 0.45 }),
 				},
 			},
 		}
 		options
 	}
 
+	header_rule = || Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 471, height: 0.45 } }, color: rgb(218, 212, 194) })
+
+	footer_rule = || Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 19.55 }, size: { width: 471, height: 0.45 } }, color: rgb(218, 212, 194) })
+
 	page_templates = |metadata| {
-		rule = Scene.Drawing.empty.rectangle({ origin: { x: 0, y: 0 }, size: { width: 471, height: 0.5 } }, rgb(202, 213, 228))
-		header = Pdf.region({ height: 22, slot_inset: 6, backdrop: Backdrop(rule), start: [Pdf.furniture_text([Pdf.text("${metadata.title}")])], end: if (metadata.version.is_empty()) [] else [Pdf.furniture_text([Pdf.text(metadata.version)])] })
-		footer = Pdf.region({ height: 22, slot_inset: 6, backdrop: Backdrop(rule), start: if (metadata.author.is_empty()) [] else [Pdf.furniture_text([Pdf.text(metadata.author)])], end: [Pdf.furniture_text([Pdf.page_number(Decimal), Pdf.text(" / "), Pdf.total_pages(Decimal)])] })
+		header = Pdf.region({ height: 20, slot_inset: 6, backdrop: Backdrop(header_rule()), start: [Pdf.furniture_text([Pdf.text(metadata.title)])], end: if (metadata.version.is_empty()) [] else [Pdf.furniture_text([Pdf.text(metadata.version)])] })
+		footer = chapter_footer(metadata)
 		{ first: Pdf.first_page_template({ footer, gap: 12 }), continuation: Pdf.page_template({ header, footer, gap: 12 }) }
 	}
 
@@ -247,7 +279,7 @@ Renderer :: [].{
 				Ok(Heading({ content, .. })) => heading(content)
 				_ => { id: "", label: "" }
 			}
-			Ok([Pdf.destination_heading(Destination.encode(h.id), 1, h.label)].concat($result))
+			Ok([Pdf.destination_heading({ name: Destination.encode(h.id), level: 1, text: h.label })].concat($result))
 		} else Ok($result)
 	}
 
@@ -259,14 +291,38 @@ Renderer :: [].{
 		if label == "" {
 			return Ok(contents)
 		}
-		header = Pdf.region({ height: 22, slot_inset: 6, start: [Pdf.furniture_text([Pdf.reserved_width(380, Start, [Pdf.running_label])])] })
-		Ok([Pdf.page_scope({ running_label: Label(label), page_templates: Templates({ opening: Pdf.page_template({ footer: chapter_footer(metadata), gap: 12 }), continuation: Pdf.page_template({ header, footer: chapter_footer(metadata), gap: 12 }) }) }, contents)])
+		chapter_bar = Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 36, height: 2 } }, color: rgb(83, 104, 90) })
+		decorated = [Pdf.decoration({ above: 0, below: 8, drawing: chapter_bar, layer: Front })].concat(contents)
+		show_version = !metadata.version.is_empty() and metadata.version.to_utf8().len() <= 24
+		label_width = if (show_version) 360 else 420
+		header = Pdf.region({
+			height: 20,
+			slot_inset: 6,
+			backdrop: Backdrop(header_rule()),
+			start: [Pdf.furniture_text([Pdf.reserved_width({ width: label_width, align: Start, contents: [Pdf.running_label] })])],
+			end: if (show_version) [Pdf.furniture_text([Pdf.text(metadata.version)])] else [],
+		})
+		Ok([Pdf.page_scope({ running_label: Label(label), page_templates: Templates({ opening: Pdf.page_template({ footer: chapter_footer(metadata), gap: 12 }), continuation: Pdf.page_template({ header, footer: chapter_footer(metadata), gap: 12 }) }) }, decorated)])
 	}
 
-	chapter_footer = |metadata| Pdf.region({ height: 22, slot_inset: 6, start: if (metadata.author.is_empty()) [] else [Pdf.furniture_text([Pdf.text(metadata.author)])], end: [Pdf.furniture_text([Pdf.page_number(Decimal), Pdf.text(" / "), Pdf.total_pages(Decimal)])] })
+	chapter_footer = |metadata| {
+		footer_label = if (metadata.author.is_empty()) metadata.title else metadata.author
+		Pdf.region({
+			height: 20,
+			slot_inset: 6,
+			backdrop: Backdrop(footer_rule()),
+			start: if (footer_label.is_empty()) [] else [Pdf.furniture_text([Pdf.text(footer_label)])],
+			end: [Pdf.furniture_text([Pdf.page_number(Decimal), Pdf.text(" / "), Pdf.total_pages(Decimal)])],
+		})
+	}
 
 	front_matter = |blocks, metadata| {
-		contents = [Pdf.title(metadata.title), Pdf.spacer(18), Pdf.paragraph(if (metadata.author.is_empty()) "Project documentation" else metadata.author), Pdf.paragraph(if (metadata.version.is_empty()) "unreleased" else metadata.version), Pdf.spacer(24), Pdf.heading(1, "Contents"), Pdf.spacer(6)]
+		accent_bar = Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 64, height: 3 } }, color: rgb(192, 46, 37) })
+		divider = Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 471, height: 0.6 } }, color: rgb(218, 212, 194) })
+		author_text = if (metadata.author.is_empty()) "Project documentation" else metadata.author
+		version_text = if (metadata.version.is_empty()) "unreleased" else metadata.version
+		meta_block = Pdf.scoped({ text: Themed(rgb(97, 106, 93)) }, [Pdf.paragraph("${author_text}  ·  ${version_text}")])
+		header = [Pdf.decoration({ above: 0, below: 12, drawing: accent_bar, layer: Front }), Pdf.title(metadata.title), Pdf.spacer(10), meta_block]
 		entries = flatten_blocks(blocks).keep_oks(
 			|block| match block {
 				Heading({ level, content }) => Ok({ level: level_number(level), label: heading(content).label, id: heading(content).id })
@@ -280,7 +336,12 @@ Renderer :: [].{
 			_ => entries
 		}
 		tree = contents_items(selected, 0, 0, 0)
-		contents.concat(tree.items)
+		if tree.items.is_empty() {
+			header
+		} else {
+			toc_entries = [Pdf.scoped({ link: Themed(rgb(23, 34, 27)) }, tree.items)]
+			header.concat([Pdf.spacer(18), Pdf.decoration({ above: 0, below: 14, drawing: divider, layer: Front }), Pdf.heading(1, "Contents"), Pdf.spacer(8)]).concat(toc_entries)
+		}
 	}
 
 	ContentsEntry : { level : U8, label : Str, id : Str }
@@ -288,6 +349,7 @@ Renderer :: [].{
 	contents_items = |entries, start, parent_level, depth| {
 		var $next = start
 		var $items = []
+		var $first_top = True
 		while $next < entries.len() {
 			entry = entries.get($next) ?? { level: 0, label: "", id: "" }
 			if entry.level <= parent_level {
@@ -298,6 +360,12 @@ Renderer :: [].{
 			# Limit displayed ancestry, rather than absolute heading numbers, so
 			# a book's H2/H3/H4 chapters receive three useful contents levels.
 			if depth < 3 {
+				if depth == 0 and !$first_top {
+					$items = $items.append(Pdf.spacer(3))
+				}
+				if depth == 0 {
+					$first_top = False
+				}
 				label = if (depth == 0) [Pdf.strong([Pdf.text(entry.label)])] else [Pdf.text(entry.label)]
 				$items = $items.append(Pdf.contents_entry({ title: label, reference: { destination: Destination.encode(entry.id), width: 32 }, indent: Layout.Unit.points(depth.to_i64() * 18), leader: if (depth == 0) NoLeader else Dots }))
 				for child in children.items {
@@ -376,32 +444,88 @@ Renderer :: [].{
 		Six => 6
 	}
 
+	callout_block : List(Markdown), Pdf.Options, List(Asset) -> Try(Document.Block, _)
+	callout_block = |children, options, assets| {
+		rendered = pdf_blocks(children, options, True, assets)?
+		admonition = match children.first() {
+			Ok(Paragraph([Strong([Text(kind)])])) if ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"].contains(kind) => kind
+			_ => ""
+		}
+		style = match admonition {
+			"WARNING" | "CAUTION" => {
+				name: admonition,
+				fill: rgb(253, 244, 239),
+				border: rgb(192, 46, 37),
+				width: 0.75,
+				accent: Themed(rgb(156, 36, 28)),
+			}
+			"IMPORTANT" => {
+				name: "IMPORTANT",
+				fill: rgb(236, 240, 228),
+				border: rgb(83, 104, 90),
+				width: 0.75,
+				accent: Themed(rgb(35, 58, 44)),
+			}
+			"TIP" => {
+				name: "TIP",
+				fill: rgb(238, 247, 241),
+				border: rgb(74, 134, 98),
+				width: 0.75,
+				accent: Themed(rgb(29, 88, 57)),
+			}
+			"NOTE" => {
+				name: "NOTE",
+				fill: rgb(245, 244, 237),
+				border: rgb(123, 146, 127),
+				width: 0.75,
+				accent: Themed(rgb(46, 61, 49)),
+			}
+			_ => {
+				name: "Note",
+				fill: rgb(248, 245, 237),
+				border: rgb(194, 189, 169),
+				width: 0.6,
+				accent: Inherited,
+			}
+		}
+		contents = match (style.accent, rendered.first()) {
+			(Themed(color), Ok(first)) => [Pdf.scoped({ strong: Themed(color) }, [first])].concat(rendered.drop_first(1))
+			_ => rendered
+		}
+		Ok(Pdf.callout({ name: style.name, contents, padding: 10, fragmentation: Lines, panel: { fill: Fill(style.fill), border: Border({ color: style.border, width: style.width }) } }))
+	}
+
 	pdf_blocks : List(Markdown), Pdf.Options, Bool, List(Asset) -> Try(List(Document.Block), _)
-	pdf_blocks = |blocks, options, in_list, assets| {
+	pdf_blocks = |blocks, options, in_container, assets| {
 		var $result = []
 		for entry in blocks.map_with_index(|block, index| { block, index }) {
 			block = entry.block
+			is_last = entry.index + 1 == blocks.len()
 			match block {
 				Heading({ level, content }) => {
 					h = heading(content)
-					if level_number(level) > 1 {
-						$result = $result.append(Pdf.spacer(12))
+					num = level_number(level)
+					if !in_container and entry.index > 0 and num > 1 {
+						$result = $result.append(Pdf.spacer(if (num == 2) 12 else 8))
 					}
-					$result = $result.append(Pdf.destination_heading(Destination.encode(h.id), level_number(level), h.label)).append(Pdf.spacer(6))
+					$result = $result.append(Pdf.destination_heading({ name: Destination.encode(h.id), level: num, text: h.label }))
+					if !in_container {
+						$result = $result.append(Pdf.spacer(2))
+					}
 				}
 				Paragraph([Image({ alt, target })]) => {
 					asset = image_asset(assets, target.href)?
 					drawing = match asset.data {
 						Raster(raster) => {
 							image = Image.Source.rgb8({ dimensions: raster.dimensions, pixels: raster.pixels, row_stride: raster.dimensions.width.to_u64() * 3, alpha: NoAlpha })
-							Scene.Drawing.empty.image(image, { origin: { x: 0, y: 0 }, size: raster.size })
+							Scene.Drawing.empty.image({ image, placement: { origin: { x: 0, y: 0 }, size: raster.size } })
 						}
 						Vector(vector) => VectorDrawing.drawing(vector.picture)
 					}
 					caption = Pdf.no_caption
 					$result = $result.append(Pdf.figure({ drawing, alt: plain(alt), caption, fit: ScaleToFit({ minimum_percent: 1 }) }))
-					if !in_list {
-						$result = $result.append(Pdf.spacer(6))
+					if !in_container {
+						$result = $result.append(Pdf.spacer(4))
 					}
 				}
 				Paragraph(inlines) => {
@@ -411,14 +535,14 @@ Renderer :: [].{
 						_ => False
 					}
 					$result = $result.append(if (followed_by_image) Pdf.keep_with_next(Preferred, paragraph) else paragraph)
-					if !in_list and !followed_by_image {
-						$result = $result.append(Pdf.spacer(6))
+					if !in_container and !followed_by_image {
+						$result = $result.append(Pdf.spacer(3))
 					}
 				}
 				Code({ info, pre }) => {
 					$result = $result.append(code_panel(info, pre, options)?)
-					if !in_list {
-						$result = $result.append(Pdf.spacer(6))
+					if !in_container {
+						$result = $result.append(Pdf.spacer(4))
 					}
 				}
 				Table({ header, rows, align }) => {
@@ -436,23 +560,14 @@ Renderer :: [].{
 					}
 					table = Pdf.table({
 						caption: Pdf.no_caption,
-						columns: align.map_with_index(
-							|alignment, index| {
-								width: if (index == align.len() - 1) Share(1) else Content,
-								align: match alignment {
-									Right => End
-									Center => Center
-									_ => Start
-								},
-							},
-						),
+						columns: table_columns(header, rows, align),
 						header_rows: [Pdf.row($headers)],
 						row_split: SplitRows,
 						body_rows: $rows,
 					})
 					$result = $result.append(table)
-					if !in_list {
-						$result = $result.append(Pdf.spacer(6))
+					if !in_container {
+						$result = $result.append(Pdf.spacer(5))
 					}
 				}
 				ListBlock({ kind, items, .. }) => {
@@ -462,7 +577,7 @@ Renderer :: [].{
 					var $items = []
 					for item in items {
 						children = pdf_blocks(item.blocks, options, True, assets)?
-						# rc6 requires a paragraph before rich item children.
+						# Rich list items require a paragraph before other children.
 						body = match item.blocks.first() {
 							Ok(Paragraph(content)) if !contains_image(content) => children
 							_ => [Pdf.paragraph(" ")].concat(children)
@@ -475,16 +590,24 @@ Renderer :: [].{
 							Ordered({ start }) => Pdf.numbered_list({ start: start }, $items)
 						},
 					)
+					if !in_container {
+						$result = $result.append(Pdf.spacer(4))
+					}
 				}
 
 				Blockquote(children) => {
-					$result = $result.append(Pdf.callout({ name: "Note", contents: pdf_blocks(children, options, True, assets)?, padding: 10, panel: { fill: Fill(rgb(247, 249, 252)), border: Border({ color: rgb(173, 192, 215), width: 0.6 }) } }))
-					if !in_list {
-						$result = $result.append(Pdf.spacer(6))
+					$result = $result.append(callout_block(children, options, assets)?)
+					if !in_container {
+						$result = $result.append(Pdf.spacer(4))
 					}
 				}
 				ThematicBreak => {
-					$result = $result.append(Pdf.spacer(12))
+					if !in_container and !is_last {
+						divider = Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 471, height: 0.45 } }, color: rgb(218, 212, 194) })
+						$result = $result.append(Pdf.decoration({ above: 6, below: 6, drawing: divider, layer: Front }))
+					} else if !in_container {
+						$result = $result.append(Pdf.spacer(8))
+					}
 				}
 				_ => return Err(UnsupportedMarkdown("block: ${Str.inspect(block)}"))
 			}
@@ -505,22 +628,77 @@ Renderer :: [].{
 	# Native source layout owns whitespace, wrapping and page continuation.
 	code_panel : Str, Str, Pdf.Options -> Try(Document.Block, _)
 	code_panel = |language, source, options| {
-		face = match options.theme.inline.code.font {
+		face = match options.theme.source_code {
 			Face(value) => value
 			_ => return Err(UnsupportedMarkdown("source blocks require a registered code face"))
 		}
-		foregrounds = SyntaxHighlight.foregrounds(SyntaxHighlight.light, CodeHighlight.highlight(language, source))
+		trimmed = if (source.ends_with("\n") and source != "\n") source.drop_suffix("\n") else source
+		foregrounds = SyntaxHighlight.foregrounds(SyntaxHighlight.light, CodeHighlight.highlight(language, trimmed))
 		Ok(
 			Pdf.source_block({
-				text: source,
-				face,
-				size: 9.02,
-				leading: 15,
-				padding: 10,
-				background: Background(rgb(244, 246, 249)),
+				text: trimmed,
+				face: Face(face),
+				size: 8.6,
+				leading: 13.2,
+				padding: 9,
+				background: Background(rgb(246, 243, 234)),
 				color: Color.srgb8(SyntaxHighlight.light.text),
 				foregrounds: foregrounds.map(|span| { start: span.start, end: span.end, color: Color.srgb8(span.color) }),
 			}),
+		)
+	}
+
+	# Balance multi-column tables from measured cell lengths so short key
+	# columns stay compact while prose columns never starve the last column.
+	table_columns : List(List(Markdown.Inline)), List(List(List(Markdown.Inline))), List(Markdown.Alignment) -> List(Pdf.Column)
+	table_columns = |header, rows, align| {
+		count = align.len()
+		all_rows = [header].concat(rows)
+		var $max_lens = List.repeat(0.U64, count)
+		var $max_words = List.repeat(0.U64, count)
+		for row in all_rows {
+			for cell_entry in row.map_with_index(|cell, index| { cell, index }) {
+				if cell_entry.index < count {
+					text = plain(cell_entry.cell).trim()
+					len = text.to_utf8().len()
+					prev_len = $max_lens.get(cell_entry.index) ?? 0
+					if len > prev_len {
+						$max_lens = $max_lens.set(cell_entry.index, len) ?? $max_lens
+					}
+					longest_word = text.split_on(" ").fold(0.U64, |best, word| if (word.to_utf8().len() > best) word.to_utf8().len() else best)
+					prev_word = $max_words.get(cell_entry.index) ?? 0
+					if longest_word > prev_word {
+						$max_words = $max_words.set(cell_entry.index, longest_word) ?? $max_words
+					}
+				}
+			}
+		}
+		any_long = $max_lens.any(|len| len >= 36)
+		align.map_with_index(
+			|alignment, index| {
+				max_len = $max_lens.get(index) ?? 16
+				max_word = $max_words.get(index) ?? 8
+				weight = {
+					base = if (max_len < 16) 16 else if (max_len > 62) 62 else max_len
+					floor = if (max_word + 2 > 42) 42 else max_word + 2
+					if (floor > base) floor else base
+				}
+				width = if count == 1 {
+					Share(1)
+				} else if index + 1 < count and any_long and max_len <= 22 {
+					Content
+				} else {
+					Share(weight.to_u16_wrap())
+				}
+				{
+					width,
+					align: match alignment {
+						Right => End
+						Center => Center
+						_ => Start
+					},
+				}
+			},
 		)
 	}
 

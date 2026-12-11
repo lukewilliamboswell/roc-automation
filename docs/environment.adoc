@@ -1,29 +1,28 @@
 = Pin the tooling environment
 
-`Blueprint.roc` declares every tool a contributor and CI need. `Blueprint.lock`
-pins them. Both are committed. The `blueprint` command from
-https://github.com/lukewilliamboswell/roc-blueprint[roc-blueprint] realises that
-environment, the same way on a contributor's machine and on every CI runner.
+`Blueprint.roc` declares every tool a contributor and CI need, and
+`Blueprint.lock` pins them. Both files are committed. The `blueprint` command
+from https://github.com/lukewilliamboswell/roc-blueprint[roc-blueprint] realizes
+that environment identically on a contributor's machine and on CI runners.
 
 The environment holds the tooling compiler, the tools the scripts call, and the
-native toolchains a platform host or a test host needs. It does not hold the
-package compiler, which is never pinned.
+native toolchains a platform host or test host needs. It never holds the package
+compiler, which stays floating.
 
-Roc packages can use `Programs`, `Fetch` and `Expect` with no Nix source.
-Follow xref:pure-package.adoc#adopt-a-pure-package-without-nix[the complete Roc package adoption guide]. Native
-platforms can declare Nix sources for their host toolchains and sandboxed builds.
+Roc packages can use `Programs`, `Fetch`, and `Expect` with no Nix source;
+follow xref:pure-package.adoc#adopt-a-pure-package-without-nix[the Roc package adoption guide].
+Native platforms can declare Nix sources for host toolchains and sandboxed builds.
 
 [#risk-tooling-selection]
 == Risks and controls for tooling selection
 
 A contributor and CI can run different tool versions, or a new compiler can
 break the scripts needed to diagnose the product. Keep tooling identity explicit
-and separate from the compiler under test. Blueprint recipes and locks select
-the tooling bytes; local source scripts declare the corresponding compiler.
-Verify configuration and run the same named tasks locally and in CI. Changing a
-lock is an admission decision, not a harmless cache refresh. The lock establishes
-selected identities; it does not establish that the selected upstream code is
-free of defects.
+and separate from the compiler under test: Blueprint recipes and locks select
+the tooling bytes, and local source scripts declare the matching compiler. Run
+the same named tasks locally and in CI after verifying configuration. Treat a
+lock change as an admission decision; the lock binds selected identities without
+proving that upstream code is defect-free.
 
 == Declare the environment
 
@@ -31,15 +30,15 @@ free of defects.
 ----
 app [config] { pf: platform "<roc-blueprint release URL>" }
 
+import pf.Recipes
+
 config = [
 	Name("roc-example"),
 	Packages("nix", From(NixPackages("github:NixOS/nixpkgs/nixos-unstable"))),
-	Input("roc", "github:roc-lang/roc-overlay"),
 	Environment(
 		"dev",
 		[
-			Overlays(["roc"]),
-			Command("roc-stable", "nix#rocpkgs.nightly-<date>-<commit>"),
+			Programs([Fetch("roc-stable", Recipes.roc_release("0.1.0"))]),
 			RocPackages([
 				"https://github.com/roc-lang/basic-cli/releases/download/<version>/<hash>.tar.zst",
 				"https://github.com/roc-lang/http/releases/download/<version>/<hash>.tar.zst",
@@ -57,16 +56,15 @@ config = [
 ]
 ----
 
-In this example, `Packages` declares its Nix package source,
-`Input` declares the flake input and `Overlays` selects its role in this environment.
-Source-qualified names such as `nix#gh` select the declared package source.
-Each setting has one job:
+In this example, `Packages` declares the Nix package source, and source-qualified
+names such as `nix#gh` select tools from it.
 
-`Command("roc-stable", ...)`:: Names the exact nightly release used for tooling.
-The compiler comes from https://github.com/roc-lang/roc-overlay[roc-overlay],
-which packages recorded nightlies under their release tags. `Command` exposes
-that one release as `roc-stable` without adding the tool's own executables, so
-the environment provides no bare `roc`.
+`Fetch("roc-stable", Recipes.roc_release("0.1.0"))`:: Blueprint 0.15.0 provides
+`Recipes.roc_release("0.1.0")` alongside `Recipes.roc_nightly(...)` so tooling
+can pin Roc 0.1.0 (or a specific nightly) without duplicating archive URLs.
+Blueprint verifies the selected archive against the system's entry in
+`Blueprint.lock` and exposes its compiler as `roc-stable`. Bare `roc` still
+comes from the caller's environment.
 `RocPackages`:: Declares the content-addressed Roc bundles to prepare before
 scripts start. For tasks and shells, Blueprint downloads missing bundles and
 uses `roc unbundle` to verify their URL hashes before publishing them into Roc's
@@ -84,9 +82,9 @@ workflow and a contributor run the same command.
 
 The two files divide the work. `Blueprint.roc` states which release is the
 tooling compiler and which tools are needed, where a reviewer can read it.
-`Blueprint.lock` pins the overlay revision that supplies that release's download
-URL and hash, package sources, fetched programs and bundle sources used by
-sandboxed builds. Task-only bundle identities remain in their committed URLs.
+`Blueprint.lock` records the compiler archive URL, size and SHA-256 for each
+system. It also pins package sources, fetched programs and bundle sources used
+by sandboxed builds. Task-only bundle identities remain in their committed URLs.
 
 Commit the generated lock after review. Derived files and generated Nix stay in
 `.blueprint/`, which the repository's `.gitignore` lists.
@@ -102,8 +100,9 @@ repository's `Blueprint.roc` header.
 
 === With Nix
 
-Nix can run or install `blueprint` straight from the release tag, with nothing
-to download or verify by hand:
+On the three systems the roc-blueprint Nix flake supports (`x86_64-linux`,
+`aarch64-linux`, and `aarch64-darwin`), Nix can run or install `blueprint`
+directly from the release tag without manual downloads:
 
 [source,sh]
 ----
@@ -114,18 +113,31 @@ nix run github:lukewilliamboswell/roc-blueprint/<version> -- run check
 nix profile install github:lukewilliamboswell/roc-blueprint/<version>
 ----
 
-Nix builds the command from tagged source on first use.
+Nix builds the command from tagged source on first use. Use the prebuilt release
+binaries below on `x86_64-darwin` and `x86_64-windows`, where the Nix flake is
+not supported.
 
 === As a release binary
 
-Each roc-blueprint release also attaches prebuilt `blueprint-<system>` binaries
-and a `blueprint.sha256` file. Download the one for your system, check it
-against the published SHA-256, make it executable and put it on `PATH`.
+Each roc-blueprint release attaches prebuilt `blueprint-<system>` binaries and a
+`blueprint.sha256` file. Starting with Blueprint 0.10.0, prebuilt binaries and
+the shared xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`]
+installer support five systems: `x86_64-linux`, `aarch64-linux`,
+`aarch64-darwin`, `x86_64-darwin`, and `x86_64-windows`. Download the binary for
+your system, verify its SHA-256 against `blueprint.sha256`, make it executable,
+and place it on `PATH`.
 
-CI always uses the release binary, through
-xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`],
-which checks it against a reviewed SHA-256 on every run. Nobody builds the CLI
-from source in CI.
+CI always uses the release binary through
+xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`], which checks it
+against a reviewed SHA-256 on every run; CI never builds `blueprint` from source.
+
+On `x86_64-windows` and `x86_64-darwin`, Blueprint runs without a Nix provider,
+using fetched programs (`Programs`/`Fetch`) and host tools (`Expect`).
+`actions/setup-blueprint` installs Nix only when `install-nix: 'true'` is set,
+and refuses `install-nix: 'true'` on Windows. A repository that tests on Windows
+or Intel macOS lists `"x86_64-windows"` or `"x86_64-darwin"` in its `Systems`,
+leaves `install-nix` unset in those jobs, and follows the runner setup in
+xref:platforms.adoc#the-runner-jobs[Maintain a platform].
 
 === What the command needs
 
@@ -181,11 +193,11 @@ the latest nightly, then calls a task:
 Choose runners for which the selected release has reviewed binaries in
 `actions/setup-blueprint/releases.json`, and verify that the declared tools also
 support those systems. Cross-compiling a host in
-xref:platforms.adoc#the-builder-job[the builder job] does not establish that it
+xref:platforms.adoc#the-builder-job[the builder job] does not prove that it
 runs on the target.
 
 The job needs no cache account and no token for this. A Nix cache is an
-optimisation a repository may add; a cache that requires `id-token: write`
+optimization a repository may add; a cache that requires `id-token: write`
 widens a test job's token and must be an explicit choice.
 
 A change to `Blueprint.lock` changes the tools every build uses. Where a
