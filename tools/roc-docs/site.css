@@ -8,14 +8,15 @@
 @font-face{font-family:"Merriweather";src:url("_roc-docs/fonts/Merriweather-BoldItalic.ttf") format("truetype");font-weight:700;font-style:italic;font-display:swap}
 @font-face{font-family:"Fira Code";src:url("_roc-docs/fonts/FiraCode-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:"Fira Code";src:url("_roc-docs/fonts/FiraCode-Bold.ttf") format("truetype");font-weight:700;font-style:normal;font-display:swap}
-:root{font-synthesis:none;color-scheme:light;--bg:#fff;--ink:#252525;--muted:#686868;--rule:#d6d6d2;--panel:#f5f5f2;--link:#245db0;--toc-width:18rem}
+:root{font-synthesis:none;color-scheme:light;--bg:#faf7ef;--ink:#262e27;--heading:#17221b;--muted:#556054;--rule:#dad4c2;--rule-strong:#b9b4a0;--panel:#f0ece0;--tint:#eaecdc;--link:#1f5c43;--accent:#c02e25;--toc-width:18rem}
 *{box-sizing:border-box}
 html{scroll-padding-top:1.5rem}
 body{margin:0;padding:2.5rem 1.75rem;font:17px/1.7 "Inter",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
 body.with-toc{padding-left:calc(var(--toc-width) + 2rem)}
 header,main,footer{max-width:60rem;min-width:0;margin:0 auto}
 header{padding-bottom:1rem;border-bottom:1px solid var(--rule);margin-bottom:1.5rem}
-h1,h2,h3,h4,h5,h6{font-family:"Merriweather",Georgia,serif;font-weight:700;line-height:1.25;overflow-wrap:anywhere;position:relative}
+header::before{content:"";display:block;width:3.5rem;height:3px;background:var(--accent);margin-bottom:.85rem;border-radius:1px}
+h1,h2,h3,h4,h5,h6{font-family:"Merriweather",Georgia,serif;font-weight:700;line-height:1.25;color:var(--heading);overflow-wrap:anywhere;position:relative}
 h1{font-size:2.25rem;margin:.2rem 0 1rem}
 h2{font-size:1.7rem;margin:3rem 0 1rem;border-bottom:1px solid var(--rule);padding-bottom:.55rem}
 h3{font-size:1.3rem;margin:2.25rem 0 .8rem}
@@ -52,7 +53,10 @@ dd{margin:.3rem 0 1rem 1rem;border-left:2px solid var(--rule);padding-left:1rem}
 dd>p:first-child{margin-top:0}
 .sidebar,.admonition,.example{background:var(--panel);border:1px solid var(--rule);border-radius:3px;padding:1rem 1.25rem;margin:1.5rem 0}
 .admonition{border-left:4px solid var(--link)}
-.admonition.warning,.admonition.caution,.admonition.important{border-left-color:#9b551a}
+.admonition.note{border-left-color:#53685a}
+.admonition.tip{border-left-color:#2d6a4f}
+.admonition.important{border-left-color:#2e3d31;background:var(--tint)}
+.admonition.warning,.admonition.caution{border-left-color:var(--accent)}
 .block-title{font-weight:700;margin:0 0 .6rem}
 .sidebar>:last-child,.admonition>:last-child,.example>:last-child{margin-bottom:0}
 blockquote{border-left:3px solid var(--rule);margin:1.5rem 0;padding:.1rem 1.25rem;color:var(--muted)}
@@ -60,7 +64,7 @@ blockquote{border-left:3px solid var(--rule);margin:1.5rem 0;padding:.1rem 1.25r
 table{width:100%;border-collapse:collapse;font-size:.92rem;table-layout:fixed}
 caption{text-align:left;font-weight:700;margin-bottom:.6rem}
 th,td{border-bottom:1px solid var(--rule);padding:.65rem .8rem;text-align:left;vertical-align:top;overflow-wrap:anywhere}
-th{border-bottom:2px solid #bdbdb7;font-weight:700}
+th{background:var(--tint);color:var(--heading);border-bottom:2px solid var(--rule-strong);font-weight:700}
 td p:first-child{margin-top:0}
 td p:last-child{margin-bottom:0}
 figure{margin:1.5rem 0}
@@ -99,13 +103,16 @@ a{color:inherit}
 h2,h3,h4{break-after:avoid}
 figure{break-inside:avoid}
 }
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#16181a;--ink:#ececea;--muted:#aab0b6;--rule:#41474d;--panel:#20252a;--link:#9bbcff}
-html .syntax-comment{color:#a5b4c4}
-html .syntax-name{color:#9bbcff}
-html .syntax-type{color:#86d5eb}
-html .syntax-keyword{color:#d6adff}
-html .syntax-number{color:#ffc08a}
-html .syntax-string{color:#a6d69a}
-html .syntax-symbol{color:#c4ccd6}
-html .syntax-invalid{color:#ffacb7}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#141c17;--ink:#f0ede0;--heading:#f6f3e8;--muted:#a9b7aa;--rule:#334338;--rule-strong:#4b6152;--panel:#1c2720;--tint:#223027;--link:#98cca0;--accent:#e06b60}
+.admonition.note{border-left-color:#7b927f}
+.admonition.tip{border-left-color:#74b98d}
+.admonition.important{border-left-color:#a3bda6}
+html .syntax-comment{color:#98ae9c}
+html .syntax-name{color:#9acce4}
+html .syntax-type{color:#86d6bc}
+html .syntax-keyword{color:#f29e8e}
+html .syntax-number{color:#f2c686}
+html .syntax-string{color:#a6da9e}
+html .syntax-symbol{color:#c4d0c4}
+html .syntax-invalid{color:#ffa8a4}
 }

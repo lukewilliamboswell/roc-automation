@@ -196,44 +196,44 @@ Renderer :: [].{
 				family: Registered(sans_family),
 				font_selection: StyleFaces,
 				source_code: Face(fonts.mono),
-				body: { color: rgb(38, 44, 56), size: 10.5, leading: 15.5 },
-				furniture: Own({ face: Face(fonts.regular), color: rgb(100, 114, 133), size: 8.5, leading: 11 }),
+				body: { color: rgb(38, 45, 39), size: 10.5, leading: 15.5 },
+				furniture: Own({ face: Face(fonts.regular), color: rgb(97, 106, 93), size: 8.5, leading: 11 }),
 				bullet_indent: 16,
 				paragraph_spacing: 4,
 				page_margin: { top: 42, right: 62, bottom: 40, left: 62 },
-				title: { face: Face(fonts.heading), color: rgb(20, 46, 82), size: 28, leading: 36 },
+				title: { face: Face(fonts.heading), color: rgb(23, 34, 27), size: 28, leading: 36 },
 				headings: {
-					all: { face: Face(fonts.heading), color: rgb(46, 62, 84), size: 11, leading: 15.5 },
-					h1: Own({ face: Face(fonts.heading), color: rgb(20, 46, 82), size: 19, leading: 25 }),
-					h2: Own({ face: Face(fonts.heading), color: rgb(23, 53, 90), size: 14.5, leading: 20 }),
-					h3: Own({ face: Face(fonts.heading), color: rgb(33, 64, 102), size: 12, leading: 17 }),
+					all: { face: Face(fonts.heading), color: rgb(56, 72, 60), size: 11, leading: 15.5 },
+					h1: Own({ face: Face(fonts.heading), color: rgb(23, 34, 27), size: 19, leading: 25 }),
+					h2: Own({ face: Face(fonts.heading), color: rgb(35, 53, 41), size: 14.5, leading: 20 }),
+					h3: Own({ face: Face(fonts.heading), color: rgb(46, 61, 49), size: 12, leading: 17 }),
 				},
 				inline: {
-					code: { font: Family(Registered(mono_upright)), scale: Percent(84), color: Themed(rgb(30, 58, 95)) },
+					code: { font: Family(Registered(mono_upright)), scale: Percent(84), color: Themed(rgb(35, 68, 52)) },
 					strong: { font: Inherited },
 					emphasis: { font: Inherited },
 					strong_emphasis: { font: Inherited },
 					quote: { font: Face(fonts.bold_italic) },
 				},
-				link: { color: Themed(rgb(22, 86, 158)), underline: Underline({ offset: 1.2, thickness: 0.45 }) },
+				link: { color: Themed(rgb(31, 92, 67)), underline: Underline({ offset: 1.2, thickness: 0.45 }) },
 				table: {
 					cell_padding: 6.5,
 					row_gap: 7,
-					header_fill: Fill(rgb(235, 241, 248)),
-					header_color: Themed(rgb(20, 46, 82)),
-					body_fills: { odd: NoFill, even: Fill(rgb(248, 250, 252)) },
-					rule: Rule({ color: rgb(148, 171, 198), width: 0.75 }),
-					body_rule: Rule({ color: rgb(224, 230, 238), width: 0.35 }),
-					frame: Rule({ color: rgb(206, 216, 228), width: 0.45 }),
+					header_fill: Fill(rgb(234, 236, 220)),
+					header_color: Themed(rgb(23, 34, 27)),
+					body_fills: { odd: NoFill, even: Fill(rgb(250, 248, 241)) },
+					rule: Rule({ color: rgb(123, 146, 127), width: 0.75 }),
+					body_rule: Rule({ color: rgb(222, 216, 198), width: 0.35 }),
+					frame: Rule({ color: rgb(194, 189, 169), width: 0.45 }),
 				},
 			},
 		}
 		options
 	}
 
-	header_rule = || Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 471, height: 0.45 } }, color: rgb(210, 219, 231) })
+	header_rule = || Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 471, height: 0.45 } }, color: rgb(218, 212, 194) })
 
-	footer_rule = || Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 19.55 }, size: { width: 471, height: 0.45 } }, color: rgb(210, 219, 231) })
+	footer_rule = || Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 19.55 }, size: { width: 471, height: 0.45 } }, color: rgb(218, 212, 194) })
 
 	page_templates = |metadata| {
 		header = Pdf.region({ height: 20, slot_inset: 6, backdrop: Backdrop(header_rule()), start: [Pdf.furniture_text([Pdf.text(metadata.title)])], end: if (metadata.version.is_empty()) [] else [Pdf.furniture_text([Pdf.text(metadata.version)])] })
@@ -291,7 +291,7 @@ Renderer :: [].{
 		if label == "" {
 			return Ok(contents)
 		}
-		chapter_bar = Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 36, height: 2 } }, color: rgb(34, 86, 150) })
+		chapter_bar = Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 36, height: 2 } }, color: rgb(83, 104, 90) })
 		decorated = [Pdf.decoration({ above: 0, below: 8, drawing: chapter_bar, layer: Front })].concat(contents)
 		show_version = !metadata.version.is_empty() and metadata.version.to_utf8().len() <= 24
 		label_width = if (show_version) 360 else 420
@@ -317,11 +317,11 @@ Renderer :: [].{
 	}
 
 	front_matter = |blocks, metadata| {
-		accent_bar = Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 64, height: 3 } }, color: rgb(34, 86, 150) })
-		divider = Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 471, height: 0.6 } }, color: rgb(210, 219, 231) })
+		accent_bar = Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 64, height: 3 } }, color: rgb(192, 46, 37) })
+		divider = Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 471, height: 0.6 } }, color: rgb(218, 212, 194) })
 		author_text = if (metadata.author.is_empty()) "Project documentation" else metadata.author
 		version_text = if (metadata.version.is_empty()) "unreleased" else metadata.version
-		meta_block = Pdf.scoped({ text: Themed(rgb(100, 114, 133)) }, [Pdf.paragraph("${author_text}  ·  ${version_text}")])
+		meta_block = Pdf.scoped({ text: Themed(rgb(97, 106, 93)) }, [Pdf.paragraph("${author_text}  ·  ${version_text}")])
 		header = [Pdf.decoration({ above: 0, below: 12, drawing: accent_bar, layer: Front }), Pdf.title(metadata.title), Pdf.spacer(10), meta_block]
 		entries = flatten_blocks(blocks).keep_oks(
 			|block| match block {
@@ -339,7 +339,7 @@ Renderer :: [].{
 		if tree.items.is_empty() {
 			header
 		} else {
-			toc_entries = [Pdf.scoped({ link: Themed(rgb(28, 52, 86)) }, tree.items)]
+			toc_entries = [Pdf.scoped({ link: Themed(rgb(23, 34, 27)) }, tree.items)]
 			header.concat([Pdf.spacer(18), Pdf.decoration({ above: 0, below: 14, drawing: divider, layer: Front }), Pdf.heading(1, "Contents"), Pdf.spacer(8)]).concat(toc_entries)
 		}
 	}
@@ -454,36 +454,36 @@ Renderer :: [].{
 		style = match admonition {
 			"WARNING" | "CAUTION" => {
 				name: admonition,
-				fill: rgb(254, 248, 238),
-				border: rgb(196, 132, 62),
+				fill: rgb(253, 244, 239),
+				border: rgb(192, 46, 37),
 				width: 0.75,
-				accent: Themed(rgb(154, 78, 18)),
+				accent: Themed(rgb(156, 36, 28)),
 			}
 			"IMPORTANT" => {
 				name: "IMPORTANT",
-				fill: rgb(241, 244, 252),
-				border: rgb(96, 122, 180),
+				fill: rgb(236, 240, 228),
+				border: rgb(83, 104, 90),
 				width: 0.75,
-				accent: Themed(rgb(36, 62, 128)),
+				accent: Themed(rgb(35, 58, 44)),
 			}
 			"TIP" => {
 				name: "TIP",
-				fill: rgb(241, 249, 244),
-				border: rgb(84, 148, 112),
+				fill: rgb(238, 247, 241),
+				border: rgb(74, 134, 98),
 				width: 0.75,
-				accent: Themed(rgb(26, 98, 62)),
+				accent: Themed(rgb(29, 88, 57)),
 			}
 			"NOTE" => {
 				name: "NOTE",
-				fill: rgb(243, 247, 252),
-				border: rgb(126, 158, 198),
+				fill: rgb(245, 244, 237),
+				border: rgb(123, 146, 127),
 				width: 0.75,
-				accent: Themed(rgb(24, 76, 138)),
+				accent: Themed(rgb(46, 61, 49)),
 			}
 			_ => {
 				name: "Note",
-				fill: rgb(247, 248, 250),
-				border: rgb(186, 196, 210),
+				fill: rgb(248, 245, 237),
+				border: rgb(194, 189, 169),
 				width: 0.6,
 				accent: Inherited,
 			}
@@ -603,7 +603,7 @@ Renderer :: [].{
 				}
 				ThematicBreak => {
 					if !in_container and !is_last {
-						divider = Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 471, height: 0.45 } }, color: rgb(210, 219, 231) })
+						divider = Scene.Drawing.empty.rectangle({ bounds: { origin: { x: 0, y: 0 }, size: { width: 471, height: 0.45 } }, color: rgb(218, 212, 194) })
 						$result = $result.append(Pdf.decoration({ above: 6, below: 6, drawing: divider, layer: Front }))
 					} else if !in_container {
 						$result = $result.append(Pdf.spacer(8))
@@ -641,7 +641,7 @@ Renderer :: [].{
 				size: 8.6,
 				leading: 13.2,
 				padding: 9,
-				background: Background(rgb(244, 246, 250)),
+				background: Background(rgb(246, 243, 234)),
 				color: Color.srgb8(SyntaxHighlight.light.text),
 				foregrounds: foregrounds.map(|span| { start: span.start, end: span.end, color: Color.srgb8(span.color) }),
 			}),

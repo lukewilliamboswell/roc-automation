@@ -136,8 +136,8 @@ try {
     }
   }
   const palettes = {
-    light:{comment:[82,101,115],name:[52,84,164],type:[0,90,133],keyword:[118,57,165],number:[156,61,16],string:[36,99,51],symbol:[70,83,105],invalid:[172,38,52]},
-    dark:{comment:[165,180,196],name:[155,188,255],type:[134,213,235],keyword:[214,173,255],number:[255,192,138],string:[166,214,154],symbol:[196,204,214],invalid:[255,172,183]}
+    light:{comment:[90,102,91],name:[31,86,118],type:[24,98,72],keyword:[136,52,42],number:[148,76,18],string:[44,102,52],symbol:[82,92,82],invalid:[176,36,30]},
+    dark:{comment:[152,174,156],name:[154,204,228],type:[134,214,188],keyword:[242,158,142],number:[242,198,134],string:[166,218,158],symbol:[196,208,196],invalid:[255,168,164]}
   };
   const checkSources = async (scheme, label, expected) => {
     const state = await evaluate(`({
@@ -157,7 +157,7 @@ try {
     })`);
     assert.ok(!state.overflow, `${label}: page overflow in ${scheme} mode`);
     assert.ok(state.codeStyles.every(style => style.family.startsWith('"Fira Code"') && style.style === 'normal'), `${label}: code must keep upright Fira Code in ${scheme} mode`);
-    const panel = scheme === 'dark' ? 'rgb(32, 37, 42)' : 'rgb(245, 245, 242)';
+    const panel = scheme === 'dark' ? 'rgb(28, 39, 32)' : 'rgb(240, 236, 224)';
     for (const snippet of state.snippets) {
       assert.equal(snippet.panel, panel, `${label}: code panel has the wrong ${scheme} background`);
       assert.ok([panel,'rgba(0, 0, 0, 0)'].includes(snippet.background), `${label}: code background obscures its panel`);
@@ -284,8 +284,8 @@ try {
     await fs.writeFile(path.join(screenshots, 'desktop.png'), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   }
   await cdp('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme',value:'dark'}]});
-  assert.equal(await evaluate('getComputedStyle(document.body).backgroundColor'), 'rgb(22, 24, 26)', 'Dark background missing');
-  assert.equal(await evaluate('getComputedStyle(document.body).color'), 'rgb(236, 236, 234)', 'Dark text colour missing');
+  assert.equal(await evaluate('getComputedStyle(document.body).backgroundColor'), 'rgb(20, 28, 23)', 'Dark background missing');
+  assert.equal(await evaluate('getComputedStyle(document.body).color'), 'rgb(240, 237, 224)', 'Dark text colour missing');
   if (screenshots) await fs.writeFile(path.join(screenshots,'dark.png'), Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
   await cdp('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme',value:'light'}]});
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

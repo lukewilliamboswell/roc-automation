@@ -421,7 +421,7 @@ class RendererTests(unittest.TestCase):
                 svg = self.root/(language + '.svg')
                 subprocess.run(['pdftocairo', '-svg', '-f', '2', '-l', '2', str(pdf), str(svg)], check=True, capture_output=True)
                 colours = [tuple(float(component) * 2.55 for component in match) for match in re.findall(r'rgb\(([\d.]+)%,\s*([\d.]+)%,\s*([\d.]+)%\)', svg.read_text())]
-                green = any(all(abs(a-b) < 1 for a,b in zip(colour, (36,99,51))) for colour in colours)
+                green = any(all(abs(a-b) < 1 for a,b in zip(colour, (44,102,52))) for colour in colours)
                 self.assertEqual(green, language != 'unknown-language', ('PDF string colour/fallback', language))
     @unittest.skipUnless(shutil.which('pdftotext') and shutil.which('pdfinfo') and shutil.which('pdftocairo'), 'Poppler optional independent reader')
     def test_independent_reader_pagination_tags_colours_and_source(self):
@@ -436,7 +436,7 @@ class RendererTests(unittest.TestCase):
         svg = self.root / 'source.svg'
         subprocess.run(['pdftocairo', '-svg', '-f', '2', '-l', '2', str(pdf), str(svg)], check=True, capture_output=True)
         colours = [tuple(float(component) * 2.55 for component in match) for match in re.findall(r'rgb\(([\d.]+)%,\s*([\d.]+)%,\s*([\d.]+)%\)', svg.read_text())]
-        for expected in [(118, 57, 165), (36, 99, 51), (156, 61, 16), (52, 84, 164)]:
+        for expected in [(136, 52, 42), (44, 102, 52), (148, 76, 18), (31, 86, 118)]:
             self.assertTrue(any(all(abs(a - b) < 1 for a, b in zip(actual, expected)) for actual in colours), ('Missing PDF source colour', expected))
         structure = subprocess.run(['pdfinfo', '-struct-text', str(pdf)], capture_output=True, text=True, check=True).stdout
         self.assertIn('Code (', structure)
