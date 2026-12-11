@@ -179,8 +179,8 @@ class FetchBuildInputsTests(unittest.TestCase):
         self.assertEqual((self.dest / "x64glibc/lib/crt1.o").read_bytes(), b"ELF-CRT1")
         self.assertEqual((self.dest / "x64glibc/LICENSE").read_bytes(), b"Apache-2.0\n")
         self.assertEqual((self.dest / "arm64mac/libSystem.tbd").read_bytes(), b"--- !tapi-tbd\n")
-        # Executable bit kept (0o755), setuid bit stripped!
-        self.assertEqual(stat.S_IMODE((self.dest / "arm64mac/tool/helper").stat().st_mode), 0o755)
+        # Executable bit kept (0o700), setuid/group/other bits stripped!
+        self.assertEqual(stat.S_IMODE((self.dest / "arm64mac/tool/helper").stat().st_mode), 0o700)
         self.assertEqual(json.loads(self.receipt_path.read_text()), receipt1)
 
         # Warm cache run: rehashes cached bytes and downloads nothing.
@@ -612,7 +612,7 @@ class FetchBuildInputsTests(unittest.TestCase):
         pins = set(re.findall(r"uses: actions/cache/(?:restore|save)@([0-9a-f]{40})", action_yaml))
         self.assertEqual(len(pins), 1)
         self.assertNotIn("github.token", action_yaml)
-        self.assertIn("runner.os == ''Windows''", action_yaml)
+        self.assertIn("PYTHON_COMMAND: ${{ runner.os == 'Windows' && 'python' || 'python3' }}", action_yaml)
 
 
 if __name__ == "__main__":

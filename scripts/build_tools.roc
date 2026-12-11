@@ -22,7 +22,7 @@ main! = |_args| {
 	for tool in tools {
 		for system in systems {
 			output = "dist/${tool.name}-${system.name}"
-			run!(["build", "scripts/${tool.script}.roc", "--target=${system.roc}", "--opt=size", "--output=${output}"])?
+			run!(["build", "--no-cache", "scripts/${tool.script}.roc", "--target=${system.roc}", "--opt=size", "--output=${output}"])?
 		}
 	}
 	# The compatibility utility's ZIP admission helper is a published, checksummed

@@ -65,8 +65,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         env:
-          SYSTEM: ${{ matrix.system }}
-        run: cp "dist/roc-policy-$SYSTEM.exe" "dist/roc-policy-$SYSTEM"
+          SRC: dist/roc-policy-${{ matrix.system }}.exe
+          DST: dist/roc-policy-${{ matrix.system }}
+        run: python -c "import os, shutil; shutil.copyfile(os.environ['SRC'], os.environ['DST'])"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: policy-tool-${{ matrix.system }}
@@ -100,8 +101,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         env:
-          SYSTEM: ${{ matrix.system }}
-        run: cp "dist/roc-docs-$SYSTEM.exe" "dist/roc-docs-$SYSTEM"
+          SRC: dist/roc-docs-${{ matrix.system }}.exe
+          DST: dist/roc-docs-${{ matrix.system }}
+        run: python -c "import os, shutil; shutil.copyfile(os.environ['SRC'], os.environ['DST'])"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-tool-${{ matrix.system }}
@@ -144,12 +146,15 @@ jobs:
         env:
           SYSTEM: ${{ matrix.system }}
           SUFFIX: ${{ matrix.suffix }}
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
         run: |
           set -euo pipefail
           mkdir -p dist
-          roc build scripts/release_package.roc --opt=size --output="dist/release-package-$SYSTEM$SUFFIX"
+          roc build --no-cache scripts/release_package.roc --opt=size --output="dist/release-package-$SYSTEM$SUFFIX"
           "dist/release-package-$SYSTEM$SUFFIX" > /dev/null 2>&1 || test $? = 1
-          if [ -n "$SUFFIX" ]; then mv "dist/release-package-$SYSTEM$SUFFIX" "dist/release-package-$SYSTEM"; fi
+          if [ -n "$SUFFIX" ]; then
+            "$PYTHON" -c "import os, shutil; shutil.copyfile(f'dist/release-package-{os.environ[\"SYSTEM\"]}{os.environ[\"SUFFIX\"]}', f'dist/release-package-{os.environ[\"SYSTEM\"]}')"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-package-tool-${{ matrix.system }}
@@ -163,9 +168,9 @@ jobs:
           SUFFIX: ${{ matrix.suffix }}
         run: |
           set -euo pipefail
-          roc build scripts/release_compatibility.roc --opt=size --output="dist/release-compatibility-$SYSTEM$SUFFIX"
+          roc build --no-cache scripts/release_compatibility.roc --opt=size --output="dist/release-compatibility-$SYSTEM$SUFFIX"
           "dist/release-compatibility-$SYSTEM$SUFFIX" > /dev/null 2>&1 || test $? = 2
-          mv "dist/release-compatibility-$SYSTEM$SUFFIX" "dist/release-compatibility-$SYSTEM"
+          python -c "import os, shutil; shutil.copyfile(f'dist/release-compatibility-{os.environ[\"SYSTEM\"]}{os.environ[\"SUFFIX\"]}', f'dist/release-compatibility-{os.environ[\"SYSTEM\"]}')"
       - if: matrix.system == 'x86_64-windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

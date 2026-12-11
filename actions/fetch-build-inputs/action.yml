@@ -71,7 +71,8 @@ runs:
         INPUT_FLAT: ${{ inputs.flat }}
         INPUT_CACHE: ${{ inputs.cache }}
         HELPER: ${{ github.action_path }}/fetch_build_inputs.py
-      run: '"${{ runner.os == ''Windows'' && ''python'' || ''python3'' }}" "$HELPER" --action-prepare'
+        PYTHON_COMMAND: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+      run: '"$PYTHON_COMMAND" "$HELPER" --action-prepare'
 
     - id: restore
       name: Restore verified build-input archives
@@ -97,7 +98,8 @@ runs:
         INPUT_FLAT: ${{ inputs.flat }}
         INPUT_CACHE: ${{ inputs.cache }}
         HELPER: ${{ github.action_path }}/fetch_build_inputs.py
-      run: '"${{ runner.os == ''Windows'' && ''python'' || ''python3'' }}" "$HELPER" --action'
+        PYTHON_COMMAND: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+      run: '"$PYTHON_COMMAND" "$HELPER" --action'
 
     # Save immediately after admission so nothing the job runs later can alter cached bytes.
     - name: Save verified build-input archives

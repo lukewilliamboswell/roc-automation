@@ -594,7 +594,7 @@ def validate_destination_before_staging(destination: Path) -> bool:
 
 def publish_staging(staging: Path, destination: Path, existed_empty: bool) -> None:
     """Atomically publish the completed staging directory into destination."""
-    os.chmod(staging, 0o755)
+    os.chmod(staging, 0o700)
     if not existed_empty:
         if destination.is_symlink() or destination.exists():
             raise ValueError(f"destination appeared concurrently before publication: {destination}")
@@ -913,7 +913,7 @@ def extract_zip_into_staging(
                     remaining -= len(chunk)
                 if incoming.read(1):
                     raise ValueError(f"ZIP member exceeded declared size: {entry.filename!r}")
-            os.chmod(target, 0o644)
+            os.chmod(target, 0o600)
             file_count += 1
             extracted_bytes += entry.file_size
 
@@ -974,7 +974,7 @@ def copy_working_tree_into_staging(
                 outgoing.write(chunk)
         if copied != declared_size:
             raise ValueError(f"working-tree file size changed during copy: {src_path}")
-        os.chmod(target, 0o644)
+        os.chmod(target, 0o600)
         tree_digest.update(f"{rel}\0{copied}\0{file_digest.hexdigest()}\n".encode("utf-8"))
         file_count += 1
         total_bytes += copied

@@ -627,7 +627,7 @@ def extract_tar_into_directory(
                     remaining -= len(chunk)
                 if incoming.read(1):
                     raise ValueError(f"tar member exceeded declared size: {member.name!r}")
-            os.chmod(target, 0o755 if (member.mode & 0o111) else 0o644)
+            os.chmod(target, 0o700 if (member.mode & 0o111) else 0o600)
             file_count += 1
             extracted_bytes += member.size
     return file_count, len(planned), extracted_bytes
@@ -648,7 +648,7 @@ def validate_destination_before_staging(destination: Path) -> bool:
 
 
 def publish_staging(staging: Path, destination: Path, existed_empty: bool) -> None:
-    os.chmod(staging, 0o755)
+    os.chmod(staging, 0o700)
     if not existed_empty:
         if destination.is_symlink() or destination.exists():
             raise ValueError(f"destination appeared concurrently before publication: {destination}")

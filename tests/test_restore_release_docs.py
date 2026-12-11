@@ -175,8 +175,8 @@ class RestoreReleaseDocsTests(unittest.TestCase):
         self.assertEqual((self.dest / "unreleased/index.html").read_bytes(), b"<h1>unreleased</h1>\n")
         self.assertEqual((self.dest / "unreleased/assets/app.css").read_bytes(), b"body{color:#000}\n")
 
-        # Restored static docs never retain executable bits.
-        self.assertEqual(stat.S_IMODE((self.dest / "index.html").stat().st_mode), 0o644)
+        # Restored static docs never retain executable or group/other bits.
+        self.assertEqual(stat.S_IMODE((self.dest / "index.html").stat().st_mode), 0o600)
 
         # Deterministic JSON inventory written and matches returned object.
         written = json.loads(self.inventory_path.read_text(encoding="utf-8"))
@@ -682,7 +682,7 @@ class RestoreReleaseDocsTests(unittest.TestCase):
         action_yaml = (ACTION_DIR / "action.yml").read_text(encoding="utf-8")
         self.assertIn("using: composite", action_yaml)
         self.assertIn("restore_release_docs.py", action_yaml)
-        self.assertIn("runner.os == ''Windows''", action_yaml)
+        self.assertIn("PYTHON_COMMAND: ${{ runner.os == 'Windows' && 'python' || 'python3' }}", action_yaml)
         self.assertNotIn("uses:", action_yaml)
 
 

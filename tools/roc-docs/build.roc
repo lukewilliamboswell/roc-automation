@@ -15,7 +15,11 @@ import cli.System
 # separate build keeps documentation renderer independent of the controller toolchain.
 # Optional argument selects one release system; no arguments build all systems.
 main! = |args| {
-	requested = args.map(OsStr.display)
+	raw_requested = args.map(OsStr.display)
+	requested = match raw_requested {
+		["--", .. as rest] => rest
+		_ => raw_requested
+	}
 	compiler = Env.var_str!("ROC")?
 	Path.create_all!("dist")?
 	release_targets = [
@@ -48,6 +52,7 @@ main! = |args| {
 				"--build",
 				compiler,
 				"build",
+				"--no-cache",
 				"tools/roc-docs/main.roc",
 				"--opt=speed",
 				"--target=${target.roc}",

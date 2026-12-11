@@ -46,4 +46,5 @@ runs:
         INPUT_CACHE_DIR: ${{ inputs.cache-dir }}
         INPUT_TOKEN: ${{ inputs.token }}
         HELPER: ${{ github.action_path }}/restore_release_docs.py
-      run: '"${{ runner.os == ''Windows'' && ''python'' || ''python3'' }}" "$HELPER" --action'
+        PYTHON_COMMAND: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+      run: '"$PYTHON_COMMAND" "$HELPER" --action'

@@ -327,10 +327,18 @@ def compact_pdf_text(extracted, metadata, chapter_labels=()):
         lines = page.splitlines()
         nonempty = [index for index, line in enumerate(lines) if line.strip()]
         removed = set()
-        # rc6 continuation furniture is the chapter title. Only remove an
-        # exact known title at the first nonempty line, never a body occurrence.
-        if nonempty and lines[nonempty[0]].strip() in chapter_labels:
-            removed.add(nonempty[0])
+        # Continuation furniture is the chapter title, optionally paired with
+        # the version on the right. Only remove an exact known header at the
+        # first nonempty line, never a body occurrence.
+        if nonempty:
+            first = lines[nonempty[0]].strip()
+            version = metadata.get('version', '')
+            if first in chapter_labels or (
+                version
+                and first.endswith(version)
+                and first[:-len(version)].rstrip() in chapter_labels
+            ):
+                removed.add(nonempty[0])
         for index in nonempty[:3]:
             line = lines[index].strip()
             if line.startswith(metadata['title']) and line.endswith(metadata['version']):

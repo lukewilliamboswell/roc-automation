@@ -42,6 +42,7 @@ main! = |args| {
 		Cmd.new(OsStr.from_str(compiler)).args(
 			[
 				"build",
+				"--no-cache",
 				"tools/roc-policy/main.roc",
 				"--opt=size",
 				"--target=${target.roc}",
