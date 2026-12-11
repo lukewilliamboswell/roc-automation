@@ -25,11 +25,11 @@ build inputs, and the trust model behind the shared actions.
 | `actions/fetch-dependency-sboms` | Fetch suppliers' SBOMs beside locked files and record them for Blueprint to verify |
 
 See [Shared actions](https://lukewilliamboswell.github.io/roc-automation/actions.html)
-for how to use them. A Roc package releases through the reusable
+for usage details. Packages can release through the reusable
 [`release-package.yml`](https://lukewilliamboswell.github.io/roc-automation/workflows.html#the-shared-release-workflow-for-a-pure-package)
-workflow from a thin caller, starting from
-[`examples/pure-package`](examples/pure-package/README.adoc), and a release that
-publishes SBOM sidecars for a bundle and per-system executables can start from
+workflow using a thin caller based on
+[`examples/pure-package`](examples/pure-package/README.adoc). Projects that publish
+SBOM sidecars for a bundle and per-system executables can start from
 [`examples/sbom-chain`](examples/sbom-chain/README.adoc).
 
 ## Shared native utilities
@@ -79,28 +79,31 @@ click it for evidence, exact versions and diagnostic links.
 **Compatibility:** green means every release target passed the shared nightly
 runner. Red means published examples failed: inspect diagnostics and prepare a
 compatible patch release if needed. “Fix setup / rerun” covers incomplete evidence,
-skipped cases and infrastructure failures; a pass older than 48 hours requires a
-rerun. “Adopt shared nightly” means this repository does not yet report through
+skipped cases, and infrastructure failures; a pass older than 48 hours requires a
+rerun. “Adopt shared nightly” means the repository does not yet report through
 [the shared contract](https://lukewilliamboswell.github.io/roc-automation/nightly-compatibility.html).
 Scheduled runs and verified default-selector manual runs qualify; historical
-manual probes are excluded.
-Pin-updater runs, development CI and weekly floating-input checks are excluded.
-Compiler warnings remain visible and nonfatal; green does not mean warning-free.
+manual probes, pin-updater runs, development CI, and weekly floating-input checks
+are excluded. Roc exits with status 2 on warning-only checks or builds, so a
+warning-only exit fails the published-examples gate. Diagnostic artifacts preserve
+compiler output and warnings, and a passing badge means every check and build
+command exited 0 (without claiming zero advisory text).
 
-**Automation:** the badge lists direct pinned roc-automation SHAs. “Matches main”
-requires every reference to equal the observed upstream `main` SHA. “Review
-upgrade” means maintainers should review and update their pins; even a
-documentation-only upstream change can trigger it. Unpinned references need a full
-SHA; missing adoption and unreadable evidence call for setup review or investigation.
-Nested references inside pinned shared code are outside this inventory.
+**Automation:** this badge checks direct pinned roc-automation SHAs. “Matches main”
+means every reference equals the observed upstream `main` SHA. “Review upgrade”
+means maintainers should review and advance their pins; even a documentation-only
+upstream commit triggers it. Unpinned references need a full SHA, and missing
+adoption or unreadable evidence calls for setup review. Nested references inside
+pinned shared code are outside this inventory.
 
-Badges refresh through the daily Documentation deployment, with no daily README
+Badges refresh during the daily Documentation deployment without daily README
 commits or PRs. The [status report](https://lukewilliamboswell.github.io/roc-automation/downstream-status/)
-records check time, run dates and the comparison SHA. The 48-hour age check runs
-when this snapshot refreshes. If its check date is over 48 hours old, investigate
-the Documentation deployment before relying on a green badge: static badges
-retain their last colour when publication stops. Compiler-pin updates remain a manual downstream
-PR task; the shared nightly only tests published releases and reports results.
+records check time, run dates, and the comparison SHA. The 48-hour staleness check
+runs when the snapshot refreshes. If its check date is over 48 hours old,
+investigate the Documentation deployment before relying on green, because static
+badges keep their last color when publication stops. Compiler-pin updates stay a
+manual downstream PR task; the shared nightly only tests published releases and
+reports results.
 
 ## Contributing
 

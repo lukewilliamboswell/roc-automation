@@ -82,10 +82,18 @@ branch:
 "Latest" excludes prereleases; see
 xref:workflows.adoc#release-candidates[Release candidates].
 
-The site may also carry the default branch's documentation, under a path and a
-label that mark it as unreleased, and the documentation of earlier releases,
-each restored from its own archive. Nothing rendered is committed: the site is
-assembled at build time from the working tree and from release assets.
+The site may also carry the default branch's documentation, under a path and
+label that mark it as unreleased, alongside documentation for earlier releases
+restored from their release archives. Use `actions/restore-release-docs` to
+assemble those versioned trees in a read-only build job: given a JSON restore
+plan (`manifest` or `manifest-json`), it verifies each selected release
+documentation ZIP by identity, size, and SHA-256 and restores its regular files
+into a fresh destination alongside optional working-tree docs, writing a
+deterministic restore inventory. Its `token` input is sent only for GitHub
+release metadata requests (archive downloads send no credential), and any
+optional `cache-dir` entry is rehashed before reuse. Nothing rendered is
+committed; the site is assembled at build time from the working tree and
+verified release assets.
 
 A new release changes what "latest" means, so `release.yml` rebuilds and
 deploys the site after it publishes, in a job that holds only the Pages
@@ -158,7 +166,7 @@ Keep this as `fuzz.yml`, with its own status and failure artifacts. It tests
 the selected builtin targets and search configuration, while
 xref:nightly-compatibility.adoc#shared-published-release-compatibility[shared nightly compatibility]
 tests the immutable published product examples. Neither result substitutes for
-the other. Investigate a failure, minimise and preserve its reproducer, and
+the other. Investigate a failure, minimize and preserve its reproducer, and
 report an upstream issue when the evidence points to Roc. Compiler-pin changes
 remain a separate maintainer decision.
 

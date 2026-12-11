@@ -17,16 +17,16 @@ they receive, and the authority each job holds. Evidence connects the selected
 inputs, actual execution and published bytes so a maintainer can investigate
 failures and decide what to do next.
 
-Each chapter explains its relevant failure or attack scenario, guiding principle,
-specific controls, verification and remaining assumptions. The
+Each chapter covers its failure or attack scenario, guiding principle, specific
+controls, verification, and remaining assumptions. The
 xref:risks-and-controls.adoc#risk-and-control-reference[risk and control reference]
-indexes those explanations. It is a navigation aid, not another specification
-or a claim that every control has been deployed in every consumer.
+indexes those explanations; it is a navigation aid and does not claim every
+consumer has deployed every control.
 
-Experience and primary technical research inform the choices. A standard can
-reveal an omitted risk; satisfying a framework is not itself the reason to add
-a control. Prefer a shared, testable mechanism that addresses an identified
-failure over a new service, permission or mandatory check with no clear benefit.
+Experience and primary technical research drive these choices. A standard can
+surface a missed risk, while satisfying a checklist is never reason enough to add
+a control. Pick a shared, testable mechanism that fixes a concrete failure over
+an extra service, permission, or mandatory check.
 
 == Why a shared baseline helps
 
@@ -39,11 +39,10 @@ download it. Each repository that solves these problems alone solves them
 slightly differently, and each difference is something a maintainer has to
 remember.
 
-A common baseline is the answer this manual offers. It records the practices
-that have worked across these repositories and the reasons behind them, so that
-a lesson learnt in one place is applied everywhere. The practices are
-opinionated, and they are not finished: when experience shows a better way, the
-baseline changes here first and the repositories follow.
+A common baseline keeps those fixes from diverging. It records the practices
+that work across these repositories and why they exist, so a lesson learned in
+one place applies everywhere. The baseline is opinionated and changes here first
+when experience shows a better approach.
 
 One decision shapes most of the rest. The package or platform always meets the
 newest compiler, because that is what its users will install. The repository's
@@ -61,7 +60,7 @@ the day a new compiler breaks something.
 | The latest published Roc nightly. The package, platform and examples carry no pin.
 
 | Tooling compiler
-| `roc-stable`: one release named in `Blueprint.roc` and repeated in each script's `roc` header field, changed by a reviewed pull request.
+| `roc-stable`: one release or nightly named in `Blueprint.roc` (`Recipes.roc_release("0.1.0")` on Blueprint 0.15.0+ or `Recipes.roc_nightly(...)`) and repeated in each script's `roc` header field, changed by a reviewed pull request.
 
 | Tools and toolchains
 | Declared in `Blueprint.roc`, pinned by `Blueprint.lock`, identical for contributors and CI.
@@ -100,7 +99,7 @@ explicitly. Each role has one job, and they are never interchangeable.
 | Evaluating `Blueprint.roc`
 
 | `roc-stable`
-| The release tag named in `Blueprint.roc`
+| The release or nightly named in `Blueprint.roc`
 | Running the repository's automation scripts
 
 | `roc`, the latest nightly
@@ -112,24 +111,23 @@ A maintainer chooses the second and observes the third. The first is hidden:
 `blueprint` fetches it when needed, as described in
 xref:environment.adoc#get-the-blueprint-binary[Get `blueprint`].
 
-Blueprint has a compiler of its own because Blueprint is itself written in Roc.
-It has to evaluate `Blueprint.roc` before any environment exists, so it cannot
-take its compiler from the environment that file describes: that would be a
-bootstrap problem. Each `blueprint` release therefore fixes the one compiler it
-was built with.
+Blueprint embeds a compiler of its own because Blueprint is written in Roc. It
+must evaluate `Blueprint.roc` before any environment exists, so it cannot take
+its compiler from the environment that file declares. Each `blueprint` release
+therefore pins the compiler it was built with.
 
-Three compilers is more than anyone wants, and the arrangement is accepted as
-temporary. It follows from Roc having only nightly builds. Once Roc 0.1 is
-released, Blueprint and most repository tooling are expected to settle on that
-release, which leaves two compilers to think about: the released one that
-tooling runs on, and the nightly that packages are tested against.
+With Roc 0.1.0 released, Blueprint 0.15.0 provides `Recipes.roc_release("0.1.0")`
+alongside `Recipes.roc_nightly(...)`. Repository tooling can pin `roc-stable` to
+Roc 0.1.0 without duplicating archive URLs, while packages still test against
+the latest nightly. That leaves two compilers for a maintainer to think about in
+day-to-day work: the pinned release that runs tooling, and the floating nightly
+that tests packages.
 
-`roc-stable` exists so that repository tooling keeps working when a nightly
-breaks something. The package deliberately floats, because the question a
-maintainer needs answered is whether the package works with the compiler users
-will install today. "Stable" means only that the repository does not move the
-tag without review. There is no shared registry of stable versions, and
-repositories need not agree.
+`roc-stable` keeps repository tooling running when a nightly breaks something.
+The package floats on purpose because a maintainer needs to know whether it works
+with the compiler users install today. "Stable" here means the repository moves
+that pin only through a reviewed pull request; repositories do not have to share
+one version.
 
 "Latest nightly" means the most recent release published by `roc-lang/nightlies`.
 This model treats that as the last good build and does not check upstream CI
@@ -202,10 +200,10 @@ The cost is stated here so that it is a decision and not an accident: a
 compiler defect that appears on one target only is not detected by this
 package's CI.
 
-A package leaves this profile as soon as it gains behaviour that can differ by
-target, for example when it starts a process, interprets file paths, or depends
-on the width of a pointer. It then adds a runner for each target it claims, and
-takes on the matrix and the aggregate job described in
+A package leaves this profile as soon as it gains behavior that can differ by
+target, such as starting a process, interpreting file paths, or depending on
+pointer width. It then adds a runner for each target it claims, along with the
+matrix and aggregate job described in
 xref:workflows.adoc#continuous-integration[Continuous integration].
 
 == What is shared and what a repository owns
@@ -217,7 +215,7 @@ by full commit SHA. A repository keeps only what knows its own package.
 |===
 | Lives in roc-automation | Lives in the repository
 
-| `actions/setup-blueprint`: install Nix and the verified `blueprint` binary
+| `actions/setup-blueprint`: install the verified `blueprint` binary, with optional Nix
 | `Blueprint.roc` and `Blueprint.lock`
 
 | `actions/nightly-report`: keep the nightly tracking issue

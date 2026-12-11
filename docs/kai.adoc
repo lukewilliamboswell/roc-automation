@@ -3,19 +3,19 @@
 
 A repository can pin its tooling with
 https://github.com/thebrandonlucas/kai[Kai] instead of Blueprint. Kai reads
-`Kaifile.roc` and pins every download in `.kai/lock.json`, and its direct
-backend needs no Nix, so a Kaifile can declare what a Blueprint.roc of fetched
-programs, `Expect` lists, environments and tasks declares. The shared release,
-documentation and nightly workflows run such a repository with the same inputs
+`Kaifile.roc` and pins every download in `.kai/lock.json`. Its direct backend
+needs no Nix, so a Kaifile can express the same fetched programs, `Expect`
+lists, environments, and tasks as `Blueprint.roc`. The shared release,
+documentation, and nightly workflows run a Kai repository with the same inputs
 and outputs as a Blueprint one.
 
 [#choose-the-tool]
 == Which tool a workflow uses
 
-A repository with `Kaifile.roc` and no `Blueprint.roc` is on Kai. A repository
-with `Blueprint.roc` is on Blueprint, even with a Kaifile beside it, so no
-existing caller changes path; keep both only while moving, and delete
-`Blueprint.roc` and `Blueprint.lock` to switch.
+A repository with `Kaifile.roc` and no `Blueprint.roc` uses Kai. If
+`Blueprint.roc` is present, even alongside a Kaifile, workflows keep using
+Blueprint so existing callers do not switch by accident. Keep both files only
+during migration, then delete `Blueprint.roc` and `Blueprint.lock` to switch.
 
 The Kaifile names its Kai release by its platform URL, as `Blueprint.roc`
 names its roc-blueprint release:
@@ -57,27 +57,27 @@ checkout, names no release, and the action refuses it.
 [#what-the-shared-workflows-run-on-kai]
 == What the shared workflows run
 
-The release workflow installs Kai with `actions/setup-kai` and runs the
-`check-task`, `release-package`, `sbom-task` and `docs-task` tasks with
-`kai run`. Tasks inherit the job's environment, so `RP_*`, `RELEASE_VERSION`,
-`BUNDLE_PATH`, `BUNDLE_URL` and `SBOM_COMPOSITION` reach them as before. The
-renderer comes from the `docs-path` task through `actions/kai-tool`.
+The release workflow installs Kai with `actions/setup-kai` and runs
+`check-task`, `platform-build-task` (when set), `release-package`, `sbom-task`,
+and `docs-task` with `kai run`. Tasks inherit the job's environment, so `RP_*`,
+`RELEASE_VERSION`, `PLATFORM_BUNDLE_DIR`, `BUNDLE_PATH`, `BUNDLE_URL`, and
+`SBOM_COMPOSITION` reach them as before. The renderer comes from the `docs-path`
+task through `actions/kai-tool`.
 
-`actions/fetch-dependency-sboms` reads the pins from `kai sbom pins`, the same
-format-2 report as `blueprint lock show --json`. `actions/sbom-sidecars` runs
-`kai sbom inspect`, `bind` and `check` in the repository, where kai reads the
-Kaifile and its lock. Kai reads no release file, so the action lists and
-hashes a source bundle's members itself, states each file's SHA-256 and size in
-its subject, and compares the file with the SHA-256 the manifest states.
+`actions/fetch-dependency-sboms` reads pins from `kai sbom pins`, which matches
+the format-2 report from `blueprint lock show --json`. `actions/sbom-sidecars`
+runs `kai sbom inspect`, `bind`, and `check` in the repository against the
+Kaifile and its lock. Because Kai reads no release file directly, the action
+lists and hashes each source bundle member itself, records each file's SHA-256
+and size in the subject, and compares it against the manifest SHA-256.
 
-The sbom plugin is the release's reviewed tool: `sbom-tools.json` records,
-under `kai`, the plugin URL each Kai release publishes, and the action refuses
-a Kaifile that names another. Its documents name `Tool: kai-sbom-<version>` as
-their generator and are otherwise the documents Blueprint's tool writes for the
-same composition: weaver's 0.10.1 sidecars, regenerated on Kai, differ only in
-that name. The transfer evidence records the Kai release as `generator.kai`,
-and the publish job admits it by the same record.
+The sbom plugin is the release's reviewed tool: `sbom-tools.json` records, under
+`kai`, the plugin URL each Kai release publishes, and the action refuses any
+Kaifile that names another. Generated documents record `Tool: kai-sbom-<version>`
+as their generator and otherwise match the documents Blueprint's tool produces
+for the same composition. Transfer evidence records the Kai release as
+`generator.kai`, and the publish job admits it from that record.
 
-The nightly workflow's `install-kai: true` installs the Kai release the
-caller's Kaifile names before its `setup-command`, such as
-`["kai", "run", "nightly-prerequisites"]`.
+In the nightly workflow, `install-kai: true` installs the Kai release named in
+the caller's Kaifile before running `setup-command` (for example,
+`["kai", "run", "nightly-prerequisites"]`).

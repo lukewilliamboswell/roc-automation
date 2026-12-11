@@ -9,11 +9,11 @@ another.
 
 A test can accidentally import a published dependency instead of the changed
 working tree, while source automation can accidentally depend on the broken
-product it must diagnose. Make source roles explicit. Product examples use
-relative working-tree dependencies; source tooling uses independently selected
-released dependencies and a fixed compiler. Header and source-policy checks
-verify those conventions, and behavioral tests verify the product itself.
-Static policy establishes declared structure, not which code paths execute or
+product it must diagnose. Keep those source roles separate: product examples use
+relative working-tree dependencies, whereas source tooling uses independently
+selected released dependencies and a fixed compiler. Header and source-policy
+checks verify those rules, and behavioral tests verify the product itself.
+Static policy checks declared structure without proving which code paths run or
 whether a package is correct.
 
 == The layout
@@ -48,11 +48,11 @@ pinned. The package, a platform, the examples and every other Roc application
 carry no `roc` field, and the repository has no `.roc-version` file and no
 `.github/roc-nightly.json`.
 
-The rule for the package applies to platforms as much as packages. `roc check` exits with an error
-on a warning, and a dependency whose header pins a different nightly produces a
-version-mismatch warning. A pinned platform therefore fails every application
-that floats, and a package cannot float until every platform its examples use
-has dropped the field.
+The rule applies to platforms as much as packages. `roc check` exits nonzero
+(status 2) on a warning, and a dependency whose header pins a different compiler
+produces a version-mismatch warning. A pinned platform therefore breaks every
+floating application, so a package cannot float until every platform its
+examples use drops the `roc` field.
 
 The check script enforces both halves. It fails when a `roc` field or
 `.roc-version` appears outside `scripts/`, and it fails when a script's pin
@@ -115,26 +115,30 @@ shows a working consumer and the producer boundaries. A consumer of a prebuilt
 tool does not need that tool's source dependencies or implementation compiler.
 
 Write a local script only for behavior or composition specific to the product.
-Keep common validation, example execution and release orchestration in their
-shared utilities rather than copying helper modules between repositories.
+Keep common validation, example execution, and release orchestration in shared
+utilities instead of copying helper modules between repositories.
 
 [#write-automation-as-roc-scripts]
 == Write product-specific automation as Roc scripts
 
-A source entry point kept under `scripts/` is an executable Roc application:
+A source entry point kept under `scripts/` is an executable Roc application.
+Set its `roc` header field to the exact version string that `Blueprint.roc`
+selects for `roc-stable` (for example `"0.1.0"` with Blueprint 0.15.0's
+`Recipes.roc_release("0.1.0")`, or `"nightly-<date>-<commit>"` with
+`Recipes.roc_nightly(...)`):
 
 [source,roc]
 ----
 #!/usr/bin/env roc-stable
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/<version>/<hash>.tar.zst",
-	roc: "nightly-<date>-<commit>",
+	roc: "0.1.0",
 }
 ----
 
 * Start with the `roc-stable` shebang and commit the file as executable.
-* Set the `roc` header field to the release that `Blueprint.roc` names as
-  `roc-stable`.
+* Set the `roc` header field to the release or nightly that `Blueprint.roc` names
+  as `roc-stable`.
 * Reference every dependency by immutable release URL with its content hash,
   and list the same URLs under `RocPackages` in `Blueprint.roc`.
 * Run package work with `roc`, which is the latest nightly in CI and on a
@@ -159,11 +163,11 @@ the compiler say so: a compiler other than the one the field names refuses the
 file and names the release it targets, which points at the cause before anyone
 debugs the script.
 
-The field is useful only while it is true, so one cheap check keeps it true.
-The check script reads the tag from the `roc-stable` Fetch recipe in
-`Blueprint.roc` and requires every file under `scripts/` that has an `app`
-header to carry exactly that tag in its `roc` field. It reads text and runs no
-compiler, so it costs nothing in pull-request CI.
+The field is useful only while it stays accurate, so one cheap check enforces it.
+The check script reads the version string from the `roc-stable` `Fetch` recipe in
+`Blueprint.roc` and requires every file under `scripts/` with an `app` header to
+carry that exact string in its `roc` field. It reads text without starting a
+compiler, so it adds no noticeable time to pull-request CI.
 
 Two things follow from the compiler enforcing the field:
 
