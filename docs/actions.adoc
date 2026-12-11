@@ -491,8 +491,8 @@ and `llms.txt`.
 
 Provision a reviewed `roc-docs` binary for the runner's architecture before
 calling the action via `renderer-binary`, `ROC_DOCS_BINARY` or `PATH`. The
-action never downloads or compiles a renderer. Tools releases publish tested
-Linux x86-64, Linux ARM64 and macOS ARM64 binaries for adoption via
+action never downloads or compiles a renderer. Tools releases publish tested Linux x86-64, Linux ARM64, macOS ARM64 and
+Windows x64 binaries for adoption via
 xref:pure-package.adoc#adopt-a-pure-package-without-nix[the Blueprint adoption path].
 
 [source,yaml]
@@ -522,6 +522,7 @@ xref:pure-package.adoc#adopt-a-pure-package-without-nix[the Blueprint adoption p
 | `roc-command` | `roc` | Roc executable used when `api-entrypoint` is set
 | `markdown` | `true` | Publish chapter `.md` files, HTML discovery links and `llms.txt`
 | `site-url` | empty | HTTPS publication URL for PDF links, Markdown source links and `llms.txt`
+| `repository-url` | empty | HTTPS URL of the source repository, linked as "Source repository" in each website page header
 | `renderer-binary` | env or `PATH` | Path or name of the precompiled `roc-docs` binary
 | `title`, `author`, `language` | empty | Optional document metadata overrides
 | `pdf-image-dpi` | `144` | PDF raster resolution cap (72–300); original website images stay intact

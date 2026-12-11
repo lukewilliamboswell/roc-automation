@@ -31,10 +31,12 @@ HTML page links visibly to its Markdown twin and declares `rel="alternate"`
 (`text/markdown`) and `rel="describedby"` (`llms.txt`). Because these are
 plain static files, GitHub Pages serves them with no content negotiation.
 Markdown publication defaults to true; pass `--markdown false` (or action input
-`markdown: "false"`) to skip Markdown and `llms.txt`. `--site-url` rewrites
-index and HTML-source links to absolute URLs under the publication directory
-while leaving chapter and asset links relative. `--api-entrypoint` and
-`--roc-command` add API documentation through a separate compiler invocation.
+`markdown: "false"`) to skip Markdown and `llms.txt`. `--site-url` rewrites index and HTML-source links to absolute URLs under the
+publication directory while leaving chapter and asset links relative.
+`--repository-url https://github.com/owner/project` adds a "Source repository"
+link to every website page header so readers can navigate back to the project.
+`--api-entrypoint` and `--roc-command` add API documentation through a separate
+compiler invocation.
 
 For authoring rules, see
 xref:documentation.adoc#write-for-the-shared-renderer[Write for the shared renderer].
