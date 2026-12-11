@@ -19,14 +19,16 @@ sbom/composition-<system>.json       what each executable contains, with the sup
 .github/workflows/release.yml        build, test, attest and publish once
 ----
 
-roc-automation's CI copies this directory to a workspace root and runs
+roc-automation's CI copies this directory to a workspace root, runs
 `actions/fetch-dependency-sboms` and `actions/sbom-sidecars` against it on
-x86_64 Linux, arm64 Linux and Apple Silicon, then `tests/check_sbom_chain.py`
-provokes each refusal. The release workflow is the complete copyable release
-for such a repository: read-only build jobs generate and check the sidecars
-and return the asset set; test jobs run the exact executables; a publish job
-with no checkout attests every file, including the sidecars, and hands the
-explicit asset list to `actions/publish-release`.
+x86_64 Linux, arm64 Linux, and Apple Silicon, and then runs
+`tests/check_sbom_chain.py` to provoke each refusal.
+
+The included `.github/workflows/release.yml` is a copyable release workflow for
+this layout. Read-only build jobs generate and validate the sidecars and return
+the asset set, test jobs run the exact executables, and a publish job with no
+checkout attests every file (including the sidecars) and hands the explicit
+asset list to `actions/publish-release`.
 
 The native compositions are the package-to-platform chain: each executable
 imports the supplier's bundle SBOM bound to the locked bytes, with the

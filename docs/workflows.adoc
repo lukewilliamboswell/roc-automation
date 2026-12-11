@@ -111,15 +111,27 @@ request guard rejects invalid values before candidate execution. A timeout or
 failed build prevents testing and publication; raising the limit changes no
 checks or token permissions.
 
-The shared workflow runs three jobs. *Build and test the source* resolves the
-latest nightly once, runs the package's `check` task, checks version
-sufficiency against the latest release, runs the working-tree examples, and
-builds the bundle, the examples archive, the API documentation archive and the
-notes. *Test the release candidate* checks out no package source: it downloads
-those exact files and runs the archived examples against the bundle over a
-loopback address. *Publish the release* runs only for a dispatched version on
-the default branch, in the `release` environment; it attests the tested files
-and hands them to xref:actions.adoc#publish-release[`actions/publish-release`].
+The shared workflow runs four jobs:
+
+Validate release plan:: Validates the runner allowlist (`builder-runner`,
+`test-runners`) and optional platform-bundle inputs (`platform-build-task`,
+`platform-bundle-dir`) before scheduling candidate work.
+Build and test the source:: Runs on `builder-runner` (default `ubuntu-24.04`),
+resolves the latest nightly once, runs `check-task`, checks version sufficiency
+against the latest release, runs `platform-build-task` when set, runs the
+working-tree examples, and builds the bundle(s), examples archive, API
+documentation archive, optional manual PDF, SBOM sidecars, and notes.
+Test the release candidate (`<runner>`):: Runs on every runner listed in
+`test-runners` (default `["ubuntu-24.04"]`). It checks out the repository only
+to provision the locked utility from `Blueprint.roc` or `Kaifile.roc`, builds no
+package source or platform host, downloads the exact `release-candidate`
+artifact, runs the archived examples against the bundle over a loopback address,
+and writes a test receipt for that runner.
+Publish the release:: Runs only for a dispatched version on the default branch,
+in the `release` environment. It verifies that every declared test runner
+recorded a successful receipt for the exact run and commit, attests the tested
+files, and hands them to
+xref:actions.adoc#publish-release[`actions/publish-release`].
 
 The bundles, the archives, the notes and both example runs are one utility,
 xref:actions.adoc#release-package[`release-package`], a static executable from
@@ -138,18 +150,22 @@ blueprint run release-package -- build 0.0.1-dryrun       # the bundles, archive
 blueprint run release-test -- test-archive                # the archive in dist/ against the bundles in dist/
 ----
 
-The inputs are the version, an exact nightly for a diagnostic run, the name of
-the Blueprint task that checks the package and one program to run before it for
-a prerequisite the runner lacks, an SBOM author with an optional composition
-task and supplier-imports record when the release publishes sidecars, and a
-`manual` switch with an optional task that writes generated manual sources
-before the PDF is rendered. With the
-calling job named `Release`, the required status checks are
-`Release / Build and test the source` and `Release / Test the release candidate`.
-The caller declares no concurrency group: the shared workflow holds one release
-at a time per repository.
+Workflow inputs cover the release `version`, an optional `nightly-tag` for a
+diagnostic run, `build-timeout-minutes`, `check-task`, an optional
+`setup-command` argv for a missing runner prerequisite, SBOM inputs
+(`sbom-author`, `sbom-task`, `sbom-imports`), manual inputs (`manual`,
+`docs-task`), and optional platform-bundle inputs (`platform-build-task`,
+`platform-bundle-dir`, `builder-runner`, `test-runners`). With the calling job
+named `Release`, the required status checks are
+`Release / Build and test the source` and
+`Release / Test the release candidate (<runner>)` for each configured test
+runner (by default `Release / Test the release candidate (ubuntu-24.04)`). The
+caller declares no concurrency group: the shared workflow holds one release at a
+time per repository.
 
-A platform keeps a `release.yml` of its own, described in
+Platforms that cross-compile in one task can call this same workflow using its
+optional platform-bundle inputs; platforms needing custom multi-host assembly
+keep a `release.yml` of their own. See
 xref:workflows.adoc#a-platform-release-workflow[A platform's release workflow].
 
 ==== Adopt the shared workflow in an existing repository
@@ -185,21 +201,38 @@ The move from a copied release workflow is the same in every package so far.
 [#a-platform-release-workflow]
 === A platform's release workflow
 
-A platform that cross-compiles its host in one task can call the same shared
-`release-package.yml` workflow directly by setting `platform-build-task`,
-`platform-bundle-dir`, optional `builder-runner`, and `test-runners` (a JSON
-array of 1 to 5 distinct hosted runners from `ubuntu-24.04`, `ubuntu-24.04-arm`,
-`macos-15`, `macos-15-intel`, and `windows-2025`). A read-only `plan` job
-validates the runner allowlist and relative bundle directory before scheduling
-`build`; `build` runs `platform-build-task` once and passes
-`--platform-bundle` to `release-package build`; `test` fans out across every
-declared runner (`fail-fast: false`), downloads the exact `release-candidate`
-artifact, and runs `release-package test-archive` without rebuilding the host;
-and `publish` verifies that every declared runner recorded a successful receipt
-for the exact run and commit before attesting and publishing.
+A platform that cross-compiles its host in one task can call the shared
+`release-package.yml` workflow directly by supplying its optional
+platform-bundle inputs:
 
-Platforms that need custom multi-host assembly can also follow the same shape
-directly in their own `release.yml`, as
+[cols="2,4",options="header"]
+|===
+| Input | Purpose
+
+| `platform-build-task`
+| Blueprint or Kai task that builds the platform host(s) and writes the platform bundle into `platform-bundle-dir`. Must be set together with `platform-bundle-dir`.
+
+| `platform-bundle-dir`
+| Relative directory (excluding `dist`, `.git`, and `.roc-automation`) where `platform-build-task` writes the bundle; passed to `release-package build --platform-bundle`.
+
+| `builder-runner`
+| Hosted runner for the read-only `build` job. Defaults to `ubuntu-24.04`; allowed values are `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15`, `macos-15-intel`, and `windows-2025`.
+
+| `test-runners`
+| JSON array of 1 to 5 distinct hosted runners from the same allowlist. Defaults to `'["ubuntu-24.04"]'`. Each runner tests the exact built release archive.
+|===
+
+The read-only `plan` job validates the runner allowlist and relative bundle
+directory before `build` starts. `build` runs `platform-build-task` once on
+`builder-runner` and passes `--platform-bundle` to `release-package build`. The
+`test` matrix then fans out across every declared runner (`fail-fast: false`),
+downloads the exact `release-candidate` artifact, and runs
+`release-package test-archive` without rebuilding the host. Before attesting and
+publishing, `publish` verifies that every declared runner recorded a successful
+receipt for that exact run and commit.
+
+Platforms that need custom multi-host assembly can follow the same build-once,
+test-everywhere shape directly in their own `release.yml`, as
 xref:actions.adoc#release-package-platform[A platform release] and
 xref:platforms.adoc#cross-compile-once-run-on-every-target[one builder and a matrix of runners]
 describe:
@@ -245,7 +278,7 @@ One immutable GitHub release per version holds:
 | The manual, where the repository has one.
 
 | Release notes
-| An authored account of what changed, with the real bundle URLs and the compiler versions used.
+| A written summary of what changed, with the real bundle URLs and the compiler versions used.
 
 | `<asset-name>.spdx.json` or `<asset-name>.cdx.json`
 | Machine-processable component inventory bound to each deliverable's digest, with target-specific relationships and declared coverage. See xref:software-bill-of-materials.adoc#publish-and-consume-software-bills-of-materials[the SBOM contract].
@@ -254,9 +287,8 @@ One immutable GitHub release per version holds:
 | Authenticated SBOM statements and build provenance, with expected signer, source and subject identities. These establish different evidence.
 |===
 
-Managing releases carefully is a large part of what makes a package dependable.
-A user meets a release through three things: its version number, its notes, and
-the URL they paste into a header. Each is handled deliberately.
+A user meets a release through its version number, its notes, and the URL they
+paste into a header. Each is handled deliberately.
 
 [#choose-the-version-with-roc-bump]
 === Choose the version with `roc bump`
@@ -297,8 +329,8 @@ roc bump --old <previous release bundle URL> --expect 0.13.0 package/main.roc
   API comparison; a matching filename with different bytes or a failed download
   stops validation. Platforms retain their normal API comparison because their
   host outputs cannot be reconstructed by this package-only proof.
-* This version proof does not establish that the candidate compiles or works.
-  The configured package checks, working-tree examples, exact candidate tests
+* This version proof never proves that the candidate compiles or works.
+  The configured package checks, working-tree examples, exact candidate tests,
   and SBOM checks remain separate release requirements. Malformed or unreadable
   latest-release metadata cannot authorize the proof.
 * A repository with several packages runs it once per package root.
@@ -315,8 +347,8 @@ printed, extracted or executed by the comparison. Executable regressions cover
 identical packages with failing API extraction, changed tracked files beside
 stale outputs, tampered and oversized downloads, ambiguous identities, invalid
 versions and failing current candidates. The proof assumes the selected GitHub
-release and the package compiler's bundle operation have their stated meaning;
-it does not establish provenance or candidate correctness. Different compression
+release and the package compiler's bundle operation behave as documented;
+it proves neither provenance nor candidate correctness. Different compression
 bytes conservatively prevent the proof even if package sources are equivalent.
 
 A package version is independent of any compiler version. A changed package is
@@ -526,19 +558,19 @@ announcement.
 
 === Recover an interrupted publication
 
-If publication stops, inspect exactly what exists before retrying. The publish
-job's error says which of these states it left.
+If publication stops, inspect what exists before retrying. The publish job's
+error identifies which state it left:
 
-* *A draft and no tag.* Nothing is public. The error names the draft, which
-  holds whatever was uploaded before the failure. Look at it to see how far the
-  job got, delete it, and re-run the failed publish job of the same workflow
-  run. That job publishes the files the run already tested. The publish action
-  never adopts a draft it finds, so the draft is deleted first.
-* *A published release.* It is immutable and is never repaired. If it is
-  complete, the version is released and nothing is re-run. If it is not, publish
-  a new version.
-* *Unknown.* When the answer to the publish request was lost, look at the
-  releases page and treat what is there as one of the two states above.
+A draft and no tag:: Nothing is public. The error names the draft holding
+whatever was uploaded before the failure. Inspect it to see how far the job got,
+delete it, and re-run the failed publish job of the same workflow run to publish
+the already-tested files. The publish action never adopts an existing draft, so
+delete the draft first.
+A published release:: Published releases are immutable and never repaired. If
+all assets are present, the release is complete; if anything is missing, publish
+a new version.
+Unknown:: If the response to the publish request was lost, inspect the releases
+page and handle what is there under one of the two states above.
 
 Changed bytes are always a new version. Do not publish a draft by hand, replace
 an asset, or rebuild from a moving branch. If the run's artifacts have expired,
@@ -553,11 +585,14 @@ today still work with today's compiler? A failure means the package or platform
 needs a patch release.
 
 Use the pinned shared workflow in
-xref:nightly-compatibility.adoc#shared-published-release-compatibility[Shared published-release compatibility], rather
-than maintaining a local copy of selection, test execution and reporting.
-Compiler-pin updates remain manual work during downstream pull requests and do
-not belong in this workflow. Warnings from successful compilation stay visible
-and nonfatal; skipped or incomplete evidence never establishes a passing result.
+xref:nightly-compatibility.adoc#shared-published-release-compatibility[Shared published-release compatibility]
+instead of maintaining a local copy of selection, test execution, and reporting.
+Compiler-pin updates remain manual work during downstream pull requests and stay
+outside this workflow. Roc exits with status 2 on warning-only checks or builds,
+so a warning-only exit fails the published-examples gate. Diagnostic artifacts
+preserve compiler output and warnings, and a pass means every check and build
+command exited 0 (without claiming zero advisory text). Skipped or incomplete
+evidence never passes.
 
 .The inputs to one nightly run and its two outcomes
 [mermaid]
@@ -604,8 +639,8 @@ what each outcome does. The workflow supplies the rest:
 * The shared read-only aggregator verifies matching evidence from every matrix
   target and the current run attempt. It supplies only a constrained outcome,
   nightly tag and release tag to the report action, never example output.
-* A failed test-job result alone does not establish incompatibility. Setup,
-  cancellation, missing evidence, skips and timeouts are distinct outcomes and
+* A failed test job alone does not prove incompatibility. Setup errors,
+  cancellation, missing evidence, skips, and timeouts are distinct outcomes and
   cannot close an issue. A complete pass requires every target's tests to pass.
   Manual historical override runs do not modify the latest-pair issue.
 

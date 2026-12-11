@@ -16,13 +16,14 @@ complete Blueprint recipe, lock review, cache lifecycle and executable handoff.
 [#risk-adoption-evidence]
 == Risks and controls for adoption evidence
 
-Copying a starter can leave stale paths, unrelated task names or missing
-product cases while producing plausible configuration. Adopt through observable
-behavior. Run the documented local tasks, a release dry run and the published
-suite; inspect the resulting files and test the required-check and issue-reporting
-failure paths. Keep configuration-specific fixes in the adopting repository and
-common fixes in the shared tool. Adoption evidence establishes the exercised
-integration, not every feature of the product or every future utility version.
+Copying a starter can leave stale paths, unrelated task names, or missing
+product cases inside configuration that looks valid at a glance. Verify adoption
+through observable behavior: run the documented local tasks, a release dry run,
+and the published suite; inspect the generated files; and trigger both the
+required-check and issue-reporting failure paths. Keep product-specific fixes in
+the adopting repository and shared fixes in the shared tool. Passing these checks
+verifies the exercised integration, while leaving untested product features and
+future utility versions outside that proof.
 
 == Steps
 
@@ -35,12 +36,12 @@ integration, not every feature of the product or every future utility version.
   `.blueprint/` to `.gitignore`.
 . *Tasks.* Use the
   xref:shared-utilities.adoc#share-automation-through-executable-utilities[shared utility skeleton]
-  for common operations. Configure Blueprint tasks rather than copying their
-  implementations. Consolidate overlapping scripts and delete one that only
-  repeats another test. Keep product-specific source tooling in Roc following
+  for common operations and configure Blueprint tasks instead of copying their
+  implementations. Consolidate overlapping scripts and delete any script that
+  only repeats another test. Keep product-specific source tooling in Roc following
   xref:repository.adoc#write-automation-as-roc-scripts[Write product-specific automation as Roc scripts].
   Carry each script's tests across first, as `expect` tests or cases the check
-  script runs. Delete the original only when its replacement runs in CI.
+  script runs, and delete the original only once its replacement runs in CI.
 . *Pins.* Remove `.roc-version`, `.github/roc-nightly.json` and every `roc`
   header field outside `scripts/`. Set the `roc` field of every script to the
   `roc-stable` tag. Make the check script enforce both. A platform also
@@ -60,14 +61,15 @@ integration, not every feature of the product or every future utility version.
   do this with a reviewed `sbom/composition.json`. Arrange immutable
   downstream distribution and authenticated evidence without granting write
   permissions to jobs executing repository code.
-. *Workflows.* Replace the repository's workflows with `ci.yml`, `release.yml`
+. *Workflows.* Replace the repository's workflows with `ci.yml`, `release.yml`,
   and `nightly.yml`, plus any
   xref:optional-workflows.adoc#optional-workflows[optional workflows] it needs.
-  Call `actions/setup-blueprint` with no inputs, after the checkout; it
-  installs the release that `Blueprint.roc` names. A repository that tests on
-  Windows or Intel macOS names a roc-blueprint release that publishes a binary
-  for that system, lists the system in its `Systems`, and leaves `install-nix`
-  unset in those jobs.
+  Call `actions/setup-blueprint` after checkout; it installs the release named
+  in `Blueprint.roc` without Nix by default (set `install-nix: 'true'` only when
+  a job needs Nix sources or sandboxed builds). A repository that tests on
+  Windows or Intel macOS names a roc-blueprint release with a binary for that
+  system, lists the system in `Systems`, and leaves `install-nix` unset in those
+  jobs.
 . *Repository settings.* Apply
   xref:settings.adoc#repository-settings[Repository settings], update the
   required check names, and delete branches that earlier automation owned.
