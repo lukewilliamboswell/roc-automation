@@ -14,18 +14,21 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        suffix=
         case "$RUNNER_OS:$RUNNER_ARCH" in
           Linux:X64) system=x86_64-linux ;;
           Linux:ARM64) system=aarch64-linux ;;
           macOS:ARM64) system=aarch64-darwin ;;
+          Windows:X64) system=x86_64-windows; suffix=.exe ;;
           *) echo 'Unsupported renderer build host' >&2; exit 2 ;;
         esac
         echo "system=$system" >> "$GITHUB_OUTPUT"
-        echo "binary=$GITHUB_WORKSPACE/dist/roc-docs-$system" >> "$GITHUB_OUTPUT"
+        echo "file=roc-docs-$system$suffix" >> "$GITHUB_OUTPUT"
+        echo "binary=$GITHUB_WORKSPACE/dist/roc-docs-$system$suffix" >> "$GITHUB_OUTPUT"
     - id: cache
       uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
       with:
-        path: dist/roc-docs-${{ steps.target.outputs.system }}
+        path: dist/${{ steps.target.outputs.file }}
         key: roc-docs-speed-${{ steps.target.outputs.system }}-nightly-2026-10-28-bad769b-${{ hashFiles('tools/roc-docs/**/*.roc', 'tools/roc-docs/*.css', 'tools/roc-docs/*.js', 'tools/roc-docs/vendor/**') }}
     - if: steps.cache.outputs.cache-hit != 'true'
       uses: $/actions/setup-roc-nightly
@@ -36,19 +39,24 @@ runs:
       shell: bash
       env:
         SYSTEM: ${{ steps.target.outputs.system }}
+        PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
       run: |
         set -euo pipefail
         roc fmt --check tools/roc-docs
-        python3 tools/roc-docs/tests/run_roc_tests.py
+        "$PYTHON" tools/roc-docs/tests/run_roc_tests.py
         ROC="$(command -v roc)" roc --opt=interpreter tools/roc-docs/build.roc -- "$SYSTEM"
     - name: Test the exact renderer without a compiler on its PATH
       shell: bash
       env:
         ROC_DOCS_BINARY: ${{ steps.target.outputs.binary }}
         ROC_DOCS_ACTION_TEST_BINARY: ${{ steps.target.outputs.binary }}
+        PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
       run: |
         set -euo pipefail
         chmod +x "$ROC_DOCS_BINARY"
-        python3 tools/roc-docs/tests/test_cli.py -v
-        python3 tools/roc-docs/tests/test_build.py -v
-        python3 -m unittest discover -s tests -p test_build_docs.py -v
+        "$PYTHON" tools/roc-docs/tests/test_cli.py -v
+        "$PYTHON" tools/roc-docs/tests/test_build.py -v
+        # The build-docs shell tests start /bin/bash and a shebang stand-in.
+        if [ "$RUNNER_OS" != Windows ]; then
+          "$PYTHON" -m unittest discover -s tests -p test_build_docs.py -v
+        fi
