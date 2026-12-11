@@ -1,16 +1,19 @@
 = roc-docs
 
 Build a documentation website, static Markdown and searchable PDF from AsciiDoc
-or Markdown with one released executable, including native Mermaid diagrams.
+or Markdown with one released executable, including native Mermaid diagrams and
+bundled Inter, Merriweather and Fira Code fonts.
 
 [source,sh]
 ----
 roc-docs build --workspace . --pdf-filename project.pdf --docs-version 1.2
 ----
 
-The website is `.docs-out/site/`; the PDF is also `.docs-out/project.pdf`.
+The website writes to `.docs-out/site/`, and the PDF appears both inside that
+directory and at `.docs-out/project.pdf`. Built with Roc `0.1.0` and
+`roc-pdf 0.4.0`.
 
-* link:https://lukewilliamboswell.github.io/roc-automation/roc-docs.html[Utility reference]: commands, supported sources, images and diagrams.
+* link:https://lukewilliamboswell.github.io/roc-automation/roc-docs.html[Utility reference]: commands, supported sources, typography, images and diagrams.
 * link:https://lukewilliamboswell.github.io/roc-automation/documentation.html[Authoring guide]: write and publish one coherent manual.
 * link:https://lukewilliamboswell.github.io/roc-automation/maintain-roc-docs.html[Renderer maintenance]: build, test, architecture and fonts.
 * link:https://github.com/lukewilliamboswell/roc-automation/releases[Releases]: executables for Linux x86-64, Linux ARM64 and Apple Silicon.

@@ -1,17 +1,18 @@
 = Local downstream compiler sweeps
 
-Run from the roc-automation checkout root using your latest Roc nightly:
+Run from the roc-automation checkout root with Roc `0.1.0`:
 
 [source,sh]
 ----
 roc tools/downstream-regressions/main.roc /path/to/sweep.json
 ----
 
-The argument is a JSON configuration file. Copy `sweep.example.json` and replace
-its `nightlies` entries with paths to installed compiler executables. The script
-runs those compilers, in order; it never downloads or discovers compilers. It also
-needs Python 3 and curl, or an authenticated `gh`. Blueprint and Nix are not
-required. The runner's basic-cli dependency has an immutable bundle URL.
+Pass a JSON configuration file copied from `sweep.example.json` with
+`nightlies` set to the compiler executables you want to compare. The runner
+executes those compilers in order and never downloads or discovers compilers
+itself. It requires Python 3 and either `curl` or an authenticated `gh`;
+Blueprint and Nix are unnecessary. Its `basic-cli` dependency uses an immutable
+bundle URL.
 
 [source,json]
 ----
@@ -22,29 +23,29 @@ required. The runner's basic-cli dependency has an immutable bundle URL.
 }
 ----
 
-Relative paths are relative to the configuration file, and leading `~/` expands
-to your home directory. The cache and output paths default to those shown.
-Open the generated HTML in a browser; it embeds the results and command output
-and can be shared as one file. This is a local diagnostic tool, with no workflow,
-badge, publication or issue reporting integration.
+Relative paths resolve from the configuration file, and leading `~/` expands to
+your home directory. `cache_dir` and `output` default to the values shown
+above. Open the generated HTML in a browser; it embeds all results and command
+output in one self-contained file. This is a local diagnostic utility with no
+workflow, badge, publication or issue-reporting integration.
 
 == Select examples and interpret results
 
 `index.json` selects representative apps from each repository's most recently
-published versioned product release, including prereleases such as `6.0.0-rc.5`.
-Selection compares publication timestamps, not version precedence or GitHub's
-Latest designation. Drafts and auxiliary releases such as `tools-*` and
-`linker-inputs-*` are excluded. Each invocation freezes release IDs, publication
-dates and examples assets. Missing archives or selected examples are visible skips;
-the runner never silently substitutes an older release. Edit the index to add
-examples, explain coverage, or supply a skip reason. Graph examples explicitly
-use the suite-root working directory their released wrapper documents.
+published versioned product release, including prereleases such as
+`6.0.0-rc.5`. Selection compares publication timestamps (ignoring version
+ordering and GitHub's Latest flag) and skips drafts and auxiliary releases such
+as `tools-*` and `linker-inputs-*`. Each run freezes release IDs, publication
+dates and examples assets. Missing archives or missing selected examples record
+visible skips without falling back to older releases. Edit `index.json` to add
+examples, document coverage or supply a skip reason. Graph examples explicitly
+set the suite-root working directory documented by their released wrapper.
 
-An example can declare an expected exit code for an exact nightly and stage.
-These declarations affect the HTML comparison, preserve the saved observations,
-and require a note; the runner never infers that a failure is intentional.
-Omit `case_name` to apply the declaration to every case of that runtime stage.
-Runtime stdout and stderr must still match the published case.
+An example may declare an expected exit code for a specific nightly and stage.
+That declaration updates the HTML comparison, keeps the raw observations intact
+and requires a `note`—the runner never guesses that a failure is expected.
+Omitting `case_name` applies the expectation to every case in that runtime
+stage, while stdout and stderr must still match the archived case.
 
 [source,json]
 ----
@@ -61,60 +62,60 @@ Runtime stdout and stderr must still match the published case.
 }
 ----
 
-Each eligible app is checked, tested and built, then each archived case runs
-through `roc run` and the built binary. Stages are independent: check or test
-failure does not suppress later commands. Failed builds block binary execution.
-Expected nonzero runtime exits remain valid when the archived expectation matches.
-Stdout and stderr comparisons remain separate from process exit status.
-`roc test` exercises local expectations, including the platform templates'
-`tests` examples, but excludes expectations in downloaded URL dependencies.
+Each eligible app runs `roc check`, `roc test` and `roc build`, followed by
+each archived case under both `roc run` and the compiled binary. Stages run
+independently so a check or test failure still exercises later commands, though
+a failed build skips binary execution. Nonzero runtime exits pass when the
+archived case expects them, and stdout/stderr checks stay separate from exit
+codes. `roc test` runs local expectations (including platform template `tests`
+examples) and skips expectations inside downloaded URL dependencies.
 
-Nightlies are eligible from the release's UTC publication date minus one day,
-providing a 24-hour grace period on the date cutoff for timezone differences.
-For a November 19 release, November 18 nightlies are eligible and November 17
-nightlies are not applicable. This compares calendar dates from nightly tags,
-not exact publication timestamps.
-The HTML records the exact executable hash and reported version. Changes between
-adjacent tested builds identify an interval, not the exact breaking commit or
-proof that the compiler caused the difference. Skips, setup failures and missing
-observations provide no compatibility evidence. Compiler warnings and nonzero
-statuses are retained without special allowances.
+A nightly is eligible starting one calendar day before the release's UTC
+publication date to allow a 24-hour timezone buffer: for a November 19 release,
+November 18 nightlies are eligible while November 17 nightlies are marked not
+applicable. Eligibility compares calendar dates from nightly tags without
+inspecting exact publication timestamps. The HTML report records each
+compiler's exact SHA-256 and reported version. A behavior change between two
+tested builds brackets an interval without pinpointing the breaking commit or
+proving compiler causation. Skips, setup errors and missing observations carry
+no compatibility evidence, and compiler warnings and nonzero exits are recorded
+verbatim.
 
 == Cache, resume and execution boundaries
 
-Downloads are bound to release asset IDs, sizes and SHA-256 digests. Cached ZIPs
-are rehashed before use, and the shared archive validator rejects unsafe paths,
-links, collisions and oversized inventories before extraction. Each invocation
-extracts fresh source material; runtime cases receive separate writable copies.
-Only managed working directories under `cache_dir/work` are replaced.
+Downloads bind to release asset IDs, byte lengths and SHA-256 digests. Cached
+ZIPs are rehashed before every use, and the shared archive validator rejects
+unsafe paths, links, collisions and oversized inventories before extraction.
+Each run extracts fresh source trees, giving runtime cases separate writable
+copies and replacing only managed directories under `cache_dir/work`.
 
-Saved observations resume when compiler bytes, host, corpus and execution policy
-match. Delete `cache_dir/observations.json` to repeat observations. Changing an
-indexed example or release changes its corpus identity. Keep the local JSON,
-cache and generated HTML out of commits. The reusable example configuration
-contains no machine-specific compiler paths.
+Saved observations resume automatically when compiler bytes, host, corpus and
+execution policy all match; delete `cache_dir/observations.json` to force a
+rerun. Changing an indexed example or release changes the corpus hash. Keep
+local JSON configs, caches and HTML reports out of Git; `sweep.example.json`
+contains no machine-specific paths.
 
-Compiler commands have a five-minute deadline, binary cases ten seconds, and
-captured output is limited to 10 MB per command. Process trees are managed so a
-deadline terminates descendants. GitHub token variables are cleared for compiler
-and application children. These controls do not sandbox published applications:
-they run with your local account's filesystem and network access. Run only
-compilers and downstream releases you trust. GitHub release metadata is the
-archive integrity reference, not independent build provenance.
+Compiler commands time out after five minutes, binary cases after ten seconds,
+and captured output caps at 10 MB per command. Process trees are cleaned up on
+timeout, and GitHub token variables are stripped from compiler and app
+children. Published applications are still unsandboxed and run with your local
+filesystem and network access, so test only compilers and releases you trust.
+GitHub release metadata verifies archive delivery, separate from upstream build
+provenance.
 
-A completed sweep returns success even when apps fail. Invalid configuration,
-failed preparation helpers or an inability to preserve observations are operational
-errors. The HTML is refreshed after each compiler and at completion; observations
-are saved atomically after each command, so completed work survives interruption.
+A finished sweep exits 0 even when tested apps fail; bad config, helper
+failures or inability to save observations exit nonzero. The HTML report
+refreshes after each compiler and at completion, and observations save
+atomically after every command so partial runs survive interruption.
 
 == Validate changes locally
 
-The Automation tests workflow builds the runner with its pinned nightly and
-runs the offline helper and native engine regressions in a read-only job.
-It does not run the live downstream corpus.
+The Automation tests workflow compiles the runner with Roc `0.1.0` and runs the
+offline helper and native engine regressions in a read-only job without hitting
+the live downstream corpus.
 
-Use the latest nightly to check and format the Roc entrypoint. For native runner
-acceptance tests, build it once and supply its absolute executable path:
+Use Roc `0.1.0` to check, format and build the entrypoint, then pass the built
+binary's absolute path to the offline acceptance tests:
 
 [source,sh]
 ----
@@ -125,6 +126,6 @@ DOWNSTREAM_RUNNER=/tmp/downstream-runner python3 -m unittest discover -s tests -
 python3 -m unittest discover -s tests -p test_compatibility_archive.py -v
 ----
 
-The tests use fake compilers and local ZIP fixtures, without GitHub downloads.
-They exercise independent stages, date selection, resumed observations, signal
-and output-limit handling, stale binaries, archive identity and report escaping.
+These tests use fake compilers and local ZIP fixtures with no GitHub network
+calls, covering independent stages, date cutoffs, resumed observations, signal
+and output-limit handling, stale binaries, archive identity and HTML escaping.
