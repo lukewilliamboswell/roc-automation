@@ -22,7 +22,10 @@ python3 tools/roc-docs/tests/test_cli.py
 python3 tools/roc-docs/tests/test_build.py
 ----
 
-Select `x86_64-linux`, `aarch64-linux` or `aarch64-darwin` for the build host.
+Select `x86_64-linux`, `aarch64-linux`, `aarch64-darwin` or `x86_64-windows`
+for the build host. On Windows, run the commands in Git Bash with `python` in
+place of `python3`; the build writes `dist/roc-docs-x86_64-windows.exe`, which
+the release publishes as `roc-docs-x86_64-windows`.
 The harness requires successful test/build summaries. It accepts only the
 pinned dependencies' allowlisted unreachable-code warnings; local warnings,
 other diagnostics and failed tests reject.
