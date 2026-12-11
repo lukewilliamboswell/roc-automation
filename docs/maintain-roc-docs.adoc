@@ -1,15 +1,18 @@
 = Maintain the documentation renderer
 
-Use this chapter when changing `tools/roc-docs/`, its dependencies or output
-adapters. The xref:roc-docs.adoc#build-documentation-with-roc-docs[utility reference]
-owns the supported source and presentation contract.
+Use this chapter when changing `tools/roc-docs/`, its pinned packages or its
+output adapters. The
+xref:roc-docs.adoc#build-documentation-with-roc-docs[utility reference] owns
+the supported source and presentation contract.
 
 == Build and test the executable
 
-Use compiler `0.1.0`. Package URLs in the app headers pin
-the renderer dependencies. Keep Roc commands sharing a package cache sequential.
-The build driver uses `--opt=interpreter` and produces `--opt=speed` executables;
-compilation requires substantially more memory than rendering.
+Build with Roc `0.1.0`. Package URLs in `tools/roc-docs/main.roc` pin every
+renderer dependency (`roc-pdf 0.4.0`, `roc-font 0.2.2`, `roc-graph-layout 0.4.0`,
+`roc-parser 7.0.0`, `roc-deflate 0.4.0-rc4` and `basic-cli 0.28.1`). Run Roc
+commands that share a package cache sequentially. The build driver runs under
+`--opt=interpreter` and compiles `--opt=speed` binaries; compiling needs much
+more memory than rendering.
 
 [source,sh]
 ----
@@ -22,91 +25,99 @@ python3 tools/roc-docs/tests/test_cli.py
 python3 tools/roc-docs/tests/test_build.py
 ----
 
-Select `x86_64-linux`, `aarch64-linux` or `aarch64-darwin` for the build host.
-The harness requires successful test/build summaries. It accepts only the
-pinned dependencies' allowlisted unreachable-code warnings; local warnings,
-other diagnostics and failed tests reject.
+Choose `x86_64-linux`, `aarch64-linux` or `aarch64-darwin` for your build host.
+The test runner checks for passing test and build summaries and accepts only
+allowlisted unreachable-code warnings from pinned dependencies; local warnings,
+other diagnostics and failed tests fail the run.
 
-The native tests run the renderer with external tools unavailable on `PATH`.
-Poppler on the test host independently checks PDF text, destinations, tags and
-colours. These checks do not establish PDF/A or PDF/UA conformance.
+Native tests execute `roc-docs` with no external renderers on `PATH`. On the
+test host, Poppler independently checks PDF text extraction, destinations,
+semantic tags and colors; those checks verify rendered output without claiming
+PDF/A or PDF/UA conformance.
 
 == Review the complete publication
 
-Run the browser startup regressions before the full audit:
+Run the browser startup regression suite before the full browser audit:
 
 [source,sh]
 ----
 node --test tools/roc-docs/tests/test_chrome_startup.mjs
 ----
 
-The audit waits for a complete DevTools endpoint line from Chrome’s stderr,
-including when the line spans stream chunks. A startup deadline, spawn failure
-or early exit reports bounded diagnostics; stderr remains drained after startup.
-These tests cover startup handling, while the full audit verifies browser behavior.
+The audit waits for a complete DevTools endpoint line on Chrome's stderr,
+including lines split across stream chunks. Startup timeouts, spawn failures
+and early exits report bounded diagnostics, and stderr keeps draining after
+startup. These unit tests cover startup handling; the full audit checks live
+browser rendering.
 
 Build the manual as xref:contributing.adoc#change-the-manual[the contributor guide]
-describes, then run the browser audit with Node 22.4+ and Chrome on the test host:
+describes, then run the browser audit with Node 22.4+ and Chrome on the test
+host:
 
 [source,sh]
 ----
 node tools/roc-docs/tests/check_html_browser.mjs .docs-out/site /tmp/roc-docs-screenshots
 ----
 
-`ROC_DOCS_BINARY` must name the renderer under review. Set `CHROME` if Chrome
-is not in its default location. The audit checks every page's links, images,
-source bytes and highlighting, then navigation, overflow and actual font styles
-at desktop/mobile widths in light/dark modes.
+Set `ROC_DOCS_BINARY` to the binary under review, and set `CHROME` if Chrome
+lives outside its default path. The audit verifies every page's links, images,
+source bytes and syntax highlighting, then checks navigation, overflow and
+resolved font styles (including genuine `Inter-BoldItalic` and upright Fira
+Code) across desktop and mobile widths in light and dark modes.
 
-Inspect the complete PDF as contact sheets and representative pages at readable
-resolution. Review contents, headings, prose styles, long code, tables, callouts,
-diagrams and chapter transitions for clipping, overlap and awkward pagination.
-The Documentation workflow retains the manual and typography PDFs, page rasters
-and browser screenshots in `docs-browser-review`.
+Inspect the full PDF as contact sheets and representative full-resolution
+pages. Review the table of contents, headings, prose styles, long code blocks,
+balanced tables, admonition callouts, diagrams, quiet chapter openers,
+continuation headers and running footers for clipping, overlap or awkward page
+breaks. The Documentation workflow uploads the manual and typography PDFs, page
+rasters and browser screenshots in the `docs-browser-review` artifact.
 
 == Keep module responsibilities distinct
 
-* `RepositoryBuild.roc` loads bounded workspace files and stages publication.
-* `SourceIncludes.roc` selects local listing bytes; `Preparation.roc` adapts the
-  pinned parser into HTML trees and Markdown for PDF.
-* `Html.roc` and `site.css` own website layout; `Renderer.roc` owns PDF adaptation,
-  theme and font registration. `SyntaxHighlight.roc` remains independent of both.
+* `RepositoryBuild.roc` loads bounded workspace files and stages atomic
+  publication.
+* `SourceIncludes.roc` extracts local listing slices; `Preparation.roc` adapts
+  the pinned parser into HTML trees and PDF Markdown.
+* `Html.roc` and `site.css` own website layout; `Renderer.roc` owns `roc-pdf`
+  adaptation, book typography, theme styling and font registration.
+  `SyntaxHighlight.roc` stays independent of both.
 * `ImageAssets.roc`, `Png.roc` and `Svg.roc` admit images. `DiagramAdapter.roc`
-  bounds and lays out Mermaid, `DiagramSvg.roc` serializes generated SVG, and
-  `VectorDrawing.roc` adapts its geometry for PDF.
+  bounds and lays out Mermaid, `DiagramSvg.roc` writes standalone SVGs, and
+  `VectorDrawing.roc` converts diagram geometry for PDF.
 
 Keep generated diagram serialization separate from authored SVG validation.
-No source is executed and includes cannot fetch network content. Preserve
-listing whitespace and provenance; reject ambiguous source recovery, unsafe
-paths, delimiter injection and selections outside the documented profile.
+Sources are never executed and includes never reach the network. Preserve
+listing whitespace and provenance, and reject ambiguous source recovery, unsafe
+paths, delimiter injection and syntax outside the documented profile.
 
-`prepare` exposes intermediate Markdown, assets and an experimental inventory
-for inspection. It is not an input protocol for the shared build action.
-The inventory records source hashes, page routes, listing selections and
-distinct vector/raster image identities.
+`prepare` writes intermediate Markdown, assets and an experimental inventory
+for inspection and debugging, never as an input protocol for `actions/build-docs`.
+Its inventory records source hashes, page routes, listing selections and unique
+vector and raster asset identities.
 
 == Update fonts and dependencies
 
-Use roc-font's public face, byte and license accessors for measurement,
-embedding and generated assets. The package pin is the font identity; do not
-prepare derivatives or copy font files into the repository. Keep attribution
-in generated assets, SVG metadata and `--licenses`, with source notices in
+Use `roc-font`'s public face, byte and license accessors for measurement,
+embedding and web assets. The package pin is the font identity—never edit font
+files or copy derivatives into this repository. Keep license notices in
+generated web assets, SVG metadata and `--licenses`, with source notices in
 `THIRD_PARTY_LICENSES.md` and `vendor/`.
 
-When changing a font or parser pin, check glyph coverage, text extraction,
-style selection, source whitespace and links across all outputs. PDF missing
-glyphs must reject before publication. Review the entire manual visually;
-compilation and small fixtures cannot establish that an authored book reads
-correctly.
+After bumping a font, `roc-pdf` or parser pin, check glyph coverage, text
+extraction, genuine bold/italic/bold-italic face selection, upright inline
+code, source whitespace and links in every output format. Missing PDF glyphs
+must fail before publication. Visually inspect the rendered manual from cover
+to end; compiling and passing small unit fixtures never catches every book
+pagination issue.
 
 == Verify independently
 
-The Python reference adapter and inventory verifier under `tests/` check source
-bytes, anchors, links, tables, images and Markdown exports. Keep expected-output
-fixtures independent of the native implementation, including scoped heading
-attributes, duplicate IDs and listing selections. Independent PDF readers check
-extracted characters, destinations, colours and vector geometry.
+The Python reference adapter and inventory verifier under `tools/roc-docs/tests/`
+check source bytes, anchors, links, tables, images and Markdown exports. Keep
+expected-output fixtures independent of the native renderer, covering scoped
+heading attributes, duplicate IDs and listing slices. Independent PDF readers
+verify extracted text, destinations, colors and vector geometry.
 
-Exercise malformed input, resource limits, unsafe paths and output collisions;
-failures must preserve the previous publication. Keep native CLI/action tests
-and exact distributed-artifact tests on every supported execution platform.
+Keep regression tests for malformed input, resource caps, unsafe paths and
+output collisions, confirming failures leave previous output intact. Run native
+CLI, action and exact-artifact tests on every supported target platform.

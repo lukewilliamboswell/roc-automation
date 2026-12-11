@@ -12,6 +12,7 @@
 // and the published download URL or full action SHA, as appropriate. Give one
 // command a maintainer can run to confirm the expected result.
 
-// The tools publisher appends the compilers used for the release. Mention
-// consumer Roc compatibility here if it changes what maintainers need to install.
-// Add a short migration section only when an upgrade requires changes.
+// The tools publisher appends the compilers used for the release (Roc 0.1.0)
+// and publishes `tools-<version>.provenance.jsonl` alongside the binaries.
+// Mention consumer Roc compatibility here if it changes what maintainers need
+// to install. Add a short migration section only when an upgrade requires changes.

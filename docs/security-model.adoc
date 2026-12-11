@@ -1,34 +1,34 @@
 = Automation trust model
 
 This chapter states who may do what in the workflows and shared actions this
-manual describes, and why each boundary is drawn where it is. It is normative
-for the shared actions in roc-automation: a change to their behavior or
-permissions must keep these boundaries and arrive with regression tests for
-them.
+manual describes, and why each boundary sits where it does. It is normative for
+the shared actions in roc-automation: any change to their behavior or
+permissions must keep these boundaries and include regression tests for them.
 
 Two rules carry most of the weight:
 
 * A job that runs repository or candidate code has no write access.
-* A job with write access runs only reviewed code at a full commit SHA, and
-  handles candidate output as inert files.
+* A job with write access runs only reviewed code at a full commit SHA and
+  treats candidate output as inert files.
 
-Read-only permissions limit repository authority; they are not a process sandbox
-or proof that build outputs are benign. Code in a job can read its workspace,
-use its network access and influence its outputs. Run floating compilers and
-consumer code on disposable hosted runners without sensitive workload data or
-publication credentials. Clearing child token variables reduces exposure but
-does not isolate same-job processes from one another. Reviewed inputs, exact
-source/artifact binding and consumer-facing tests remain separate controls.
+Read-only permissions limit repository authority, though they cannot sandbox
+same-job processes or prove that build outputs are benign. Code running in a
+job can still read its workspace, reach the network and influence its outputs.
+Run floating compilers and consumer code on disposable hosted runners without
+sensitive data or publication credentials. Clearing child token variables limits
+accidental leakage without isolating processes in the same job. Reviewed
+inputs, exact source-to-artifact binding and consumer tests remain separate
+controls.
 
 [#risk-execution-authority]
 == Risks and controls for execution authority
 
-A compiler, example or prerequisite script can be malicious or compromised,
-and generated output can try to cross into a job that can publish or edit
-issues. Separate execution from authority. Use read-only disposable test jobs,
-reviewed pinned controllers in write jobs, inert data handoffs and validation
-of source/run/artifact identities before writes. Security regressions exercise
-wrong identities and rejected transitions.
+A compiler, example or prerequisite script can be compromised, and generated
+output can try to cross into a job that publishes releases or edits issues.
+Separate execution from authority using read-only disposable test jobs, reviewed
+pinned controllers in write jobs, inert data handoffs and strict source, run
+and artifact identity checks before any write. Regression tests exercise wrong
+identities and rejected transitions.
 
 == The three workflows
 
@@ -46,27 +46,31 @@ wrong identities and rejected transitions.
 
 | `release.yml` publish
 | `contents: write`, behind a protected environment
-| No: it runs `actions/publish-release` on artifacts produced by earlier jobs
+| No: runs `actions/publish-release` on artifacts produced by earlier jobs
 
 | Shared `release-package.yml` plan
 | None (`permissions: {}`)
-| No: validates runner allowlist and platform-bundle path inputs from roc-automation at the caller's pinned SHA
+| No: validates the hosted-runner allowlist (`builder-runner`, 1–5 distinct `test-runners`) and `platform-build-task`/`platform-bundle-dir` pairing from roc-automation at the caller's pinned SHA
 
 | Shared `release-package.yml` build
 | `contents: read`
-| Yes: one prerequisite program the caller names, the package's `check` task, optional `platform-build-task`, its examples and the compiler, beside the `release-package` utility its lock fixes
+| Yes: runs on `builder-runner` with one caller-named prerequisite program, `check-task`, optional `platform-build-task`, working-tree examples and the compiler alongside the locked `release-package` utility
 
 | Shared `release-package.yml` test
 | `contents: read`
-| The repository's Blueprint or Kai, to provision the locked utility; otherwise only the archived examples from the build job's artifact across each declared hosted runner, against the bundles from the same artifact
+| Checks out the repository only for Blueprint or Kai to provision the locked utility; otherwise runs only archived examples from the build artifact across each declared runner in `test-runners`, recording a native test receipt per runner
 
 | Shared `release-package.yml` publish
 | `contents: write`, `id-token: write`, `attestations: write`, behind the `release` environment
-| No: roc-automation's own checkout at the caller's pinned SHA, native test-matrix verification, optional SBOM recheck, `actions/attest`, and `actions/publish-release` on the build job's artifact
+| No: checks out roc-automation at the caller's pinned SHA, verifies every declared runner's native test receipt for the build attempt, rechecks optional SBOM transfer bindings, attests assets with `actions/attest` and publishes through `actions/publish-release`
+
+| `release-tools.yml` publish
+| `contents: write`, `id-token: write`, `attestations: write`, behind the `release` environment
+| No: checks out only `actions/publish-release` at its own workflow SHA, verifies the transferred `sha256sums.txt` inventory and producing build attempt, attests the tested assets with `actions/attest`, verifies and exports `tools-<version>.provenance.jsonl` and publishes through `actions/publish-release`
 
 | `release.yml` site deploy
 | `pages: write`, `id-token: write`
-| No: it deploys an artifact built by a read-only job
+| No: deploys a Pages artifact built by a read-only job
 
 | `nightly.yml` test
 | `contents: read`
@@ -78,357 +82,395 @@ wrong identities and rejected transitions.
 
 | `nightly.yml` report
 | `issues: write`
-| No: it runs `actions/nightly-report`
+| No: runs `actions/nightly-report`
 |===
 
-The publish job accepts only a manual dispatch on the default branch, uses the
-event commit throughout, and consumes the artifacts of its own run. It never
-checks out the repository, so a script changed in the tested commit cannot run
-with release credentials.
+Every publish job accepts only a manual dispatch on the default branch, stays
+on the event commit throughout, and consumes artifacts from its own run. None
+of them checks out the calling repository, so a script changed in the tested
+commit never runs with release credentials.
 
-The nightly compatibility workflow has no contents, pull-request, actions or
-status write access in any job. It cannot commit, merge, dispatch or publish.
+The nightly compatibility workflow holds no contents, pull-request, actions or
+status write access in any job, so it cannot commit, merge, dispatch or publish.
 Its report job runs `actions/nightly-report` from the same immutable commit as
-the consumer-pinned reusable workflow, through a `$/` self-repository reference,
-and checks out nothing. The controller and nested installer use the same
-revision; no workspace action can replace them. It receives only the outcome of the examples step, the nightly tag and
-the release tag from the test job, never text produced by the examples under
-test. It edits a single tracking issue, identified by its exact title and a bot
-author. Every workflow in a repository shares the GitHub Actions bot identity,
-so that test excludes issues opened by people and does not prove which workflow
-opened the issue.
+the consumer-pinned reusable workflow through a `$/` self-repository reference
+and checks out nothing. Both controller and nested installer come from that
+same revision; no workspace action can replace them. The report job receives
+only the outcome of the examples step, the nightly tag and the release tag,
+never text emitted by the tested examples. It edits a single tracking issue
+matched by exact title and a bot author. Because every workflow in a repository
+shares the GitHub Actions bot identity, that check excludes issues opened by
+people while leaving the exact originating workflow unverified.
 
-No workflow in the model opens a pull request, approves one, or merges one.
-Every change to the repository is a maintainer's pull request under the
-repository's own rules.
+No workflow in this model opens, approves or merges a pull request. Every
+repository change arrives through a maintainer's pull request under the
+repository's branch rules.
 
 [#what-the-jobs-with-write-access-run]
 === What the jobs with write access run
 
-The publish job and the report job hold the tokens that can change a
-repository's releases and issues. Each runs one shared action,
-`actions/publish-release` or `actions/nightly-report`, and each action is a Roc
-script that runs from the action's own copy of roc-automation, at the full
-commit SHA the workflow names. What runs in those two jobs is therefore:
+The publish and report jobs hold the tokens that can modify releases and
+issues. Each runs one shared action (`actions/publish-release` or
+`actions/nightly-report`), backed by a Roc script from roc-automation at the
+full commit SHA the workflow names. Those two jobs execute only:
 
-* Nix, installed by an install action that the shared action references by
-  full commit SHA; that action fixes the Nix version and downloads its
-  installer from the Nix project over HTTPS;
-* the `blueprint` binary, for the release that roc-automation's own
-  `Blueprint.roc` names, admitted by its reviewed SHA-256 as
+* Nix, installed by an install action referenced by full commit SHA, which
+  pins the Nix version and fetches its installer over HTTPS;
+* the `blueprint` binary named by roc-automation's own `Blueprint.roc`,
+  admitted by its reviewed SHA-256 as
   xref:security-model.adoc#the-blueprint-binary[The `blueprint` binary]
   describes;
-* the environment that roc-automation's `Blueprint.lock` pins: `roc-stable`,
-  which runs the script, the `gh` CLI, which makes every request, and coreutils,
-  which provides `sha256sum`;
-* the content-addressed basic-cli platform and its dependencies, named by the
+* the environment pinned in roc-automation's `Blueprint.lock`: `roc-stable` to
+  run the script, `gh` for every API request and coreutils for `sha256sum`;
+* the content-addressed `basic-cli` platform and its dependencies listed in the
   reviewed script headers and `RocPackages` URLs; and
 * the script and its modules under `scripts/` in roc-automation.
 
-The one full SHA in the workflow's `uses:` line fixes all of these. The install
-action's SHA, the recorded hashes of the binary, the lock and the script are all
-files of that commit. The lock pins provider inputs by revision and content
-digest. Blueprint verifies the compiler archive against the lock before
-extraction and prepares task bundles through Roc's verified unbundling path.
-Nix obtains the remaining tools from nixpkgs at its pinned revision and checks
-the binary cache signatures.
+That single full SHA in the workflow's `uses:` line fixes every component
+above, because the install action's SHA, binary hashes, lock and script are all
+files in that commit. The lock pins provider inputs by revision and content
+digest. Blueprint checks the compiler archive against the lock before
+extracting it and prepares task bundles through Roc's verified unbundling path,
+while Nix pulls the remaining tools from its pinned `nixpkgs` revision and
+verifies binary-cache signatures.
 
-Neither job checks out the calling repository, and neither action runs any of
-its code. The calling repository's `Blueprint.roc`, lock and scripts play no
-part. The report action reads no file from the job's workspace. The publish
-action reads the notes file and the asset files it is given, which an earlier
-job built: it sends the notes as text, and it hashes, uploads and compares the
-assets as bytes, and executes none of them.
+Neither job checks out the calling repository or runs any of its code; the
+calling repository's `Blueprint.roc`, lock and scripts play no part. The report
+action reads no file from the workspace. The publish action reads only the
+notes and asset files handed down from earlier jobs: it sends notes as text,
+hashes, uploads and compares assets as bytes, and executes none of them.
 
-The token is in the environment of the one step that runs the script, where
-`gh` reads it. It is never a command-line argument and is never printed, and
-the scripts check every input before the first request.
+The token is exposed only in the environment of the single step running the
+script, where `gh` reads it. It never appears as a command-line argument or in
+logs, and the scripts validate every input before making their first request.
 
-Nix does not hold the token. The install action would otherwise write the job's
-default token into Nix's configuration, for Nix to present to GitHub on its own
-fetches. These two actions clear that setting, and stop before installing
-anything further if Nix still reports a token. Every input Nix fetches is public
-and pinned by the lock, so it needs none.
+Nix receives no token. Because the Nix installer would otherwise write the
+job's default token into Nix's configuration for GitHub fetches, these actions
+clear that setting and stop before installing anything else if Nix still
+reports a token. Every input Nix fetches is public and pinned in the lock.
 
 == Compilers
 
-`Blueprint.roc` names the official Roc release used for repository tooling.
-`Blueprint.lock` identifies its archive for each system by URL, size and SHA-256.
-Review the release records when changing the compiler. Blueprint checks the
-locked identity of downloaded and cached archives before extraction, so an
-altered archive cannot supply the compiler that runs a privileged script. CI
-damages the stored archive and checks that Blueprint restores the locked bytes.
-The hash identifies the bytes selected for execution. Verify upstream build
-provenance separately, as described in
+`Blueprint.roc` names the official Roc release used for repository tooling, and
+`Blueprint.lock` pins its archive for each system by URL, size and SHA-256.
+Review upstream release records when changing the compiler. Blueprint checks
+the locked identity of downloaded and cached archives before extraction so an
+altered archive cannot supply the compiler for a privileged script; CI tampers
+with a stored archive and verifies that Blueprint restores the locked bytes.
+The hash fixes the executed bytes, while upstream build provenance is verified
+separately under
 xref:security-model.adoc#released-artifact-verification[Released artifact verification].
 
-Task and shell bundles listed under `RocPackages` are not provider inputs in
-`Blueprint.lock`. Their committed URLs name the content hash of each bundle.
-Blueprint downloads a missing archive and invokes `roc unbundle`, which rejects
-bytes that do not match that hash, before publishing the extracted package into
-Roc's package cache. A bundle a script names but the environment does not list
-is fetched and checked by Roc itself. Sandboxed builds cannot download: their
-`RocPackages` sources are provider-locked and materialized into a separate build
-package cache.
+Task and shell bundles listed under `RocPackages` sit outside `Blueprint.lock`
+provider inputs because their committed URLs carry each bundle's content hash.
+Blueprint downloads any missing archive and runs `roc unbundle`, which rejects
+mismatched bytes before populating Roc's package cache. Any unlisted bundle a
+script names is fetched and verified by Roc itself. Sandboxed builds have no
+network access, so their `RocPackages` sources are provider-locked and staged
+into a separate build package cache.
 
-The
 https://lukewilliamboswell.github.io/roc-blueprint/configuration.html#roc-packages[Blueprint's Roc package contract]
-distinguishes Roc's extracted package cache from Blueprint's verified artifact
-store. Blueprint reuses a package directory that already has
-`main.roc` without rehashing that directory. Reuse therefore assumes its contents
-have not been modified since verified extraction; the content-addressed URL
-does not attest to an existing extracted tree. The shared privileged actions
-restore no candidate-produced package cache, run no candidate code and rely on
-the disposable runner's intact local cache. This does not establish integrity
-of arbitrary pre-existing package caches on a maintainer's machine.
+separates Roc's extracted package cache from Blueprint's verified artifact
+store. Once a package directory contains `main.roc`, Blueprint reuses it
+without rehashing its files, assuming nothing altered that tree after verified
+extraction. Shared privileged actions never restore a candidate-produced
+package cache and run no candidate code, relying on the disposable runner's
+clean local cache. That assumption does not cover pre-existing caches on a
+maintainer's workstation.
 
-The package compiler is the latest published nightly and is not pinned. It is
+The package compiler is the latest published nightly and stays unpinned. It is
 installed by xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`],
-which roc-automation's own workflows also use for their fixed tooling
-nightlies. A compromised or corrupted download, or a cache entry written by an
-earlier job, could otherwise put different compiler bytes on `PATH` than the
-release publishes. The action reads the selected release once through the
-GitHub API with the workflow token, binds the request to the repository, tag,
+which roc-automation's own workflows also use for fixed tooling compilers,
+including official numbered Roc releases such as `0.1.0` from `roc-lang/roc`
+alongside nightlies from `roc-lang/nightlies`. Without admission checks, a
+corrupted download or poisoned cache entry could put arbitrary compiler bytes
+on `PATH`. The action reads the selected immutable release once through the
+GitHub API with the workflow token, binds the selection to the repository, tag,
 platform and unique asset, and takes that asset's size and SHA-256 from the
-answer. The archive itself comes from the release's public download address
-without a credential, as Blueprint fetches it, and is admitted only when its
-bytes match. Invalid metadata or bytes stop installation; nothing is extracted
-before admission, every member must lie inside the asset's compiler directory,
-and the tree is extracted outside the workspace, so candidate content cannot
-supply the compiler.
+response. It then downloads the archive from the public download URL without
+credentials (rejecting redirects away from HTTPS) and admits it only when size
+and digest match.
 
-Only verified archives are cached, under the content-addressed key of their
-digest. The cache is saved immediately after admission, before a job runs
-repository code, and restored bytes are verified again before every use, so a
-tampered entry costs a download and never selects the compiler. Extracted
-trees and Roc's compiled-module cache are not carried between runs. Unit tests
-cover refused metadata, altered cache entries, digest mismatches, paths outside
-the compiler directory, symlinks, HTTPS downgrades and credential-free
-downloads; CI installs real nightlies on every hosted system.
+Invalid metadata or mismatched bytes abort installation before extraction. Both
+`.tar.gz` and `.zip` inspection enforce strict member and expanded-size caps;
+tar archives are streamed and checked incrementally member by member so an
+oversized directory listing fails immediately. Every member must be a regular
+file or directory inside the asset's compiler directory; paths outside that
+root, symlinks, Windows reparse points, special files, duplicate paths,
+file/directory collisions, case-insensitive path aliases and reserved or
+trailing-dot/space Windows filenames are rejected. The verified tree extracts
+outside the workspace, preventing candidate files from supplying the compiler.
 
-The digest comes from the same GitHub release metadata that selects the asset;
-it binds delivery to that selection and is neither a separately reviewed hash
-nor provenance for the upstream compiler build. GitHub's metadata and release
-hosting remain trusted. The nightly runs only in jobs that hold no write access.
-A workflow resolves the moving release once and passes the tag to every job;
-release notes record the version used. The shared workflow tests check that
-the selected tag reaches that installer before consumer code runs.
+Only verified archives enter the Actions cache, keyed by platform and SHA-256
+digest. The action saves the cache right after admission, before any repository
+code runs, and rehashes restored bytes before every use so a tampered cache
+entry triggers a fresh download and never selects the compiler. Extracted trees
+and Roc's compiled-module cache are never carried across runs. Unit tests cover
+refused metadata, numbered releases, altered cache entries, digest mismatches,
+escaping paths, symlinks, duplicate or case-colliding members, reserved Windows
+names, HTTPS downgrades and credential-free downloads; CI installs real
+compilers on every hosted system.
+
+Because the digest comes from the same GitHub release metadata that selects
+the asset, it binds delivery to that release selection; GitHub's metadata and
+release hosting remain trusted, and upstream build provenance is separate.
+Nightly compilers run only in read-only jobs. A workflow resolves the moving
+release once, passes that exact tag to every job, and records the version in
+release notes. Shared workflow tests verify that the resolved tag reaches the
+installer before consumer code runs.
 
 [#the-blueprint-binary]
 == The `blueprint` binary
 
 `actions/setup-blueprint` downloads the prebuilt `blueprint` binary from a
-roc-blueprint release. Nix installation is an explicit caller option, through
-an action referenced by full commit SHA, for environments/builds that need it. It builds nothing. Before the binary runs, the action checks it against
-a reviewed SHA-256 and fails on a mismatch. Routine CI verifies that reviewed
-hash locally and does not call an attestation service. The hash establishes
-which bytes run; it is not provenance for the roc-blueprint build.
+roc-blueprint release without building anything. Nix installation is an
+explicit caller option, invoked through a full-SHA action pin for environments
+that need it. Before the binary runs, the action verifies its bytes against a
+reviewed SHA-256 and fails on any mismatch. Routine CI checks that reviewed
+hash locally without calling a remote attestation service; the hash fixes which
+bytes run, while build provenance is checked separately on adoption.
 
-The reviewed hashes are recorded in the action, one set for each roc-blueprint
-release, and are reviewed in the pull request that adds them. A caller
-references the action by full commit SHA, so the hashes it trusts are fixed by
-the same reference as the code that checks them. A caller may supply a hash of
-its own for its runner, which then takes the place of the recorded one.
+Reviewed hashes live in `releases.json` inside the action, grouped by
+roc-blueprint release and reviewed in the pull request that adds each release.
+Pinning the action by full commit SHA pins both the verifier and its trusted
+hash table. A caller can override the recorded hash for its runner by passing
+the system-specific SHA-256 input.
 
-A release's binary must be used with that release's platform URL in
-`Blueprint.roc`, so the action takes the release from that URL. The file is
-candidate content in a pull request, and that is safe: the version it names can
-only choose among releases whose hashes are already reviewed. A version the
-action does not record, with no hash from the caller, fails the step.
+Because a release's binary must match the platform URL in `Blueprint.roc`, the
+action reads the release version from that file by default. Reading candidate
+pull-request content here is safe because the parsed version can only select a
+release whose hash is already recorded in the action; an unknown version with
+no caller-supplied hash fails the step.
 
-The action accepts only a release version, from its `version` input or from
-`Blueprint.roc`, and builds the download URL itself, under the roc-blueprint
-releases of this project, so neither can redirect the download. The binary is
-written to a private temporary file and becomes executable and visible on `PATH`
-only after its hash matches. A mismatch, a release with no reviewed hash for the
-runner, or a system with no released binary fails the step and installs nothing.
+The action accepts only a valid release version (from `version` or
+`Blueprint.roc`) and constructs the download URL itself under
+`roc-blueprint` releases, using versioned binary asset names
+(`blueprint-<system>-<version>`) for `0.15.0` and later and unversioned names
+for earlier releases. Neither input can redirect the download. The binary lands
+in a private temporary file and becomes executable on `PATH` only after its
+SHA-256 matches. Any hash mismatch, unrecorded release or unsupported runner
+fails the step and installs nothing.
 
-Blueprint evaluates `Blueprint.roc` with its own fixed compiler, embedded in
-the admitted executable and verified against its recorded SHA-256 before
-extraction into the store, or an exactly matching host compiler. No GitHub
-compiler download is needed for this bootstrap. The executable digest therefore
-also fixes the embedded compiler archive; it does not prove that compiler
-is free of defects. This compiler remains separate from fixed repository tooling
-and the floating package compiler. `Programs`/`Fetch`/`Expect` environments need
-no Nix; environments selecting Nix-sourced tools and sandboxed builds do.
+Blueprint evaluates `Blueprint.roc` using its own fixed compiler (either the
+compiler archive embedded in the admitted executable, verified against its
+recorded SHA-256 before extraction, or an exact matching host compiler) without
+downloading a compiler from GitHub. The executable digest therefore pins that
+embedded compiler too, though it says nothing about compiler bugs. This
+bootstrap compiler stays separate from fixed repository tooling and the
+floating package compiler. `Programs`/`Fetch`/`Expect` environments need no
+Nix; environments using Nix-sourced tools or sandboxed builds do.
 
 [#blueprint-core-bootstrap]
 === Core bootstrap admission
 
-The recorded 0.12.0 executable also needs its Core package to evaluate
-configuration, before a provider or repository task can run. For those exact
+The recorded `0.12.0` executable also requires its Core package to evaluate
+configuration before any provider or repository task runs. For those exact
 executable digests, the installer prepares only the known Core blob recorded in
-`actions/setup-blueprint/core_sources.py`. That record binds a fixed official
-release asset ID, compressed and tar sizes and SHA-256 digests, and the complete
-25-file inventory. Review compared this inventory with official Roc BLAKE3
-unbundle results on Linux and Windows. Checking those exact bytes admits the
-same witnessed material; it does not authorize arbitrary new content hashes or
-establish provenance for the release. A new Core blob needs a new reviewed
-record and an independent unbundle witness.
+`actions/setup-blueprint/core_sources.py`. That record fixes the official
+release asset ID, compressed and tar sizes, SHA-256 digests and all 25 regular
+files. Review compared that inventory against official Roc BLAKE3 unbundle
+output on Linux and Windows. Checking those bytes admits the witnessed archive
+only; a new Core blob needs a new reviewed record and an independent unbundle
+witness.
 
-The bootstrap downloads anonymous public data with a bounded, token-free child
-environment. An isolated Python standard-library zstd decoder or trusted host
-`zstd` decodes it with memory, output and time bounds. It verifies the complete
-tar before writing only the literal recorded regular files into a private
-staging directory. A native atomic rename refuses an occupied destination.
-This path executes no downloaded source, compiler or candidate configuration.
-Privileged controllers use the helper from their pinned action source, never
-from the caller's checkout.
+The bootstrap downloads the public archive anonymously with a bounded,
+token-free child environment over HTTPS only. Transient network errors,
+timeouts, HTTP 429 and HTTP 5xx trigger bounded retries (up to 3 attempts with
+1 s and 3 s backoff); HTTP 4xx refusals, TLS certificate errors, oversize
+responses and digest mismatches fail immediately. An isolated Python
+standard-library zstd decoder or trusted host `zstd` decompresses the archive
+under memory, output and time limits. The helper validates the complete tar
+stream before writing the 25 regular files into a private staging directory,
+then publishes them with a native atomic no-replace rename. This path runs no
+downloaded source, compiler or candidate configuration, and privileged
+controllers load the helper strictly from their pinned action source.
 
-Existing Core trees are fully reverified; a `main.roc` file or receipt alone is
-insufficient. Only a verified tree permits invalidating its adjacent regular
-`.deps` file. Links, partial trees, extra files, changed bytes and unsafe cache
-entries fail closed. Unix admission checks ownership and private file modes;
-Windows checks regular files, hard links and reparse points and relies on a
-caller-private cache rather than asserting SID ownership. The helper does not
-protect against another hostile process with the same cache authority. It
-does not copy IR, create dependency sidecars or alter provider/artifact stores.
+Existing Core trees are fully reverified file by file; a `main.roc` file or
+receipt alone never suffices. Only a verified tree allows removing its adjacent
+regular `.deps` sidecar. Symlinks, partial trees, extra files, modified bytes
+and unsafe cache entries fail closed. Unix checks UID ownership and private
+permissions; Windows checks regular files, link counts and reparse points,
+relying on a caller-private cache without asserting SID ownership. The helper
+cannot defend against another hostile process sharing the same cache authority,
+and it never copies IR, creates dependency sidecars or touches provider or
+artifact stores.
 
-The read-only compatibility runner can instead invoke this pinned helper with
-its explicitly selected Roc compiler in the runner's managed empty cache. That
-mode uses official `roc unbundle` and the same full-file checks. It is separate
-from the compiler-free bootstrap used by privileged controllers; no ambient
-`roc` or floating compiler is selected for controller setup.
+The read-only compatibility runner can invoke this same pinned helper with its
+explicitly selected Roc compiler inside a fresh managed cache. That mode runs
+official `roc unbundle` followed by the same full-file checks, separate from
+the compiler-free bootstrap used by privileged controllers; controller setup
+never picks an ambient `roc` or floating compiler.
 
 === Blueprint caches and task execution
 
-The default executable cache is separate from the artifact store. Its exact key
-includes release, system and reviewed digest. The installer copies bounded
-regular bytes into a private file, hashes that copy and exposes an executable
-only on a match. Corrupt regular bytes cause a fresh verified download; symlink
-and nonregular cache entries are rejected. A cache hit never replaces hash
-admission. Cache visibility does not establish provenance, and no moving release
-lookup is needed to reuse the pinned executable.
+The default executable cache is separate from the artifact store and keyed by
+release, system and reviewed digest. The installer copies bounded regular bytes
+into a private file, hashes that copy and exposes the executable only on a
+match. Corrupt regular files fall back to a fresh verified download; symlinks
+and nonregular entries fail immediately. A cache hit never bypasses hash
+verification, and reusing a pinned executable requires no moving release
+lookup.
 
 Optional artifact caching restores only `v1/artifacts`, never extracted trees or
-temporary task links. Keys separate logical tool subsets and include the lock,
-installer/registry identity, Blueprint release, system and workflow. Blueprint
-checks restored artifact bytes against their content identity and locked length
-before use. Corrupt artifacts and their derived trees are discarded and refetched;
-a mismatching download is not usable. Derived trees are rebuilt on a fresh
-runner rather than trusted from a cache. GitHub cache-hit status is not admission.
-Roc's package cache is separate and is not included by this action.
+temporary task links. Cache keys separate logical tool subsets and include the
+lock, installer/registry identity, Blueprint release, system and workflow.
+Blueprint checks restored artifact bytes against their content identity and
+locked length before use, discarding and refetching corrupt artifacts while
+rebuilding derived trees fresh on every runner. GitHub's cache-hit flag is
+never treated as admission, and Roc's package cache is excluded from this
+action.
 
-`actions/blueprint-tool` runs a repository task and therefore belongs only in
-read-only build jobs. The task resolves a temporary program link before its
-lifetime ends; the action reports the actual file identity and can measure calls
-through an optional host-side wrapper. It does not independently authenticate a
-program merely because a task printed its path. The repository's reviewed Fetch
-recipe and lock, plus Blueprint's verification during provisioning, supply that
-admission. Privileged controllers never evaluate candidate Blueprint files or
-consume candidate executable caches.
+`actions/blueprint-tool` runs a repository task and belongs only in read-only
+build jobs. The task resolves a temporary program link before its lifetime
+ends; the action reports the underlying file identity and can measure calls
+through an optional host wrapper. Printing a path from a task never
+authenticates a program; admission comes from the repository's reviewed `Fetch`
+recipe, lock and Blueprint's provisioning verification. Privileged controllers
+never evaluate candidate Blueprint files or consume candidate executable caches.
 
-The setup action takes no token as an input. When requested, the Nix installer
-can configure Nix with the job's default token. The report/publisher actions
-retain their explicit token-clearing checks described above. An optional cache
-requiring `id-token: write` must remain an explicit caller choice; the artifact
-cache here requires no such token permission. See
+The setup action takes no token input. When `install-nix` is requested, the Nix
+installer may configure Nix with the job's default token; privileged report and
+publish actions keep their token-clearing checks above. Any cache requiring
+`id-token: write` stays an explicit caller opt-in, and this action's artifact
+cache needs none. See
 xref:pure-package.adoc#adopt-a-pure-package-without-nix[the complete Roc package adoption guide].
 
 == SBOM sidecars and supplier documents
 
 `actions/sbom-sidecars` and `actions/fetch-dependency-sboms` evaluate repository
-configuration and run only in jobs with `contents: read`. The action revision
-fixes reviewed SBOM tool records; native binaries are admitted by SHA-256 and
-app bundles by their content hash and required compiler.
+configuration and run only in `contents: read` jobs. The action revision pins
+reviewed SBOM tool records: native binaries are admitted by SHA-256 and app
+bundles by content hash and required compiler.
 
-Supplier fetching uses HTTPS with a 1 MiB document bound. A recorded document
-must retain its digest and describe the locked artifact. Changed or missing
-bytes fail, and stale opt-outs require review. A document digest establishes
-which bytes were reviewed, not who authored them.
+Supplier fetching uses HTTPS with a 1 MiB document cap. Each recorded document
+must keep its reviewed digest and describe the locked artifact; changed or
+missing bytes fail, and stale opt-outs require review. A digest fixes which
+bytes were reviewed without proving who authored them.
 
 The shared package publish job rechecks the transferred envelope, Blueprint
 manifests and sidecar subject identities before attestation. Expected source,
-run and producing attempt come from workflow context and build outputs;
-publication retries retain the producer identity. The controller reads bounded
-regular files and executes no candidate code or Blueprint tool.
+run and producing attempt come from workflow context and build outputs, so
+publication retries retain the original producer identity. The controller reads
+bounded regular files and runs no candidate code or Blueprint tool.
 
-Tests transfer generated source/native records and reject wrong identities,
-changed bytes and unsafe paths. This establishes final-byte consistency, not
-composition completeness or provenance of producer claims. The
-xref:software-bill-of-materials.adoc#publish-and-consume-software-bills-of-materials[SBOM chapter]
+Tests transfer generated source and native records and reject wrong identities,
+changed bytes and unsafe paths. That verifies final-byte consistency, while
+composition completeness and upstream claim accuracy remain separate reviews.
+The xref:software-bill-of-materials.adoc#publish-and-consume-software-bills-of-materials[SBOM chapter]
 owns generation, coverage and supplier-admission guidance.
 
 == Documentation deployment
 
 Renderer compilation, source conversion and execution run with `contents: read`.
 The executable cache is keyed by target, compiler, source and dependency/font
-pins; restored binaries still undergo native acceptance tests. The deploy job
-holds `pages: write` and `id-token: write`, runs only on the default branch, and
-deploys the uploaded Pages artifact. It checks out no source, executes no
-renderer and restores no candidate executable cache. A pull request can build
-the site and cannot deploy it.
+pins, and restored binaries still undergo native acceptance tests. The deploy
+job holds `pages: write` and `id-token: write`, runs only on the default
+branch, and deploys the uploaded Pages artifact. It checks out no source, runs
+no renderer and restores no candidate executable cache; pull requests build the
+site without deploying it.
+
+Read-only `actions/restore-release-docs` restores published release-document ZIP
+archives beneath a fresh destination alongside optional working-tree docs. It
+reads each release's metadata at most once per repository and tag, refuses
+legacy releases lacking an API SHA-256 digest unless the caller supplies a
+reviewed `sha256`, downloads archives anonymously over HTTPS only and verifies
+exact byte length and SHA-256 before opening any ZIP. Before publishing
+atomically from a private sibling staging directory, it rejects path escapes,
+reserved or trailing-dot Windows names, case-insensitive aliases, duplicates,
+symlinks, special files, file/directory or mount collisions, missing landing
+pages and extraction-limit violations. It never executes archived content or
+repository scripts.
 
 == Downstream status inventory
 
-The README's downstream version inventory is also built in the read-only
-Documentation job. `scripts/downstream_status.roc` makes only GET requests,
-reads immutable default-branch workflow and composite-action source as text,
-and emits JSON badge data and an escaped HTML report into the Pages artifact.
-It executes no downstream code. The daily schedule uses the same separate
-deployment job and permissions as other documentation builds. Publication does
-not commit to this repository or update a consumer. Unknown API evidence and
-incomplete trees never establish that a consumer is current.
+The README's downstream version inventory is built in the read-only
+Documentation job. `scripts/downstream_status.roc` issues only `GET` requests,
+reads immutable default-branch workflow and composite-action files as text, and
+emits JSON badge data plus an escaped HTML report into the Pages artifact
+without executing downstream code. Daily scheduled runs use the same separate
+deploy job and permissions as manual or push builds. Publication never commits
+to this repository or modifies a consumer, and unknown API responses or
+incomplete trees never mark a consumer current.
 
 Compatibility evidence requires an eligible latest-pair run of the pinned
-shared nightly workflow. The dashboard verifies its immutable caller revision,
+shared nightly workflow. The dashboard verifies the immutable caller revision,
 aggregate-job origin, complete current-attempt inventory and pass freshness.
 The xref:nightly-compatibility.adoc#read-the-downstream-dashboard[dashboard contract]
 defines eligible scheduled/manual runs and stale results.
 
 == Shared release-compatibility runner
 
-Selection, testing and aggregation have only `contents: read`. Selection fixes
-one release/compiler pair; each target verifies the selected archive's identity,
-size and SHA-256, then rejects unsafe paths, aliases, special files and resource
-limit violations before extraction. Archived examples and native prerequisites
-run only in the read-only test job. Prerequisites require schedule/manual
-execution on the actual default branch and a checkout matching the event SHA.
-Checkout credentials are disabled and child token variables are cleared.
-GitHub resolves nested actions during runner setup, before step conditions.
-The workflow puts the pinned Kai installer in a test job gated by the
-caller's `install-kai` input, so the default job can keep a narrower action
-allowlist. Both test jobs share the checkout, suite and evidence steps.
-Aggregation takes the result of the selected test job.
+Selection, testing and aggregation run with `contents: read`. Selection fixes
+one release/compiler pair; each target verifies the selected archive's
+identity, size and SHA-256, then rejects unsafe paths, aliases, special files
+and resource-limit violations before extraction. The action's native bootstrap
+compiles the pinned compatibility runner with bounded retries (up to 3 attempts
+with 1 s and 3 s backoff) strictly on explicit Roc package download failures,
+then moves the tooling compiler out of `PATH` before consumer code runs.
 
-The runner bounds child execution and output, cleans up descendants, preserves
-successful and failed diagnostics, and escapes workflow commands in console
-output. Tests cover archive admission, interruptions and actual native targets.
-Allowed compiler switches and suite fields are defined in the
+Archived examples and native prerequisites run only in the read-only test job.
+Prerequisites require a scheduled or manual run on the actual default branch
+with a checkout matching the event SHA; checkout credentials are disabled and
+child token variables are cleared. Because GitHub resolves nested actions
+during runner setup before evaluating step conditions, the workflow isolates
+the pinned Kai installer in a separate test job gated by `install-kai`, keeping
+the default job's action allowlist narrow. Both test jobs run the same
+checkout, suite and evidence steps, and aggregation consumes the selected job's
+result.
+
+The runner bounds child execution and output, terminates descendant process
+trees, keeps both passing and failing diagnostics, and escapes workflow
+commands in console logs. Tests cover archive admission, interruptions and real
+native targets. Allowed compiler switches and suite fields live in the
 xref:nightly-compatibility.adoc#publish-the-suite-contract[suite contract].
 
 Aggregation checks every declared target's source/compiler identity, counts and
-run attempt as inert JSON. A single matrix output cannot establish a complete
-pass. Reporting holds only `issues: write`, checks out nothing and receives a
+run attempt as inert JSON; a single matrix job never counts as a complete pass.
+Reporting holds only `issues: write`, checks out nothing and receives a
 constrained outcome and selected tags, never archive-generated diagnostic text.
-Complete passes can close the issue; known failures can open/update it. A
-package fetch that still fails after bounded retries cannot by itself change
-the issue. Unknown,
-missing, skipped or interrupted work cannot close it, and override probes do not
-modify the latest-pair tracking issue. The runner has no pin-update, PR, merge,
-dispatch, release or deployment authority.
+Complete passes can close the tracking issue and known failures can open or
+update it. A package fetch that still fails after bounded retries cannot alter
+the issue; unknown, missing, skipped or interrupted work cannot close it, and
+override probes never touch the latest-pair issue. The runner holds no
+pin-update, PR, merge, dispatch, release or deployment authority.
 
 == Linker-input release publisher
 
-The pull-request linker-input publisher is a separate controller action for inert,
-fully declared files produced by a caller's unprivileged build jobs. A privileged
-consumer workflow invokes the controller at an exact reviewed SHA. Caller source
-is never checked out, imported, sourced, or executed in its privileged job.
-Publication requires manual dispatch on the caller's live default-branch
-commit. The controller validates the complete regular-file set and content
-identities, verifies the producer's attestations, refuses mismatched existing
-tags/releases, re-downloads and hashes the complete draft asset inventory, and requires immutable-release
-enforcement after publication. See
+`actions/publish-build-inputs` is a separate controller for inert, fully
+declared native archives produced by a caller's unprivileged build jobs. A
+privileged consumer workflow invokes it at an exact reviewed SHA without
+checking out, importing, sourcing or executing caller code. Publication
+requires manual dispatch on the caller's live default-branch commit. The
+controller validates every regular file and content identity, verifies producer
+attestations, refuses mismatched existing tags or releases, re-downloads and
+hashes the complete draft asset set, and requires immutable-release enforcement
+after publication.
+
+For schema 3 manifests, the publisher also admits per-target artifact-bound
+SBOM sidecars (`spdx-3.0.1`, `spdx-2.3`, `cyclonedx-1.7` and optional
+`sbom-manifest`). Each sidecar is read as a bounded, unaliased regular UTF-8
+JSON file whose filename, size, SHA-256 and embedded subject identity must
+match the exact final target archive before upload and lock publication.
+
+Downstream build jobs consume the published lock through the read-only
+`actions/fetch-build-inputs` action (supporting schema 1, 2 and 3 locks as well
+as unpublished local `.tar` candidate archives). It downloads locked `.tar`
+archives anonymously over HTTPS only, verifies exact byte length and SHA-256 on
+every cold download and warm cache reuse, rejects unsafe tar entries,
+duplicates, case-insensitive aliases and reserved Windows names, and stages
+regular files atomically beneath a fresh destination without running candidate
+code or calling remote attestation services. See
 xref:linker-input-releases.adoc#trusted-publisher-contract[Trusted publisher contract]
-for the caller contract.
+for the full caller contract.
 
 == Released artifact verification
 
 Consumers use reviewed content hashes as the runtime identity of released
 binary inputs. Routine CI verifies downloaded and cached bytes locally before
-extraction or execution. It must not depend on a remote signing, transparency,
-or attestation service when a reviewed hash is available. Provenance
-attestations are verified when a new release or lock is adopted, during an
+extraction or execution and never relies on a remote signing, transparency or
+attestation service when a reviewed hash is available. Provenance attestations
+(including `tools-<version>.provenance.jsonl` exported and verified by
+`release-tools.yml`) are checked when adopting a new release or lock, during an
 explicit audit, or by a downstream verifier. See
-xref:artifact-verification.adoc#separate-admission-from-routine-use[Verify released artifacts] for the complete
-admission and consumption policy.
+xref:artifact-verification.adoc#separate-admission-from-routine-use[Verify released artifacts]
+for the complete admission and consumption policy.
