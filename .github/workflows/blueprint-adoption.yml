@@ -1,11 +1,20 @@
 name: Blueprint adoption
 on:
   pull_request:
-  push:
-    branches: [main]
+    paths:
+      - '.github/workflows/blueprint-adoption.yml'
+      - 'actions/setup-blueprint/**'
+      - 'actions/setup-roc-nightly/**'
+      - 'examples/pure-package/**'
+      - 'tests/check_blueprint_adoption.py'
+  schedule:
+    - cron: '5 4 * * 1'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   cold:
     name: Cold ${{ matrix.workload }} artifacts

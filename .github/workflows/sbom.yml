@@ -1,0 +1,187 @@
+name: SBOM
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/sbom.yml'
+      - 'actions/fetch-dependency-sboms/**'
+      - 'actions/sbom-sidecars/**'
+      - 'actions/setup-blueprint/**'
+      - 'actions/setup-roc-nightly/**'
+      - 'examples/sbom-chain/**'
+      - 'tests/actions/**'
+      - 'tests/check_released_sbom_tool.py'
+      - 'tests/check_sbom_chain.py'
+  schedule:
+    - cron: '47 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  # Each job checks every admitted Blueprint version on one runner. Setting up
+  # a runner costs more than the check, so versions are not matrix entries.
+  sbom-released-tool:
+    name: Released SBOM tool contract (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A consumer that pins a supplier's release file by its published SHA-256;
+      # the supplier, roc-blueprint 0.7.0, publishes sidecars beside that file.
+      - name: Exercise every admitted native tool and its reviewed release fixtures
+        shell: bash
+        env:
+          PYTHON_COMMAND: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+        run: |
+          failed=()
+          for version in 0.11.0 0.12.0 0.13.0 0.15.0-rc.1 0.15.0 0.16.0; do
+            BLUEPRINT_VERSION="$version" "$PYTHON_COMMAND" tests/check_released_sbom_tool.py || failed+=("$version")
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::Released SBOM tool contract failed for Blueprint ${failed[*]}"
+            exit 1
+          fi
+
+  sbom-source-tool:
+    name: Released source SBOM contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A consumer that pins a supplier's release file by its published SHA-256;
+      # the supplier, roc-blueprint 0.7.0, publishes sidecars beside that file.
+      - id: roc-0
+        if: ${{ !cancelled() }}
+        uses: ./actions/setup-roc-nightly
+        with:
+          nightly-tag: nightly-2026-10-28-bad769b
+      - name: Blueprint 0.11.0
+        if: ${{ !cancelled() && steps.roc-0.outcome == 'success' }}
+        env:
+          BLUEPRINT_VERSION: 0.11.0
+          ROC: ${{ steps.roc-0.outputs.roc }}
+        run: python3 tests/check_released_sbom_tool.py --source --roc-binary "$ROC"
+      - id: roc-1
+        if: ${{ !cancelled() }}
+        uses: ./actions/setup-roc-nightly
+        with:
+          nightly-tag: nightly-2026-11-07-ad3a5d2
+      - name: Blueprint 0.12.0
+        if: ${{ !cancelled() && steps.roc-1.outcome == 'success' }}
+        env:
+          BLUEPRINT_VERSION: 0.12.0
+          ROC: ${{ steps.roc-1.outputs.roc }}
+        run: python3 tests/check_released_sbom_tool.py --source --roc-binary "$ROC"
+      - id: roc-2
+        if: ${{ !cancelled() }}
+        uses: ./actions/setup-roc-nightly
+        with:
+          nightly-tag: nightly-2026-11-10-f7d1f19
+      - name: Blueprint 0.13.0
+        if: ${{ !cancelled() && steps.roc-2.outcome == 'success' }}
+        env:
+          BLUEPRINT_VERSION: 0.13.0
+          ROC: ${{ steps.roc-2.outputs.roc }}
+        run: python3 tests/check_released_sbom_tool.py --source --roc-binary "$ROC"
+      - id: roc-3
+        if: ${{ !cancelled() }}
+        uses: ./actions/setup-roc-nightly
+        with:
+          nightly-tag: nightly-2026-11-24-ff5e544
+      - name: Blueprint 0.15.0-rc.1
+        if: ${{ !cancelled() && steps.roc-3.outcome == 'success' }}
+        env:
+          BLUEPRINT_VERSION: 0.15.0-rc.1
+          ROC: ${{ steps.roc-3.outputs.roc }}
+        run: python3 tests/check_released_sbom_tool.py --source --roc-binary "$ROC"
+      - id: roc-4
+        if: ${{ !cancelled() }}
+        uses: ./actions/setup-roc-nightly
+        with:
+          nightly-tag: nightly-2026-12-09-43f9ac8
+      - name: Blueprint 0.15.0
+        if: ${{ !cancelled() && steps.roc-4.outcome == 'success' }}
+        env:
+          BLUEPRINT_VERSION: 0.15.0
+          ROC: ${{ steps.roc-4.outputs.roc }}
+        run: python3 tests/check_released_sbom_tool.py --source --roc-binary "$ROC"
+      - id: roc-5
+        if: ${{ !cancelled() }}
+        uses: ./actions/setup-roc-nightly
+        with:
+          nightly-tag: 0.1.0
+      - name: Blueprint 0.16.0
+        if: ${{ !cancelled() && steps.roc-5.outcome == 'success' }}
+        env:
+          BLUEPRINT_VERSION: 0.16.0
+          ROC: ${{ steps.roc-5.outputs.roc }}
+        run: python3 tests/check_released_sbom_tool.py --source --roc-binary "$ROC"
+
+  sbom-actions:
+    name: SBOM sidecars and supplier chain (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, system: x86_64-linux }
+          - { runner: ubuntu-24.04-arm, system: aarch64-linux }
+          - { runner: macos-15, system: aarch64-darwin }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A consumer that pins a supplier's release file by its published SHA-256;
+      # the supplier, roc-blueprint 0.7.0, publishes sidecars beside that file.
+      - if: ${{ !cancelled() }}
+        uses: ./tests/actions/sbom-chain
+        with:
+          blueprint: 0.8.0
+          system: ${{ matrix.system }}
+      - if: ${{ !cancelled() }}
+        uses: ./tests/actions/sbom-chain
+        with:
+          blueprint: 0.11.0
+          system: ${{ matrix.system }}
+      - if: ${{ !cancelled() }}
+        uses: ./tests/actions/sbom-chain
+        with:
+          blueprint: 0.12.0
+          system: ${{ matrix.system }}
+      - if: ${{ !cancelled() }}
+        uses: ./tests/actions/sbom-chain
+        with:
+          blueprint: 0.13.0
+          system: ${{ matrix.system }}
+      - if: ${{ !cancelled() && matrix.system == 'x86_64-linux' }}
+        uses: ./tests/actions/sbom-chain
+        with:
+          blueprint: 0.15.0-rc.1
+          system: ${{ matrix.system }}
+      - if: ${{ !cancelled() && matrix.system == 'x86_64-linux' }}
+        uses: ./tests/actions/sbom-chain
+        with:
+          blueprint: 0.15.0
+          system: ${{ matrix.system }}
+      - if: ${{ !cancelled() && matrix.system == 'x86_64-linux' }}
+        uses: ./tests/actions/sbom-chain
+        with:
+          blueprint: 0.16.0
+          system: ${{ matrix.system }}

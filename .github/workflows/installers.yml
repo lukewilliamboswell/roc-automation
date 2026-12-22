@@ -1,0 +1,131 @@
+name: Installers
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/installers.yml'
+      - 'actions/setup-blueprint/**'
+      - 'actions/setup-kai/**'
+      - 'actions/setup-roc-nightly/**'
+      - 'tests/*blueprint_core*'
+      - 'tests/test_setup_blueprint.py'
+      - 'tests/fixtures/**'
+      - 'Blueprint.roc'
+      - 'Blueprint.lock'
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  setup-kai-action:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The runners Kai publishes a release archive for.
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: kai
+        uses: ./actions/setup-kai
+        with:
+          directory: tests/fixtures/kai
+          cache: 'false'
+      - name: Check that the installed kai is the release the Kaifile names
+        env:
+          VERSION: ${{ steps.kai.outputs.version }}
+          BINARY: ${{ steps.kai.outputs.binary }}
+        run: |
+          test "$VERSION" = 0.0.12
+          test "$(kai --version)" = "$VERSION"
+          test "$(command -v kai)" = "$BINARY"
+
+  setup-blueprint-action:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, nix: 'true', version: '' }
+          - { runner: ubuntu-24.04-arm, nix: 'true', version: '' }
+          - { runner: macos-15, nix: 'true', version: '' }
+          # Exercise the current admitted release on all five systems, and
+          # retain the older explicit-version installation contract.
+          - { runner: macos-15-intel, nix: 'false', version: '' }
+          - { runner: windows-2025, nix: 'false', version: '' }
+          - { runner: ubuntu-24.04, nix: 'false', version: 0.12.0 }
+          - { runner: windows-2025, nix: 'false', version: 0.12.0 }
+          - { runner: macos-15-intel, nix: 'false', version: 0.10.0 }
+          - { runner: windows-2025, nix: 'false', version: 0.10.0 }
+    runs-on: ${{ matrix.runner }}
+    env:
+      PYTHON_COMMAND: ${{ startsWith(matrix.runner, 'windows-') && 'python' || 'python3' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select private native Core test caches
+        run: |
+          "$PYTHON_COMMAND" - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
+              output.write("XDG_CACHE_HOME=" + str(root / "blueprint-core-action-cache") + "\n")
+              output.write("ROC_CACHE_DIR=" + str(root / "blueprint-core-action-ir") + "\n")
+          PY
+      - name: Exercise native Core admission and installer boundaries
+        if: matrix.version == ''
+        run: |
+          "$PYTHON_COMMAND" -m unittest discover -s tests -p test_blueprint_core_sources.py -v
+          "$PYTHON_COMMAND" -m unittest discover -s tests -p test_setup_blueprint.py -v
+      - id: blueprint
+        uses: ./actions/setup-blueprint
+        with:
+          # Check real configuration evaluation before installing any provider.
+          install-nix: 'false'
+          version: ${{ matrix.version }}
+      - name: Evaluate known Core with the installed native CLI before providers
+        if: matrix.version == '0.12.0'
+        env:
+          BLUEPRINT: ${{ steps.blueprint.outputs.blueprint-path }}
+          BLUEPRINT_SYSTEM: ${{ steps.blueprint.outputs.system }}
+          BLUEPRINT_VERSION: ${{ steps.blueprint.outputs.version }}
+        run: '"$PYTHON_COMMAND" tests/run_blueprint_core_smoke.py'
+      - name: Exercise requested provider installation after native Core evaluation
+        if: matrix.nix == 'true'
+        uses: ./actions/setup-blueprint
+        with:
+          install-nix: 'true'
+          version: ${{ matrix.version }}
+      - name: Check the installed command
+        env:
+          BLUEPRINT: ${{ steps.blueprint.outputs.blueprint-path }}
+          VERSION: ${{ steps.blueprint.outputs.version }}
+          NIX: ${{ matrix.nix }}
+        run: |
+          # The action took the release from Blueprint.roc or its input; the binary must agree.
+          test -n "$VERSION"
+          test "$(blueprint --version)" = "$VERSION"
+          # Git Bash spells the Windows path differently; the file must still be the one installed.
+          if [ "$RUNNER_OS" = Windows ]; then test -f "$BLUEPRINT"; else test "$(command -v blueprint)" = "$BLUEPRINT"; fi
+          if [ "$NIX" = true ]; then
+            nix --version
+            blueprint --help
+          fi
+      - name: Install the fixed compiler only after the compiler-free native checks
+        if: matrix.version == '0.12.0'
+        uses: ./actions/setup-roc-nightly
+        with:
+          nightly-tag: nightly-2026-11-07-ad3a5d2
+          cache: 'false'
+      - name: Exercise explicit trusted-compiler Core admission in fresh source and IR caches
+        if: matrix.version == '0.12.0'
+        run: '"$PYTHON_COMMAND" tests/run_blueprint_core_smoke.py --compiler-mode'

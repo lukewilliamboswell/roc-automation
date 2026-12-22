@@ -1,10 +1,19 @@
 name: Published consumer action smoke
 on:
   pull_request:
-  push:
-    branches: [main]
+    paths:
+      - '.github/workflows/compatibility-consumer-smoke.yml'
+      - 'actions/release-compatibility/**'
+      - 'actions/setup-blueprint/**'
+      - 'actions/setup-roc-nightly/**'
+      - 'scripts/**'
+  schedule:
+    - cron: '17 4 * * 1'
   workflow_dispatch:
 permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   consumer:
     name: Nested installer and published WASM-4 suite

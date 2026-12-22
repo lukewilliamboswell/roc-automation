@@ -10,10 +10,29 @@ on:
         required: true
         type: string
   pull_request:
+    paths:
+      - '.github/workflows/release-tools.yml'
+      - 'Blueprint.lock'
+      - 'Blueprint.roc'
+      - 'actions/build-roc-docs-tool/**'
+      - 'actions/publish-release/**'
+      - 'actions/release-compatibility/**'
+      - 'actions/setup-blueprint/**'
+      - 'actions/setup-roc-nightly/**'
+      - 'docs/releases/**'
+      - 'scripts/**'
+      - 'tests/fixtures/**'
+      - 'tests/test_build_docs.py'
+      - 'tests/test_compatibility_archive.py'
+      - 'tests/test_release_compatibility.py'
+      - 'tests/test_release_package_examples.py'
+      - 'tools/**'
+  schedule:
+    - cron: '59 3 * * 1'
 permissions: {}
 concurrency:
-  group: release-tools-${{ github.ref }}
-  cancel-in-progress: false
+  group: release-tools-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # Every asset is named roc-policy-<system>; Blueprint adds .exe on Windows.
   policy-build:
@@ -61,6 +80,13 @@ jobs:
         run: |
           set -euo pipefail
           roc tools/roc-policy/build.roc -- "$SYSTEM"
+      - name: Check binary behavior with its compiler
+        shell: bash
+        env:
+          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
+          ROC_POLICY_BINARY: ${{ github.workspace }}/dist/roc-policy-${{ matrix.system }}${{ runner.os == 'Windows' && '.exe' || '' }}
+          ROC_POLICY_TEST_COMPILER: ${{ steps.roc.outputs.roc }}
+        run: '"$PYTHON" tools/roc-policy/tests/test_cli.py -v'
       - name: Name the tested Windows executable as its release asset
         if: runner.os == 'Windows'
         shell: bash

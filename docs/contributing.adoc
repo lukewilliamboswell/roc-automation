@@ -11,6 +11,25 @@ you tested it. Report vulnerabilities privately as `SECURITY.md` describes.
 Commits must be signed, and every change lands on the default branch through a
 pull request.
 
+== Know which checks run
+
+`ci.yml`, CodeQL and the documentation build run on every pull request. The
+native suites in the other workflows run only when a pull request changes a file
+they use, as each workflow's `paths` filter lists. A weekly run of every suite
+catches changes in runners and downloads that no pull request shows. Start any
+workflow by hand to run it on a branch.
+
+When you change what a job uses, update its filter; `tests/test_ci_scope.py`
+fails if a filter misses a file. Never filter `ci.yml`: its jobs are required
+checks, and GitHub leaves a filtered required check pending.
+
+Add a supported version as another step on an existing runner. Add a matrix
+entry only for a different operating system or processor, because starting a
+runner usually takes longer than the check.
+
+Combine related changes in one pull request. The default branch requires each
+pull request to be up to date, so every merge makes the others run again.
+
 == Change the manual
 
 Manual chapters live as AsciiDoc files under `docs/`. Follow
@@ -207,7 +226,8 @@ exports `tools-<version>.provenance.jsonl` (checking Sigstore verification,
 exact subject digests, workflow, source SHA, run/attempt and hosted-runner
 policy), and passes those inert files to `actions/publish-release`.
 
-Pull requests run the build and native tests as a dry run (`0.0.1-dryrun`).
+Pull requests that change a tool, and a weekly run, perform the build and native
+tests as a dry run (`0.0.1-dryrun`).
 Before dispatching a real release, commit its notes at
 `docs/releases/tools-<version>.md`; remove that file once the published release
 owns the notes.

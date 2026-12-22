@@ -6,126 +6,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  release-compatibility:
-    name: Published release compatibility (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, macos-15, macos-15-intel, windows-2022, windows-2025]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    env:
-      PYTHON_COMMAND: ${{ startsWith(matrix.runner, 'windows-') && 'python' || 'python3' }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          # The wiring regression inspects the source at the workflow helper SHAs.
-          fetch-depth: 0
-      - uses: ./actions/setup-roc-nightly
-        with:
-          nightly-tag: 0.1.0
-      - id: build
-        name: Build the shared runner using its native action bootstrap
-        run: '"$PYTHON_COMMAND" actions/release-compatibility/bootstrap.py'
-      - name: Build the shared release utility with the same engine
-        env:
-          TOOLING_DIRECTORY: ${{ steps.build.outputs.directory }}
-        run: |
-          "$PYTHON_COMMAND" -c 'import os,pathlib,subprocess; root=pathlib.Path(os.environ["TOOLING_DIRECTORY"]); suffix=".exe" if os.name=="nt" else ""; subprocess.run([str(root/"tooling"/("roc"+suffix)),"build","scripts/release_package.roc","--output="+str(root/("release-package"+suffix))],check=True)'
-      - name: Exercise diagnostics, immutable archives, timeouts and process-tree cleanup
-        env:
-          ROC_COMPATIBILITY_BINARY: ${{ steps.build.outputs.directory }}/runner${{ runner.os == 'Windows' && '.exe' || '' }}
-          ROC_RELEASE_PACKAGE_BINARY: ${{ steps.build.outputs.directory }}/release-package${{ runner.os == 'Windows' && '.exe' || '' }}
-        run: |
-          "$PYTHON_COMMAND" -m unittest discover -s tests -p test_compatibility_archive.py -v
-          "$PYTHON_COMMAND" -m unittest discover -s tests -p test_release_compatibility.py -v
-          "$PYTHON_COMMAND" -m unittest discover -s tests -p test_release_package_examples.py -v
-          "$PYTHON_COMMAND" -m unittest discover -s tests -p test_compatibility_workflow.py -v
-          "$PYTHON_COMMAND" -m unittest discover -s tests -p test_compatibility_packaging.py -v
-      - name: Verify dashboard verdict origin using the native utility
-        if: runner.os != 'Windows'
-        env:
-          TOOLING_COMPILER: ${{ steps.build.outputs.directory }}/tooling/roc
-          ROC_DOWNSTREAM_STATUS_BINARY: ${{ runner.temp }}/downstream-status
-        run: |
-          "$TOOLING_COMPILER" build scripts/downstream_status.roc --output="$ROC_DOWNSTREAM_STATUS_BINARY"
-          "$PYTHON_COMMAND" -m unittest discover -s tests -p test_downstream_status.py -v
-      - uses: ./actions/setup-roc-nightly
-        if: runner.os == 'Windows'
-        with:
-          nightly-tag: nightly-2026-10-09-258ab27
-      - name: Build and execute a real Windows example with the fixed baseline compiler
-        if: runner.os == 'Windows'
-        env:
-          ROC_COMPATIBILITY_BINARY: ${{ steps.build.outputs.directory }}/runner.exe
-        run: '"$PYTHON_COMMAND" tests/run_compatibility_smoke.py'
-      - uses: ./actions/setup-roc-nightly
-        with:
-          nightly-tag: nightly-2026-10-20-7a8a800
-      - name: Check, build and execute a real published-platform example
-        if: runner.os != 'Windows'
-        env:
-          ROC_COMPATIBILITY_BINARY: ${{ steps.build.outputs.directory }}/runner${{ runner.os == 'Windows' && '.exe' || '' }}
-        run: '"$PYTHON_COMMAND" tests/run_compatibility_smoke.py'
-      - name: Verify the broken Windows nightly remains incompatible with diagnostics
-        if: runner.os == 'Windows'
-        env:
-          ROC_COMPATIBILITY_BINARY: ${{ steps.build.outputs.directory }}/runner.exe
-          ROC_COMPATIBILITY_SMOKE_EXPECTED: incompatible
-        run: '"$PYTHON_COMMAND" tests/run_compatibility_smoke.py'
-  fuzz-compatibility:
-    name: Published fuzz targets (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-22.04, macos-26]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: ./actions/setup-roc-nightly
-        with:
-          nightly-tag: 0.1.0
-      - id: build
-        name: Build the shared runner with its tooling compiler
-        run: python3 actions/release-compatibility/bootstrap.py
-      - uses: ./actions/setup-roc-nightly
-        with:
-          nightly-tag: nightly-2026-10-23-18478ff
-      - name: Verify replay, expected failure and one-second search
-        env:
-          ROC_COMPATIBILITY_BINARY: ${{ steps.build.outputs.directory }}/runner
-        run: python3 tests/run_fuzz_compatibility_smoke.py
-  downstream-runner:
-    name: Native downstream sweep regressions
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: ./actions/setup-roc-nightly
-        with:
-          nightly-tag: 0.1.0
-      - name: Check and build the downstream runner
-        run: |
-          roc fmt --check tools/downstream-regressions/main.roc
-          roc check tools/downstream-regressions/main.roc
-          roc build --opt=dev tools/downstream-regressions/main.roc --output="$RUNNER_TEMP/downstream-runner"
-      - name: Exercise the native engine with offline fixtures
-        env:
-          DOWNSTREAM_RUNNER: ${{ runner.temp }}/downstream-runner
-        run: |
-          python3 -m unittest discover -s tests -p test_downstream_regressions.py -v
-          python3 -m unittest discover -s tests -p test_downstream_runner.py -v
-
   controller-tests:
     runs-on: ubuntu-24.04
     steps:
@@ -139,471 +23,30 @@ jobs:
         run: |
           python3 -m unittest discover -s tools/roc-docs/tests -p test_prepare_docs.py -v
           python3 -m unittest discover -s tools/roc-docs/tests -p test_verify_prepared.py -v
-  documentation-action:
-    name: Documentation action (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.runner }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: renderer
-        uses: ./actions/build-roc-docs-tool
-      - id: docs
-        uses: ./actions/build-docs
-        with:
-          renderer-binary: ${{ steps.renderer.outputs.renderer-binary }}
-          docs-directory: tests/fixtures/docs-manual/docs
-          output-directory: .docs-test
-          pdf-filename: fixture.pdf
-          docs-version: test
-      - name: Check generated publication
-        env:
-          SITE: ${{ steps.docs.outputs.site-directory }}
-          PDF: ${{ steps.docs.outputs.pdf-path }}
-        run: |
-          test -s "$SITE/index.html"
-          test -s "$SITE/usage.html"
-          test -s "$SITE/example.json"
-          test -s "$SITE/fixture.pdf"
-          test -s "$PDF"
-          grep -q 'data-lang="roc"' "$SITE/usage.html"
-          grep -q 'images/diagram-' "$SITE/index.html"
-  setup-kai-action:
-    strategy:
-      fail-fast: false
-      matrix:
-        # The runners Kai publishes a release archive for.
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: kai
-        uses: ./actions/setup-kai
-        with:
-          directory: tests/fixtures/kai
-          cache: 'false'
-      - name: Check that the installed kai is the release the Kaifile names
-        env:
-          VERSION: ${{ steps.kai.outputs.version }}
-          BINARY: ${{ steps.kai.outputs.binary }}
-        run: |
-          test "$VERSION" = 0.0.12
-          test "$(kai --version)" = "$VERSION"
-          test "$(command -v kai)" = "$BINARY"
-  setup-blueprint-action:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, nix: 'true', version: '' }
-          - { runner: ubuntu-24.04-arm, nix: 'true', version: '' }
-          - { runner: macos-15, nix: 'true', version: '' }
-          # Exercise the current admitted release on all five systems, and
-          # retain the older explicit-version installation contract.
-          - { runner: macos-15-intel, nix: 'false', version: '' }
-          - { runner: windows-2025, nix: 'false', version: '' }
-          - { runner: ubuntu-24.04, nix: 'false', version: 0.12.0 }
-          - { runner: windows-2025, nix: 'false', version: 0.12.0 }
-          - { runner: macos-15-intel, nix: 'false', version: 0.10.0 }
-          - { runner: windows-2025, nix: 'false', version: 0.10.0 }
-    runs-on: ${{ matrix.runner }}
-    env:
-      PYTHON_COMMAND: ${{ startsWith(matrix.runner, 'windows-') && 'python' || 'python3' }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Select private native Core test caches
-        run: |
-          "$PYTHON_COMMAND" - <<'PY'
-          import os
-          from pathlib import Path
-          root = Path(os.environ["RUNNER_TEMP"])
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
-              output.write("XDG_CACHE_HOME=" + str(root / "blueprint-core-action-cache") + "\n")
-              output.write("ROC_CACHE_DIR=" + str(root / "blueprint-core-action-ir") + "\n")
-          PY
-      - name: Exercise native Core admission and installer boundaries
-        if: matrix.version == ''
-        run: |
-          "$PYTHON_COMMAND" -m unittest discover -s tests -p test_blueprint_core_sources.py -v
-          "$PYTHON_COMMAND" -m unittest discover -s tests -p test_setup_blueprint.py -v
-      - id: blueprint
-        uses: ./actions/setup-blueprint
-        with:
-          # Check real configuration evaluation before installing any provider.
-          install-nix: 'false'
-          version: ${{ matrix.version }}
-      - name: Evaluate known Core with the installed native CLI before providers
-        if: matrix.version == '0.12.0'
-        env:
-          BLUEPRINT: ${{ steps.blueprint.outputs.blueprint-path }}
-          BLUEPRINT_SYSTEM: ${{ steps.blueprint.outputs.system }}
-          BLUEPRINT_VERSION: ${{ steps.blueprint.outputs.version }}
-        run: '"$PYTHON_COMMAND" tests/run_blueprint_core_smoke.py'
-      - name: Exercise requested provider installation after native Core evaluation
-        if: matrix.nix == 'true'
-        uses: ./actions/setup-blueprint
-        with:
-          install-nix: 'true'
-          version: ${{ matrix.version }}
-      - name: Check the installed command
-        env:
-          BLUEPRINT: ${{ steps.blueprint.outputs.blueprint-path }}
-          VERSION: ${{ steps.blueprint.outputs.version }}
-          NIX: ${{ matrix.nix }}
-        run: |
-          # The action took the release from Blueprint.roc or its input; the binary must agree.
-          test -n "$VERSION"
-          test "$(blueprint --version)" = "$VERSION"
-          # Git Bash spells the Windows path differently; the file must still be the one installed.
-          if [ "$RUNNER_OS" = Windows ]; then test -f "$BLUEPRINT"; else test "$(command -v blueprint)" = "$BLUEPRINT"; fi
-          if [ "$NIX" = true ]; then
-            nix --version
-            blueprint --help
-          fi
-      - name: Install the fixed compiler only after the compiler-free native checks
-        if: matrix.version == '0.12.0'
-        uses: ./actions/setup-roc-nightly
-        with:
-          nightly-tag: nightly-2026-11-07-ad3a5d2
-          cache: 'false'
-      - name: Exercise explicit trusted-compiler Core admission in fresh source and IR caches
-        if: matrix.version == '0.12.0'
-        run: '"$PYTHON_COMMAND" tests/run_blueprint_core_smoke.py --compiler-mode'
-  nightly-report-action:
+
+  workflow-lint:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      issues: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The action runs its Roc script from source: it installs Nix and the
-      # verified blueprint, then runs the nightly-report task of this checkout.
-      # A pass with no tracking issue only lists issues, so it needs no write access.
-      - id: report
-        uses: ./actions/nightly-report
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          outcome: success
-          nightly-tag: nightly-ci-probe
-          release-tag: 0.0.0
-          title: nightly-report CI probe, never opened
-      - name: Check that nothing was done
-        env:
-          ACTION: ${{ steps.report.outputs.action }}
-          ISSUE: ${{ steps.report.outputs.issue-number }}
+          go-version: stable
+          cache: false
+      - name: Lint workflow contracts
         run: |
-          test "$ACTION" = none
-          test -z "$ISSUE"
-  build-runner:
-    name: Check the native Roc build runner (${{ matrix.runner }})
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    env:
-      ROC_BUILD_RUNNER_BINARY: ${{ github.workspace }}/roc-build-runner-ci
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./actions/setup-roc-nightly
-        with:
-          nightly-tag: 0.1.0
-      - name: Check the versioned source contract
-        run: roc fmt --check tools/roc-build-runner
-      - name: Run portable contract tests
-        run: roc test tools/roc-build-runner/main.roc
-      - name: Compile the standalone native executable
-        run: roc build tools/roc-build-runner/main.roc --output="$ROC_BUILD_RUNNER_BINARY"
-      - name: Check native refusals without a sandbox
-        run: python3 tools/roc-build-runner/tests/test_cli.py -v
-
-  sbom-released-tool:
-    name: Released SBOM tool contract (${{ matrix.runner }}, Blueprint ${{ matrix.blueprint }})
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
-        blueprint: [0.11.0, 0.12.0, 0.13.0, 0.15.0-rc.1, 0.15.0, 0.16.0]
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Exercise the admitted native tool and its reviewed release fixtures
-        shell: bash
-        env:
-          BLUEPRINT_VERSION: ${{ matrix.blueprint }}
-        run: '"${{ runner.os == ''Windows'' && ''python'' || ''python3'' }}" tests/check_released_sbom_tool.py'
-
-  sbom-source-tool:
-    name: Released source SBOM contract (Blueprint ${{ matrix.blueprint }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { blueprint: 0.11.0, compiler: nightly-2026-10-28-bad769b }
-          - { blueprint: 0.12.0, compiler: nightly-2026-11-07-ad3a5d2 }
-          - { blueprint: 0.13.0, compiler: nightly-2026-11-10-f7d1f19 }
-          - { blueprint: 0.15.0-rc.1, compiler: nightly-2026-11-24-ff5e544 }
-          - { blueprint: 0.15.0, compiler: nightly-2026-12-09-43f9ac8 }
-          - { blueprint: 0.16.0, compiler: 0.1.0 }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./actions/setup-roc-nightly
-        with:
-          nightly-tag: ${{ matrix.compiler }}
-      - name: Exercise the released source app and trailing format flags
-        env:
-          BLUEPRINT_VERSION: ${{ matrix.blueprint }}
-        run: python3 tests/check_released_sbom_tool.py --source
-
-  sbom-actions:
-    name: SBOM sidecars and supplier chain (${{ matrix.system }}, Blueprint ${{ matrix.blueprint }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, system: x86_64-linux, blueprint: 0.8.0 }
-          - { runner: ubuntu-24.04, system: x86_64-linux, blueprint: 0.11.0 }
-          - { runner: ubuntu-24.04, system: x86_64-linux, blueprint: 0.12.0 }
-          - { runner: ubuntu-24.04, system: x86_64-linux, blueprint: 0.13.0 }
-          - { runner: ubuntu-24.04, system: x86_64-linux, blueprint: 0.15.0-rc.1 }
-          - { runner: ubuntu-24.04, system: x86_64-linux, blueprint: 0.15.0 }
-          - { runner: ubuntu-24.04, system: x86_64-linux, blueprint: 0.16.0 }
-          - { runner: ubuntu-24.04-arm, system: aarch64-linux, blueprint: 0.8.0 }
-          - { runner: ubuntu-24.04-arm, system: aarch64-linux, blueprint: 0.11.0 }
-          - { runner: ubuntu-24.04-arm, system: aarch64-linux, blueprint: 0.12.0 }
-          - { runner: ubuntu-24.04-arm, system: aarch64-linux, blueprint: 0.13.0 }
-          - { runner: macos-15, system: aarch64-darwin, blueprint: 0.8.0 }
-          - { runner: macos-15, system: aarch64-darwin, blueprint: 0.11.0 }
-          - { runner: macos-15, system: aarch64-darwin, blueprint: 0.12.0 }
-          - { runner: macos-15, system: aarch64-darwin, blueprint: 0.13.0 }
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # A consumer that pins a supplier's release file by its published SHA-256;
-      # the supplier, roc-blueprint 0.7.0, publishes sidecars beside that file.
-      - name: Use the consumer fixture
-        env:
-          BLUEPRINT_VERSION: ${{ matrix.blueprint }}
-        run: |
-          cp examples/sbom-chain/Blueprint.roc examples/sbom-chain/Blueprint.lock .
-          cp -R examples/sbom-chain/package examples/sbom-chain/app examples/sbom-chain/sbom .
-          python3 - <<'PY_FIXTURE'
-          import os
-          from pathlib import Path
-          path = Path("Blueprint.roc")
-          current = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.8.0/FbJymjYdCxx9vqMcau7r4tQfeAbnVGqqJoYrLGqPCqKu.tar.zst"
-          platforms = {
-              "0.8.0": current,
-              "0.11.0": "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.11.0/EuSPs8vc71qJNFg29YzegvVRL1bR9pKqUYDHFiSCPTQ1.tar.zst",
-              "0.12.0": "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.12.0/GSb71LxYHqLohZz8jMfawWEwQcyev9ZdVC26sfsDwfq8.tar.zst",
-              "0.13.0": "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.13.0/DBtzmMfrSgt6nCGVAcZYCVPxWbhpqw3MXpm6sdQzMn4v.tar.zst",
-              "0.15.0-rc.1": "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0-rc.1/FwWWY6PczB7QsUoWKgaLTuBGGajLjfA4MhaLD36sJxrN.tar.zst",
-              "0.15.0": "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/5giAmGTfXJEHeG1gewGLv1fCGsF8cWowLJLkk7qij9di.tar.zst",
-              "0.16.0": "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/AaHvGQD7YiPWwCoFP2yodtMvyXCX7paXPngb6gCFCtG3.tar.zst",
-          }
-          source = path.read_text()
-          assert source.count(current) == 1
-          path.write_text(source.replace(current, platforms[os.environ["BLUEPRINT_VERSION"]]))
-          PY_FIXTURE
-      - uses: ./actions/setup-blueprint
-      # The SBOM tool bundle runs on the exact Roc release its Blueprint release records.
-      - uses: ./actions/setup-roc-nightly
-        with:
-          nightly-tag: nightly-2026-10-21-5349569
-      - id: bundle
-        name: Build the release file
-        run: |
-          mkdir dist
-          roc bundle package/main.roc --output-dir dist
-          echo "file=$(ls dist/*.tar.zst)" >> "$GITHUB_OUTPUT"
-      - id: fetch
-        uses: ./actions/fetch-dependency-sboms
-        with:
-          target: source
-      - id: sidecars
-        uses: ./actions/sbom-sidecars
-        with:
-          files: ${{ steps.bundle.outputs.file }}
-          version: 0.1.0
-          target: source
-          author: 'Organization: roc-automation contributors'
-          imports: sbom/imports.json
-          spdx-2-3: 'true'
-      - name: Check the supplier graph is bound into the attested asset set
-        env:
-          FETCHED: ${{ steps.fetch.outputs.fetched }}
-          MISSING: ${{ steps.fetch.outputs.missing }}
-          ASSETS: ${{ steps.sidecars.outputs.assets }}
-          DIGESTS: ${{ steps.sidecars.outputs.digests }}
-          FILE: ${{ steps.bundle.outputs.file }}
-        run: |
-          test "$FETCHED" = 1
-          test "$MISSING" = 0
-          test "$(printf '%s\n' "$ASSETS" | wc -l | tr -d ' ')" = 5
-          shasum -a 256 --check "$DIGESTS"
-          test -s "$FILE.sbom-manifest.json"
-          grep -q '#blueprint-core-sbom-Subject' "$FILE.spdx.json"
-          grep -q '"copiedTo"' "$FILE.spdx.json"
-      # A native executable is a second subject, bound per target with its own
-      # composition: it imports the supplier's bundle SBOM bound, and the
-      # fetched fixed compiler is a locked dependency whose publisher ships no
-      # SBOM, so a reviewed opt-out becomes a visible gap.
-      - name: Build the native executable
-        run: |
-          mkdir dist-native
-          roc build app/main.roc --output=dist-native/hello
-          dist-native/hello
-      - id: fetch-native
-        uses: ./actions/fetch-dependency-sboms
-        with:
-          target: ${{ matrix.system }}
-          composition: sbom/composition-${{ matrix.system }}.json
-          output: sbom/imports-${{ matrix.system }}.json
-      - id: sidecars-native
-        uses: ./actions/sbom-sidecars
-        with:
-          files: dist-native/hello
-          version: 0.1.0
-          target: ${{ matrix.system }}
-          author: 'Organization: roc-automation contributors'
-          composition: sbom/composition-${{ matrix.system }}.json
-          imports: sbom/imports-${{ matrix.system }}.json
-      - name: Check the native sidecars name their target and the compiler gap
-        env:
-          FETCHED: ${{ steps.fetch-native.outputs.fetched }}
-          MISSING: ${{ steps.fetch-native.outputs.missing }}
-          ASSETS: ${{ steps.sidecars-native.outputs.assets }}
-          DIGESTS: ${{ steps.sidecars-native.outputs.digests }}
-          EVIDENCE: ${{ steps.sidecars-native.outputs.evidence }}
-          SYSTEM: ${{ matrix.system }}
-          BLUEPRINT_VERSION: ${{ matrix.blueprint }}
-        run: |
-          test "$FETCHED" = 1
-          test "$MISSING" = 0
-          shasum -a 256 --check "$DIGESTS"
-          test -s dist-native/hello.sbom-manifest.json
-          grep -q "\"blueprint:target\",\"value\":\"$SYSTEM\"" dist-native/hello.cdx.json
-          grep -q 'sbom:roc-stable' dist-native/hello.spdx.json
-          grep -q '#blueprint-core-sbom-Subject' dist-native/hello.spdx.json
-          test "$(shasum -a 256 dist-native/hello | cut -d' ' -f1)" = "$(python3 -c 'import json;print(json.load(open("dist-native/hello.cdx.json"))["metadata"]["component"]["hashes"][0]["content"])')"
-          # The evidence envelope binds the same bytes to this commit and run.
-          python3 - "$EVIDENCE" "$SYSTEM" <<'PY'
-          import hashlib, json, os, sys
-          tool = json.load(open("actions/setup-blueprint/sbom-tools.json"))[os.environ["BLUEPRINT_VERSION"]]
-          expected_assets = 5 if "complete-manifest" in tool["features"] else 4
-          assert len(os.environ["ASSETS"].splitlines()) == expected_assets
-          envelope = json.load(open(sys.argv[1]))
-          assert envelope["format"] == "roc-automation-sbom-evidence-v1"
-          assert envelope["source"]["commit"] == os.environ["GITHUB_SHA"] and envelope["producer"]["run_id"] == os.environ["GITHUB_RUN_ID"]
-          [subject] = envelope["subjects"]
-          assert subject["target"] == sys.argv[2] and subject["sha256"] == hashlib.sha256(open(subject["path"], "rb").read()).hexdigest()
-          for sidecar in subject["sidecars"]:
-              assert sidecar["sha256"] == hashlib.sha256(open(sidecar["path"], "rb").read()).hexdigest() and sidecar["size"] == os.path.getsize(sidecar["path"])
-          assert sorted(gap["scope"] for gap in envelope["coverage"]) == ["import:blueprint-core-sbom", "native-closure", "sbom:roc-stable"], envelope["coverage"]
-          PY
-      - name: Provoke the refusals a maintainer must see
-        run: python3 tests/check_sbom_chain.py
-
-  # The shared release utility against the Roc package starter: the working
-  # tree's examples, then the bundle, archives and notes it would publish, then
-  # the archived examples against that exact bundle over a loopback address.
-  # The package compiler is fixed here because this tests the utility, not the
-  # starter's compatibility with the latest Roc release.
-  release-package:
-    name: Build and test a package release with the shared utility
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The utility is built here from source, as a tools release builds it;
-      # consumers fetch that release through Blueprint. The starter is tested
-      # with the same Roc version.
-      - uses: ./actions/setup-roc-nightly
-        with:
-          nightly-tag: 0.1.0
-      - id: tool
-        name: Build the release utility with the tooling compiler
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/tools"
-          roc build scripts/release_package.roc --output="$RUNNER_TEMP/tools/release-package"
-          echo "binary=$RUNNER_TEMP/tools/release-package" >> "$GITHUB_OUTPUT"
-      - name: Build and test the starter's release
-        working-directory: examples/pure-package
-        env:
-          TOOL: ${{ steps.tool.outputs.binary }}
-          RP_REPOSITORY: lukewilliamboswell/roc-package-example
-          RP_DIRECTORY: ${{ runner.temp }}/release-package
-        run: |
-          "$TOOL" test-examples
-          "$TOOL" build 0.0.1-dryrun
-          "$TOOL" test-archive
-          test -s dist/release-notes.md
-          # Two bundles: the package and the data package the directory example depends on.
-          bundles=(dist/roc-package-example-*.tar.zst)
-          test "${#bundles[@]}" = 2
-          compgen -G 'dist/roc-package-example-data-*.tar.zst' > /dev/null
-          grep -c 'releases/download/0.0.1-dryrun/roc-package-example-' dist/release-notes.md | grep -qx 2
-          unzip -Z1 dist/roc-package-example-examples-0.0.1-dryrun.zip | grep -qx 'roc-package-example-examples-0.0.1-dryrun/examples/hello.roc'
-          unzip -Z1 dist/roc-package-example-examples-0.0.1-dryrun.zip | grep -qx 'roc-package-example-examples-0.0.1-dryrun/examples/greet/Format.roc'
-          unzip -Z1 dist/roc-package-example-docs-0.0.1-dryrun.zip | grep -qx '0.0.1-dryrun/index.html'
-      - name: Refuse an archive whose examples were edited after testing
-        working-directory: examples/pure-package
-        env:
-          TOOL: ${{ steps.tool.outputs.binary }}
-          RP_REPOSITORY: lukewilliamboswell/roc-package-example
-          RP_DIRECTORY: ${{ runner.temp }}/release-package-tampered
-        run: |
-          mkdir -p "$RUNNER_TEMP/tampered/roc-package-example-examples-0.0.1-dryrun/examples"
-          cd "$RUNNER_TEMP/tampered"
-          unzip -q "$GITHUB_WORKSPACE/examples/pure-package/dist/roc-package-example-examples-0.0.1-dryrun.zip"
-          sed -i 's/Hello from a Roc package/edited/' roc-package-example-examples-0.0.1-dryrun/spec.json
-          rm "$GITHUB_WORKSPACE/examples/pure-package/dist/roc-package-example-examples-0.0.1-dryrun.zip"
-          zip -q -X -D -r "$GITHUB_WORKSPACE/examples/pure-package/dist/roc-package-example-examples-0.0.1-dryrun.zip" roc-package-example-examples-0.0.1-dryrun
-          cd "$GITHUB_WORKSPACE/examples/pure-package"
-          if "$TOOL" test-archive; then
-            echo '::error::an archive with changed expectations passed'
-            exit 1
-          fi
-          compgen -G "$RP_DIRECTORY/*-expected.json" > /dev/null
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          # actionlint 1.7 predates job.workflow_repository and job.workflow_sha,
+          # which the shared release workflow uses to check out its own commit.
+          ignore='property "workflow_(repository|sha)" is not defined in object type'
+          # This linter also predates GitHub.com's self-repository action syntax.
+          # Source-policy tests admit only these exact internal action paths;
+          # the consumer smoke executes the real nested references on GitHub.
+          actionlint -ignore "$ignore" -ignore 'specifying action "\$/actions/(release-compatibility|nightly-report|setup-kai)" in invalid format because ref is missing'
+          actionlint examples/pure-package/.github/workflows/ci.yml
+          actionlint examples/pure-package/.github/workflows/release.yml
+          actionlint examples/sbom-chain/.github/workflows/release.yml
 
   # The repository's own Roc scripts, on the pinned tooling compiler. This does
   # not ask GitHub about any repository's settings: that needs administration
@@ -630,26 +73,30 @@ jobs:
           printf 'corrupt compiler cache fixture' > "$archive"
           blueprint run compiler-version
           printf '%s  %s\n' "$digest" "$archive" | sha256sum --check
-  workflow-lint:
+
+  nightly-report-action:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      # The action runs its Roc script from source: it installs Nix and the
+      # verified blueprint, then runs the nightly-report task of this checkout.
+      # A pass with no tracking issue only lists issues, so it needs no write access.
+      - id: report
+        uses: ./actions/nightly-report
         with:
-          go-version: stable
-          cache: false
-      - name: Lint workflow contracts
+          outcome: success
+          nightly-tag: nightly-ci-probe
+          release-tag: 0.0.0
+          title: nightly-report CI probe, never opened
+      - name: Check that nothing was done
+        env:
+          ACTION: ${{ steps.report.outputs.action }}
+          ISSUE: ${{ steps.report.outputs.issue-number }}
         run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          # actionlint 1.7 predates job.workflow_repository and job.workflow_sha,
-          # which the shared release workflow uses to check out its own commit.
-          ignore='property "workflow_(repository|sha)" is not defined in object type'
-          # This linter also predates GitHub.com's self-repository action syntax.
-          # Source-policy tests admit only these exact internal action paths;
-          # the consumer smoke executes the real nested references on GitHub.
-          actionlint -ignore "$ignore" -ignore 'specifying action "\$/actions/(release-compatibility|nightly-report|setup-kai)" in invalid format because ref is missing'
-          actionlint examples/pure-package/.github/workflows/ci.yml
-          actionlint examples/pure-package/.github/workflows/release.yml
-          actionlint examples/sbom-chain/.github/workflows/release.yml
+          test "$ACTION" = none
+          test -z "$ISSUE"
