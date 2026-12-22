@@ -161,14 +161,15 @@ class PureTests(unittest.TestCase):
                                   ("0.12.0", "nightly-2026-11-07-ad3a5d2"),
                                   ("0.13.0", "nightly-2026-11-10-f7d1f19"),
                                   ("0.15.0-rc.1", "nightly-2026-11-24-ff5e544"),
-                                  ("0.15.0", "nightly-2026-12-09-43f9ac8")):
+                                  ("0.15.0", "nightly-2026-12-09-43f9ac8"),
+                                  ("0.16.0", "0.1.0")):
             with self.subTest(version=version):
                 current = sidecars.sbom_tool(version)
                 self.assertEqual(set(current["binaries"]), set(sidecars.setup_blueprint.SYSTEMS.values()))
                 self.assertEqual(current["compiler"], compiler)
                 self.assertEqual(current["profile"], "blueprint-spdx-3.0-v2")
                 self.assertEqual(current["source_invocation"], "roc-run-separator-v1" if version == "0.11.0" else "roc-run-direct-v1")
-        for version in ("0.13.0", "0.15.0-rc.1", "0.15.0"):
+        for version in ("0.13.0", "0.15.0-rc.1", "0.15.0", "0.16.0"):
             with self.subTest(version=version):
                 current = sidecars.sbom_tool(version)
                 self.assertEqual(current["payload_bytes"], 16 * sidecars.MAX_JSON_BYTES)
