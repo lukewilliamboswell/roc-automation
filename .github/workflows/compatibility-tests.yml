@@ -2,12 +2,12 @@ name: Release compatibility
 on:
   pull_request:
     paths:
-      - '.github/workflows/compatibility.yml'
-      - '.github/workflows/nightly-compatibility.yml'
+      - '.github/workflows/compatibility-tests.yml'
+      - '.github/workflows/release-compatibility.yml'
       - '.github/workflows/release-package.yml'
       - '.github/workflows/release-tools.yml'
       - 'actions/release-compatibility/**'
-      - 'actions/setup-roc-nightly/**'
+      - 'actions/setup-roc/**'
       - 'scripts/**'
       - 'tests/*compatibility*'
       - 'tests/test_downstream_status.py'
@@ -41,9 +41,9 @@ jobs:
           persist-credentials: false
           # The wiring regression inspects the source at the workflow helper SHAs.
           fetch-depth: 0
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
         with:
-          nightly-tag: 0.1.0
+          version: 0.1.0
       - id: build
         name: Build the shared runner using its native action bootstrap
         run: '"$PYTHON_COMMAND" actions/release-compatibility/bootstrap.py'
@@ -70,18 +70,18 @@ jobs:
         run: |
           "$TOOLING_COMPILER" build scripts/downstream_status.roc --output="$ROC_DOWNSTREAM_STATUS_BINARY"
           "$PYTHON_COMMAND" -m unittest discover -s tests -p test_downstream_status.py -v
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
         if: runner.os == 'Windows'
         with:
-          nightly-tag: nightly-2026-10-09-258ab27
+          version: nightly-2026-10-09-258ab27
       - name: Build and execute a real Windows example with the fixed baseline compiler
         if: runner.os == 'Windows'
         env:
           ROC_COMPATIBILITY_BINARY: ${{ steps.build.outputs.directory }}/runner.exe
         run: '"$PYTHON_COMMAND" tests/run_compatibility_smoke.py'
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
         with:
-          nightly-tag: nightly-2026-10-20-7a8a800
+          version: nightly-2026-10-20-7a8a800
       - name: Check, build and execute a real published-platform example
         if: runner.os != 'Windows'
         env:
@@ -106,15 +106,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
         with:
-          nightly-tag: 0.1.0
+          version: 0.1.0
       - id: build
         name: Build the shared runner with its tooling compiler
         run: python3 actions/release-compatibility/bootstrap.py
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
         with:
-          nightly-tag: nightly-2026-10-23-18478ff
+          version: nightly-2026-10-23-18478ff
       - name: Verify replay, expected failure and one-second search
         env:
           ROC_COMPATIBILITY_BINARY: ${{ steps.build.outputs.directory }}/runner

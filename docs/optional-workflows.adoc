@@ -157,14 +157,14 @@ That keeps targets building between campaigns. Sustained searches and their
 
 roc-fuzz's builtin targets exercise compiler-provided operations such as list
 sorting, strings and dictionaries. Run a bounded daily campaign against the
-latest Roc nightly, for example a ten-minute total search budget distributed
+latest versioned Roc release, for example a ten-minute total search budget distributed
 across the selected targets. New nightlies can change these operations without
 any change to roc-fuzz, so a daily campaign can find upstream regressions that
 PR smoke runs and published examples do not expose.
 
 Keep this as `fuzz.yml`, with its own status and failure artifacts. It tests
 the selected builtin targets and search configuration, while
-xref:nightly-compatibility.adoc#shared-published-release-compatibility[shared release compatibility]
+xref:release-compatibility.adoc#shared-published-release-compatibility[shared release compatibility]
 tests the immutable published product examples. Neither result substitutes for
 the other. Investigate a failure, minimize and preserve its reproducer, and
 report an upstream issue when the evidence points to Roc. Compiler-pin changes

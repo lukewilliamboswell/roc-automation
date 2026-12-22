@@ -43,7 +43,7 @@ jobs:
           # This linter also predates GitHub.com's self-repository action syntax.
           # Source-policy tests admit only these exact internal action paths;
           # the consumer smoke executes the real nested references on GitHub.
-          actionlint -ignore "$ignore" -ignore 'specifying action "\$/actions/(release-compatibility|nightly-report|setup-kai)" in invalid format because ref is missing'
+          actionlint -ignore "$ignore" -ignore 'specifying action "\$/actions/(release-compatibility|compatibility-report|setup-kai)" in invalid format because ref is missing'
           actionlint examples/pure-package/.github/workflows/ci.yml
           actionlint examples/pure-package/.github/workflows/release.yml
           actionlint examples/sbom-chain/.github/workflows/release.yml
@@ -74,7 +74,7 @@ jobs:
           blueprint run compiler-version
           printf '%s  %s\n' "$digest" "$archive" | sha256sum --check
 
-  nightly-report-action:
+  compatibility-report-action:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -84,15 +84,15 @@ jobs:
         with:
           persist-credentials: false
       # The action runs its Roc script from source: it installs Nix and the
-      # verified blueprint, then runs the nightly-report task of this checkout.
+      # verified blueprint, then runs the compatibility-report task of this checkout.
       # A pass with no tracking issue only lists issues, so it needs no write access.
       - id: report
-        uses: ./actions/nightly-report
+        uses: ./actions/compatibility-report
         with:
           outcome: success
-          nightly-tag: nightly-ci-probe
+          roc-version: roc-ci-probe
           release-tag: 0.0.0
-          title: nightly-report CI probe, never opened
+          title: compatibility-report CI probe, never opened
       - name: Check that nothing was done
         env:
           ACTION: ${{ steps.report.outputs.action }}

@@ -2,7 +2,7 @@ name: Set up a Roc compiler
 description: Install a roc-lang/nightlies or roc-lang/roc compiler whose archive matches the size and SHA-256 its release publishes, reusing verified archives from the Actions cache.
 
 inputs:
-  nightly-tag:
+  version:
     description: Exact roc-lang/nightlies tag (such as nightly-2026-11-18-a520eed) or roc-lang/roc release version (such as 0.1.0); empty installs the latest versioned release, and latest-nightly the latest nightly
     default: ''
   token:
@@ -36,10 +36,10 @@ runs:
       name: Read the compiler's published archive identity
       shell: bash
       env:
-        INPUT_NIGHTLY_TAG: ${{ inputs.nightly-tag }}
+        INPUT_VERSION: ${{ inputs.version }}
         INPUT_TOKEN: ${{ inputs.token }}
         INPUT_CACHE: ${{ inputs.cache }}
-        INSTALLER: ${{ github.action_path }}/setup_roc_nightly.py
+        INSTALLER: ${{ github.action_path }}/setup_roc.py
       run: '"${{ runner.os == ''Windows'' && ''python'' || ''python3'' }}" "$INSTALLER" --prepare'
 
     - id: restore
@@ -64,7 +64,7 @@ runs:
         SELECTED_DIRECTORY: ${{ steps.select.outputs.directory }}
         SELECTED_EXTENSION: ${{ steps.select.outputs.extension }}
         SELECTED_STORE: ${{ steps.select.outputs.store }}
-        INSTALLER: ${{ github.action_path }}/setup_roc_nightly.py
+        INSTALLER: ${{ github.action_path }}/setup_roc.py
       run: '"${{ runner.os == ''Windows'' && ''python'' || ''python3'' }}" "$INSTALLER"'
 
     # Saved here, straight after admission, rather than when the job ends, so

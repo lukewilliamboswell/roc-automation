@@ -14,7 +14,6 @@ BINARY = b"#!/bin/sh\necho blueprint\n"
 DIGEST = hashlib.sha256(BINARY).hexdigest()
 OTHER = "1" * 64
 KNOWN = {"0.4.0": {"x86_64-linux": DIGEST, "aarch64-darwin": DIGEST}}
-UNIX_SYSTEMS = {"x86_64-linux", "aarch64-linux", "aarch64-darwin"}
 PLATFORM = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/{}/4jmnCGtQeuXTJJYc1rPrnA1pQFPRqUecY5oau1te8cYn.tar.zst"
 
 
@@ -44,36 +43,14 @@ class SetupBlueprintTests(unittest.TestCase):
                 setup.system_for(*runner)
 
     def test_url_names_only_the_release_asset(self):
-        self.assertEqual(
-            setup.asset_url("0.4.0", "x86_64-linux"),
-            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.4.0/blueprint-x86_64-linux",
-        )
-        self.assertTrue(setup.asset_url("0.5.0-rc1", "aarch64-darwin").endswith("/0.5.0-rc1/blueprint-aarch64-darwin"))
-        self.assertTrue(setup.asset_url("0.9.0", "x86_64-windows").endswith("/0.9.0/blueprint-x86_64-windows.exe"))
-        self.assertEqual(
-            setup.asset_url("0.15.0-rc.1", "x86_64-linux"),
-            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0-rc.1/blueprint-x86_64-linux",
-        )
-        self.assertEqual(
-            setup.asset_url("0.15.0-rc.1", "x86_64-windows"),
-            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0-rc.1/blueprint-x86_64-windows.exe",
-        )
-        self.assertEqual(
-            setup.asset_url("0.15.0", "x86_64-linux"),
-            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/blueprint-x86_64-linux-0.15.0",
-        )
-        self.assertEqual(
-            setup.asset_url("0.15.0", "x86_64-windows"),
-            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/blueprint-x86_64-windows-0.15.0.exe",
-        )
-        self.assertEqual(
-            setup.asset_url("0.15.1-rc.1", "aarch64-darwin"),
-            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.1-rc.1/blueprint-aarch64-darwin-0.15.1-rc.1",
-        )
-        self.assertEqual(
-            setup.asset_url("0.16.0", "x86_64-windows"),
-            "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/blueprint-x86_64-windows-0.16.0.exe",
-        )
+        base = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download"
+        for version, system, name in (
+            ("0.16.0", "x86_64-linux", "blueprint-x86_64-linux-0.16.0"),
+            ("0.16.0", "x86_64-windows", "blueprint-x86_64-windows-0.16.0.exe"),
+            ("0.17.0-rc.1", "aarch64-darwin", "blueprint-aarch64-darwin-0.17.0-rc.1"),
+        ):
+            with self.subTest(version=version, system=system):
+                self.assertEqual(setup.asset_url(version, system), f"{base}/{version}/{name}")
 
     def test_versions_that_could_redirect_the_download_are_rejected(self):
         for version in ("", "latest", "v0.4.0", "0.4", "0.4.0/../../evil", "0.4.0?x=1", "0.4.0 ", "0.4.0\n0.3.0", "main", "0.04.0"):
@@ -104,22 +81,18 @@ class SetupBlueprintTests(unittest.TestCase):
 
     def test_recorded_releases_are_well_formed(self):
         releases = setup.known_releases()
-        self.assertIn("0.4.0", releases)
+        self.assertTrue(releases)
         for version, checksums in releases.items():
             with self.subTest(version=version):
                 self.assertTrue(setup.VERSION.fullmatch(version))
-                # Windows binaries start with roc-blueprint 0.9.0, Intel macOS with 0.10.0.
-                self.assertLessEqual(UNIX_SYSTEMS, set(checksums))
-                self.assertLessEqual(set(checksums), set(setup.SYSTEMS.values()))
+                self.assertEqual(set(checksums), set(setup.SYSTEMS.values()))
                 for checksum in checksums.values():
                     self.assertTrue(setup.SHA256.fullmatch(checksum))
-        self.assertEqual(set(releases["0.9.0"]), UNIX_SYSTEMS | {"x86_64-windows"})
-        self.assertEqual(set(releases["0.10.0"]), set(setup.SYSTEMS.values()))
 
     def test_new_releases_select_all_native_assets_and_enforce_reviewed_checksums(self):
         runners = [("Linux", "X64"), ("Linux", "ARM64"),
                    ("macOS", "ARM64"), ("macOS", "X64"), ("Windows", "X64")]
-        for version in ("0.11.0", "0.15.0-rc.1", "0.15.0", "0.16.0"):
+        for version in setup.known_releases():
             self.check_native_release(version, runners)
 
     def check_native_release(self, version, runners):
@@ -173,7 +146,7 @@ class SetupBlueprintTests(unittest.TestCase):
             self.assertEqual(installed, Path(temporary) / "bin" / "blueprint")
             self.assertEqual(installed.read_bytes(), BINARY)
             self.assertTrue(os.access(installed, os.X_OK))
-            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.4.0/blueprint-x86_64-linux"])
+            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.4.0/blueprint-x86_64-linux-0.4.0"])
             self.assertEqual([entry.name for entry in installed.parent.iterdir()], ["blueprint"])
 
     def test_mismatched_binary_is_never_installed(self):
@@ -224,7 +197,7 @@ class SetupBlueprintTests(unittest.TestCase):
             self.assertIn(f"blueprint-path={directory / 'blueprint'}\n", (root / "output").read_text())
             self.assertIn("system=aarch64-darwin\n", (root / "output").read_text())
             self.assertIn("version=0.4.0\n", (root / "output").read_text())
-            self.assertTrue(seen[0].endswith("/blueprint-aarch64-darwin"))
+            self.assertTrue(seen[0].endswith("/blueprint-aarch64-darwin-0.4.0"))
 
     def run_main(self, root, extra, known=KNOWN, content=BINARY):
         env = {
@@ -250,7 +223,7 @@ class SetupBlueprintTests(unittest.TestCase):
             (root / "workspace").mkdir()
             (root / "workspace" / "Blueprint.roc").write_text(config("0.4.0"))
             seen = self.run_main(root, {})
-            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.4.0/blueprint-x86_64-linux"])
+            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.4.0/blueprint-x86_64-linux-0.4.0"])
             self.assertIn("version=0.4.0\n", (root / "output").read_text())
 
     def test_main_prefers_the_version_input_to_blueprint_roc(self):
@@ -259,7 +232,7 @@ class SetupBlueprintTests(unittest.TestCase):
             (root / "workspace").mkdir()
             (root / "workspace" / "Blueprint.roc").write_text(config("0.3.0"))
             seen = self.run_main(root, {"INPUT_VERSION": "0.4.0"})
-            self.assertTrue(seen[0].endswith("/0.4.0/blueprint-x86_64-linux"))
+            self.assertTrue(seen[0].endswith("/0.4.0/blueprint-x86_64-linux-0.4.0"))
 
     def test_main_fails_before_downloading_without_a_version(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -290,7 +263,7 @@ class SetupBlueprintTests(unittest.TestCase):
             root = Path(temporary)
             seen = self.run_main(root, {"RUNNER_OS": "Windows", "INPUT_VERSION": "0.9.0"},
                                  known={"0.9.0": {"x86_64-windows": DIGEST}})
-            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.9.0/blueprint-x86_64-windows.exe"])
+            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.9.0/blueprint-x86_64-windows-0.9.0.exe"])
             installed = root / "temp" / "roc-automation-blueprint" / "blueprint.exe"
             self.assertEqual(installed.read_bytes(), BINARY)
             self.assertIn(f"blueprint-path={installed}\n", (root / "output").read_text())
@@ -316,17 +289,17 @@ class SetupBlueprintTests(unittest.TestCase):
             root = Path(temporary)
             seen = self.run_main(root, {"RUNNER_OS": "macOS", "INPUT_VERSION": "0.10.0"},
                                  known={"0.10.0": {"x86_64-darwin": DIGEST}})
-            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.10.0/blueprint-x86_64-darwin"])
+            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.10.0/blueprint-x86_64-darwin-0.10.0"])
             self.assertIn("system=x86_64-darwin\n", (root / "output").read_text())
 
-    def test_intel_macos_needs_a_supplied_digest_before_0_10_0(self):
+    def test_a_system_without_a_recorded_digest_needs_a_supplied_one(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             with self.assertRaisesRegex(ValueError, "on x86_64-darwin; set the sha256-x86_64-darwin input"):
-                self.run_main(root, {"RUNNER_OS": "macOS", "INPUT_VERSION": "0.9.0"}, known=setup.known_releases())
+                self.run_main(root, {"RUNNER_OS": "macOS", "INPUT_VERSION": "0.9.0"}, known={"0.9.0": {"x86_64-linux": DIGEST}})
             self.assertFalse((root / "path").exists())
             seen = self.run_main(root, {"RUNNER_OS": "macOS", "INPUT_VERSION": "0.9.0", "INPUT_SHA256_X86_64_DARWIN": DIGEST})
-            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.9.0/blueprint-x86_64-darwin"])
+            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.9.0/blueprint-x86_64-darwin-0.9.0"])
             self.assertIn("system=x86_64-darwin\n", (root / "output").read_text())
 
     def test_main_fails_before_downloading_on_an_unsupported_runner(self):
@@ -389,13 +362,6 @@ class ArtifactCacheTests(unittest.TestCase):
         lock.symlink_to(target)
         with self.assertRaisesRegex(ValueError, "regular checked-in"):
             self.settings()
-
-    def test_rc1_version_selection_and_reviewed_registry_cover_native_runners(self):
-        self.assertEqual(setup.version_in(config("0.6.0-rc1")), "0.6.0-rc1")
-        for system in UNIX_SYSTEMS:
-            self.assertRegex(setup.expected_sha256({}, setup.known_releases(), "0.6.0-rc1", system), r"^[0-9a-f]{64}$")
-        for system in UNIX_SYSTEMS | {"x86_64-windows"}:
-            self.assertRegex(setup.expected_sha256({}, setup.known_releases(), "0.9.0", system), r"^[0-9a-f]{64}$")
 
 
 class ExecutableCacheTests(unittest.TestCase):

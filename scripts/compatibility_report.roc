@@ -12,22 +12,22 @@ import cli.Path
 import cli.Stderr
 import cli.Stdout
 import src/GitHub
-import src/NightlyReport
+import src/CompatibilityReport
 
-## Keep the one tracking issue of a nightly compatibility workflow. This is
-## what `actions/nightly-report` runs.
+## Keep the one tracking issue of a release compatibility workflow. This is
+## what `actions/compatibility-report` runs.
 ##
-##     blueprint run nightly-report
+##     blueprint run compatibility-report
 ##
 ## Everything it is told arrives in the environment: the action's inputs as
 ## `INPUT_*`, the token as `GH_TOKEN`, and the runner's `GITHUB_*` variables.
-## What it decides is in `src/NightlyReport.roc`. This file only reads the
+## What it decides is in `src/CompatibilityReport.roc`. This file only reads the
 ## environment, carries each request that module asks for to `gh`, and writes
 ## the outputs.
 main! = |_args| {
 	inputs = {
 		outcome: env!("INPUT_OUTCOME")?,
-		nightly_tag: env!("INPUT_NIGHTLY_TAG")?,
+		roc_version: env!("INPUT_ROC_VERSION")?,
 		release_tag: env!("INPUT_RELEASE_TAG")?,
 		title: env!("INPUT_TITLE")?,
 		server: env!("GITHUB_SERVER_URL")?,
@@ -36,7 +36,7 @@ main! = |_args| {
 		token: env!("GH_TOKEN")?,
 	}
 	# No request can be made before this: `ask!` needs a plan.
-	made = match NightlyReport.plan(inputs) {
+	made = match CompatibilityReport.plan(inputs) {
 		Ok(checked) => checked
 		Err(reason) => return fail!(reason)
 	}
@@ -44,27 +44,27 @@ main! = |_args| {
 		"" => return fail!("GITHUB_OUTPUT is not set, so the outputs cannot be written")
 		path => Path.utf8(path)
 	}
-	report = match drive!(made, NightlyReport.start(made)) {
+	report = match drive!(made, CompatibilityReport.start(made)) {
 		Ok(done) => done
 		Err(reason) => return fail!(reason)
 	}
-	append!(output_file, NightlyReport.outputs(report))?
-	Stdout.line!(NightlyReport.summary(made, report))
+	append!(output_file, CompatibilityReport.outputs(report))?
+	Stdout.line!(CompatibilityReport.summary(made, report))
 }
 
 # Make each request the plan asks for, in the order it asks, until it ends.
-drive! : NightlyReport.Plan, NightlyReport.Next => Try(NightlyReport.Report, Str)
+drive! : CompatibilityReport.Plan, CompatibilityReport.Next => Try(CompatibilityReport.Report, Str)
 drive! = |made, next|
 	match next {
 		Finished(result) => result
-		Do(request, stage) => drive!(made, NightlyReport.advance(made, stage, ask!(made, request)))
+		Do(request, stage) => drive!(made, CompatibilityReport.advance(made, stage, ask!(made, request)))
 	}
 
 # The only place a request leaves this script. `gh` takes the token from
 # `GH_TOKEN`, which it inherits; no argument or input carries it.
-ask! : NightlyReport.Plan, NightlyReport.Request => NightlyReport.Reply
+ask! : CompatibilityReport.Plan, CompatibilityReport.Request => CompatibilityReport.Reply
 ask! = |made, request| {
-	call = NightlyReport.call(made, request)
+	call = CompatibilityReport.call(made, request)
 	ran = Cmd.new("gh")
 		.args(GitHub.args(call).map(OsStr.from_str))
 		.stdin(Bytes(GitHub.stdin(call)))
@@ -74,7 +74,7 @@ ask! = |made, request| {
 		.run!()
 	match ran {
 		Ok(output) =>
-			NightlyReport.reply(
+			CompatibilityReport.reply(
 				made,
 				request,
 				{ succeeded: output.status == Exited(0), stdout: Str.from_utf8_lossy(output.stdout_bytes), stderr: Str.from_utf8_lossy(output.stderr_bytes) },

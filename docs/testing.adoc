@@ -90,7 +90,7 @@ give the driver a separate hard timeout to stop hangs and tear down child
 processes. Any crash, wrong result or timeout fails the check; hitting the
 deadline never counts as a pass. Preserve compiler and workload diagnostics even
 on passing commands. Compiler warnings fail the published-examples gate; see
-xref:nightly-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
+xref:release-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
 Print every skip with its reason, because a skipped case is untested.
 
 Keep long-running tasks out of `blueprint run check` and every PR dry-run path.
@@ -469,7 +469,7 @@ compiler, and `roc-stable fmt --check` over scripts (so another compiler's
 formatter does not rewrite their `roc` field). Failing the pull request catches
 formatting drift when it is trivial to fix.
 
-Leave formatting out of `nightly.yml`. A new Roc release can change formatter
+Leave formatting out of `compatibility.yml`. A new Roc release can change formatter
 output without breaking any published release, creating noise no patch release
 can answer. The next pull request picks up formatter changes cleanly as a small
 formatting diff.

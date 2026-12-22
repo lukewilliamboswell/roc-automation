@@ -5,7 +5,7 @@ on:
       - '.github/workflows/installers.yml'
       - 'actions/setup-blueprint/**'
       - 'actions/setup-kai/**'
-      - 'actions/setup-roc-nightly/**'
+      - 'actions/setup-roc/**'
       - 'tests/test_setup_blueprint.py'
       - 'tests/fixtures/**'
       - 'Blueprint.roc'

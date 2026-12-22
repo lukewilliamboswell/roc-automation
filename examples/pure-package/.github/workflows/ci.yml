@@ -32,5 +32,5 @@ jobs:
         with:
           persist-credentials: false
       - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c67311988ca20bc19e2a337a3697c97ccdc23468
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c67311988ca20bc19e2a337a3697c97ccdc23468
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@c67311988ca20bc19e2a337a3697c97ccdc23468
       - run: blueprint run check-package

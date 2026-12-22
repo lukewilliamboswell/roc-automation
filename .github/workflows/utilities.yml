@@ -5,7 +5,7 @@ on:
       - '.github/workflows/utilities.yml'
       - 'actions/build-docs/**'
       - 'actions/build-roc-docs-tool/**'
-      - 'actions/setup-roc-nightly/**'
+      - 'actions/setup-roc/**'
       - 'examples/pure-package/**'
       - 'scripts/**'
       - 'tests/test_build_docs.py'
@@ -75,9 +75,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
         with:
-          nightly-tag: 0.1.0
+          version: 0.1.0
       - name: Check the versioned source contract
         run: roc fmt --check tools/roc-build-runner
       - name: Run portable contract tests
@@ -105,9 +105,9 @@ jobs:
       # The utility is built here from source, as a tools release builds it;
       # consumers fetch that release through Blueprint. The starter is tested
       # with the same Roc version.
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
         with:
-          nightly-tag: 0.1.0
+          version: 0.1.0
       - id: tool
         name: Build the release utility with the tooling compiler
         run: |
@@ -162,9 +162,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
         with:
-          nightly-tag: 0.1.0
+          version: 0.1.0
       - name: Check and build the downstream runner
         run: |
           roc fmt --check tools/downstream-regressions/main.roc

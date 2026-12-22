@@ -21,7 +21,7 @@ on:
         description: Version to publish, such as 0.14.0 or 0.14.0-rc1; empty builds and tests under 0.0.1-dryrun and publishes nothing
         type: string
         default: ''
-      nightly-tag:
+      roc-version:
         description: Roc compiler; empty resolves the latest versioned release, latest-nightly the latest nightly, and an exact version or nightly tag selects that compiler
         type: string
         default: ''
@@ -77,9 +77,9 @@ on:
       version:
         description: The version built and tested, 0.0.1-dryrun for a dry run
         value: ${{ jobs.build.outputs.version }}
-      nightly:
+      roc-version:
         description: The Roc release version or nightly tag the release was built and tested with
-        value: ${{ jobs.build.outputs.nightly }}
+        value: ${{ jobs.build.outputs.roc-version }}
 
 permissions: {}
 
@@ -136,7 +136,7 @@ jobs:
       prerelease: ${{ steps.request.outputs.prerelease }}
       build-attempt: ${{ steps.request.outputs.run-attempt }}
       test-runners: ${{ needs.plan.outputs.test-runners }}
-      nightly: ${{ steps.nightly.outputs.tag }}
+      roc-version: ${{ steps.roc-version.outputs.tag }}
       assets: ${{ steps.assets.outputs.list }}
       sbom-subjects: ${{ steps.build.outputs.bundles }}
       sbom-attempt: ${{ steps.sbom.outputs.run-attempt }}
@@ -180,11 +180,11 @@ jobs:
           path: .roc-automation
           persist-credentials: false
 
-      - id: nightly
+      - id: roc-version
         name: Resolve the package compiler
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUESTED: ${{ inputs.nightly-tag }}
+          REQUESTED: ${{ inputs.roc-version }}
         run: |
           set -euo pipefail
           case "$REQUESTED" in
@@ -199,9 +199,9 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Install the package compiler
-        uses: ./.roc-automation/actions/setup-roc-nightly
+        uses: ./.roc-automation/actions/setup-roc
         with:
-          nightly-tag: ${{ steps.nightly.outputs.tag }}
+          version: ${{ steps.roc-version.outputs.tag }}
 
       - id: tool
         name: Select Blueprint or Kai
@@ -436,9 +436,9 @@ jobs:
           persist-credentials: false
 
       - name: Install the package compiler this run resolved
-        uses: ./.roc-automation/actions/setup-roc-nightly
+        uses: ./.roc-automation/actions/setup-roc
         with:
-          nightly-tag: ${{ needs.build.outputs.nightly }}
+          version: ${{ needs.build.outputs.roc-version }}
 
       - id: tool
         name: Select Blueprint or Kai

@@ -40,8 +40,8 @@ release and requires the committed file to match:
 . Run `git diff --exit-code` on the committed bindings.
 
 This check runs on pull requests and pushes to the default branch, never in
-`nightly.yml`, because a released host is immutable and
-xref:workflows.adoc#nightly-compatibility[daily compatibility] asks only
+`compatibility.yml`, because a released host is immutable and
+xref:workflows.adoc#release-compatibility[daily compatibility] asks only
 whether applications still build and run against it.
 
 Include this job in the required aggregate check. When a Roc release changes
@@ -58,7 +58,7 @@ edits too:
 . Build the host for every target and run the examples.
 . Open a pull request with the bindings and host changes and merge once `ci.yml`
   passes.
-. If the released platform broke on the new Roc release, `nightly.yml` has already
+. If the released platform broke on the new Roc release, `compatibility.yml` has already
   flagged it; publish a new platform release.
 
 == Cross-compile once, run on every target
@@ -416,7 +416,7 @@ Pick the smallest lifecycle matching what changed:
 | Ordinary pull-request CI using committed host caches and linker-input locks. No native dependency release.
 
 | A new Roc release breaks the released platform
-| `nightly.yml` reports it. Fix the source and release a new platform version; rebuild native inputs only if the compiler enters their fingerprint.
+| `compatibility.yml` reports it. Fix the source and release a new platform version; rebuild native inputs only if the compiler enters their fingerprint.
 
 | A new Roc release changes generated host bindings
 | xref:platforms.adoc#upgrade-the-bindings[Upgrade the bindings] alongside any host changes in one pull request.

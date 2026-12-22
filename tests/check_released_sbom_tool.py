@@ -41,13 +41,6 @@ def check(tool, directory, *arguments, refusal=None):
         assert result.returncode == 1 and refusal in result.stderr, result.stderr
 
 
-def bind_complete_set(tool, directory, inventory, subject, context, artifact, complete_manifest):
-    check(tool, directory, "bind", inventory, subject, context, artifact)
-    if not complete_manifest:
-        check(tool, directory, "bind", inventory, subject, context, artifact,
-              Path(str(artifact) + ".spdx-2.3.json"), "--spdx-2.3")
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", action="store_true", help="Exercise the released source app with its exact recorded compiler.")
@@ -55,7 +48,6 @@ def main():
     args = parser.parse_args()
     system = sidecars.setup_blueprint.SYSTEMS[(os.environ["RUNNER_OS"], os.environ["RUNNER_ARCH"])]
     recorded = sidecars.sbom_tool(VERSION)
-    complete_manifest = "complete-manifest" in recorded["features"]
     with tempfile.TemporaryDirectory(prefix="released-sbom-") as temporary:
         root = Path(temporary)
         if args.source:
@@ -83,14 +75,12 @@ def main():
         check(tool, fixtures, "inspect", inputs / "Spec", inputs / "Lock", inputs / "composition.json", "x86_64-linux", inventory)
         assert inventory.read_bytes() == (inputs / "inventory.json").read_bytes()
         artifact = inputs / "sample-artifact"
-        bind_complete_set(tool, fixtures, inventory, inputs / "subject.json", inputs / "context.json",
-                          artifact, complete_manifest)
+        check(tool, fixtures, "bind", inventory, inputs / "subject.json", inputs / "context.json", artifact)
         for suffix in ("spdx.json", "cdx.json", "spdx-2.3.json"):
             assert (inputs / f"sample-artifact.{suffix}").read_bytes() == (fixtures / f"native-linux.{suffix}").read_bytes(), suffix
-        assert json.loads((inputs / "sample-artifact.sbom-manifest.json").read_text())["profile"] == recorded["profile"]
-        extra = [] if complete_manifest else [inputs / "sample-artifact.spdx-2.3.json"]
+        assert json.loads((inputs / "sample-artifact.sbom-manifest.json").read_text())["profile"] == sidecars.DOCUMENT_PROFILE
         check(tool, fixtures, "check", "--manifest", inputs / "sample-artifact.sbom-manifest.json",
-              "--inventory", inventory, "--artifacts", inputs, *extra)
+              "--inventory", inventory, "--artifacts", inputs)
 
         # Read the standard v2 representation independently: containment is
         # nested, the compiler remains build-only, and coverage stays visible.
@@ -102,7 +92,6 @@ def main():
         assert compiler["scope"] == "excluded"
         assert {item["value"] for item in bom["metadata"]["properties"] if item["name"] == "blueprint:cyclonedx-profile"} == {CYCLONEDX_PROFILE}
         assert "native-closure" in json.dumps(bom)
-        check(tool, fixtures, "check", fixtures / "legacy/blueprint-0.8.cdx.json")
 
         # Generate another real record set with the action's source/run
         # context, transfer it as inert bytes, and exercise the privileged
@@ -120,8 +109,7 @@ def main():
         context["namespace"] = f"https://github.com/owner/repo/sbom/{source['commit']}/{subject['filename']}/revision-1"
         context["generator"] = recorded["generator"]
         (root / "context.json").write_text(json.dumps(context))
-        bind_complete_set(tool, root, inventory, root / "subject.json", root / "context.json",
-                          delivered, complete_manifest)
+        check(tool, root, "bind", inventory, root / "subject.json", root / "context.json", delivered)
         written = {delivered: [(Path(str(delivered) + suffix), sidecars.sha256_of(Path(str(delivered) + suffix))) for suffix in (*sidecars.SIDECAR_SUFFIXES, sidecars.MANIFEST_SUFFIX)]}
         env = {"GITHUB_SERVER_URL": source["server"], "GITHUB_REPOSITORY": source["repository"], "GITHUB_WORKFLOW_REF": producer["workflow"], "GITHUB_RUN_ID": producer["run_id"], "GITHUB_RUN_ATTEMPT": producer["run_attempt"]}
         envelope = sidecars.evidence_envelope(env, candidate, [delivered], written,

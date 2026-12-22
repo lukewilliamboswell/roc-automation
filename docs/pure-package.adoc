@@ -245,22 +245,22 @@ release-specific PDF filenames, and API assembly before changing publication.
 Deploy jobs consume only the accepted site artifact and keep their write tokens
 separate from all repository tasks.
 
-[#keep-the-package-nightly-floating]
+[#test-on-the-latest-roc-release]
 == Test with the latest Roc release
 
 The package-check job installs the latest versioned Roc release with
-xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`]
+xref:actions.adoc#install-the-roc-compiler[`actions/setup-roc`]
 and then runs `blueprint run check-package`. It does not fetch a program called
 `roc` from the fixed-tooling environment:
 
 [source,yaml]
 ----
-- uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@REVIEWED_FULL_SHA
+- uses: lukewilliamboswell/roc-automation/actions/setup-roc@REVIEWED_FULL_SHA
 - run: blueprint run check-package
 ----
 
 For multiple package-test jobs, resolve the moving tag once and pass it through,
-as xref:workflows.adoc#nightly-compatibility[the daily compatibility workflow] describes.
+as xref:workflows.adoc#release-compatibility[the daily compatibility workflow] describes.
 Caching fixed tooling and released utilities never delays a new Roc
 release reaching these checks. Native platforms can retain Nix toolchains and sandboxed build inputs
 while using the same released documentation utility and artifact deployment.

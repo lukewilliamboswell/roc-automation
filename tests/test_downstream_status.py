@@ -27,11 +27,11 @@ request=args[5]
 with open(os.environ['FAKE_REQUESTS'], 'a') as log: log.write(request+'\n')
 revision='a'*40
 head='b'*40
-target='lukewilliamboswell/roc-automation/.github/workflows/nightly-compatibility.yml'
-file='.github/workflows/nightly.yml'
+target='lukewilliamboswell/roc-automation/.github/workflows/release-compatibility.yml'
+file='.github/workflows/compatibility.yml'
 scenario=os.environ['FAKE_SCENARIO']
 repository=os.environ['FAKE_REPOSITORY']
-source='name: Nightly\non:\n  schedule:\n    - cron: "0 0 * * *"\npermissions: {}\njobs:\n  compatibility:\n    permissions:\n      contents: read\n      issues: write\n    uses: '+target+'@'+revision+' # reviewed pin\n    with:\n      runners: \'["ubuntu-24.04"]\'\n'
+source='name: Compatibility\non:\n  schedule:\n    - cron: "0 0 * * *"\npermissions: {}\njobs:\n  compatibility:\n    permissions:\n      contents: read\n      issues: write\n    uses: '+target+'@'+revision+' # reviewed pin\n    with:\n      runners: \'["ubuntu-24.04"]\'\n'
 if scenario == 'local_spoof':
     source+='  local:\n    name: compatibility / Compatibility verdict\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo ok\n'
 if scenario in ['quoted_spoof', 'escaped_quote_spoof', 'doubled_quote_spoof', 'flow_spoof']:

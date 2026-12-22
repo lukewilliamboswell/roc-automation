@@ -23,7 +23,7 @@ class BootstrapRetryTests(unittest.TestCase):
         self.root = Path(self.temporary.name).resolve()
         self.outputs = self.root / "outputs"
 
-    def make_compiler(self, dirname="roc-linux_x86_64-0.1.0", parent="roc-nightly-install"):
+    def make_compiler(self, dirname="roc-linux_x86_64-0.1.0", parent="setup-roc-install"):
         compiler_dir = self.root / parent / dirname
         compiler_dir.mkdir(parents=True, exist_ok=True)
         executable = compiler_dir / ("roc.exe" if os.name == "nt" else "roc")
@@ -52,7 +52,7 @@ class BootstrapRetryTests(unittest.TestCase):
         ):
             with self.subTest(diagnostic=diagnostic.splitlines()[0]):
                 compiler_dir, executable = self.make_compiler(dirname="roc-linux_x86_64-0.1.0",
-                                                              parent="roc-nightly-recover")
+                                                              parent="setup-roc-recover")
                 calls = []
                 delays = []
 
@@ -135,7 +135,7 @@ class BootstrapRetryTests(unittest.TestCase):
         )
         for stderr_text in diagnostics:
             with self.subTest(stderr=stderr_text.splitlines()[0]):
-                compiler_dir, executable = self.make_compiler(parent="roc-nightly-failfast")
+                compiler_dir, executable = self.make_compiler(parent="setup-roc-failfast")
                 calls = []
                 delays = []
                 out = io.StringIO()
@@ -171,14 +171,14 @@ class BootstrapRetryTests(unittest.TestCase):
             "roc-linux_x86_64-0.2.0-rc.1",
         ):
             with self.subTest(dirname=dirname):
-                _, executable = self.make_compiler(dirname=dirname, parent="roc-nightly-dircheck")
+                _, executable = self.make_compiler(dirname=dirname, parent="setup-roc-dircheck")
                 self.assertTrue(bootstrap.is_expected_tooling_dir(executable.parent, self.root))
 
         for parent, dirname in (
             ("workspace", "roc-linux_x86_64-0.1.0"),
-            ("roc-nightly-dircheck", "roc-unknown_os-0.1.0"),
-            ("roc-nightly-dircheck", "roc-linux_x86_64-latest"),
-            ("roc-nightly-dircheck", "not-roc"),
+            ("setup-roc-dircheck", "roc-unknown_os-0.1.0"),
+            ("setup-roc-dircheck", "roc-linux_x86_64-latest"),
+            ("setup-roc-dircheck", "not-roc"),
         ):
             with self.subTest(parent=parent, dirname=dirname):
                 _, executable = self.make_compiler(dirname=dirname, parent=parent)

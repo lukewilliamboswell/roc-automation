@@ -1,11 +1,11 @@
-name: Nightly report
+name: Compatibility report
 description: Keep one tracking issue for a published-release compatibility workflow, opened on failure and closed by the next pass.
 
 inputs:
   outcome:
     description: Outcome of the step that ran the examples; success closes the issue, failure opens or comments, anything else is a setup failure
     required: true
-  nightly-tag:
+  roc-version:
     description: Roc release version or nightly tag the examples ran on, named in the issue text
     required: true
   release-tag:
@@ -27,7 +27,7 @@ outputs:
     value: ${{ steps.report.outputs.action }}
 
 # The action is a Roc script in this repository, run from the action's own
-# checkout: scripts/nightly_report.roc behind the nightly-report task. The
+# checkout: scripts/compatibility_report.roc behind the compatibility-report task. The
 # installer is invoked directly with this action's own source root, so it
 # cannot read the caller's Blueprint configuration. These steps install the
 # blueprint release that this repository's Blueprint.roc names, whatever the
@@ -67,7 +67,7 @@ runs:
         INPUT_SHA256_AARCH64_DARWIN: ''
       run: |
         root="$(cd "$ACTION_PATH/../.." && pwd)"
-        GITHUB_WORKSPACE="$root" RUNNER_TEMP="$RUNNER_TEMP/roc-automation-nightly-report" GITHUB_PATH=/dev/null \
+        GITHUB_WORKSPACE="$root" RUNNER_TEMP="$RUNNER_TEMP/roc-automation-compatibility-report" GITHUB_PATH=/dev/null \
           python3 "$root/actions/setup-blueprint/setup_blueprint.py"
 
     - id: report
@@ -77,10 +77,10 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         BLUEPRINT: ${{ steps.blueprint.outputs.blueprint-path }}
         INPUT_OUTCOME: ${{ inputs.outcome }}
-        INPUT_NIGHTLY_TAG: ${{ inputs.nightly-tag }}
+        INPUT_ROC_VERSION: ${{ inputs.roc-version }}
         INPUT_RELEASE_TAG: ${{ inputs.release-tag }}
         INPUT_TITLE: ${{ inputs.title }}
         GH_TOKEN: ${{ inputs.token }}
       run: |
         cd "$ACTION_PATH/../.."
-        "$BLUEPRINT" run nightly-report
+        "$BLUEPRINT" run compatibility-report

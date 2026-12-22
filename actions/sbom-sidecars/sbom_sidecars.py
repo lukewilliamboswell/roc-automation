@@ -42,12 +42,11 @@ import setup_kai  # noqa: E402
 SBOM_TOOLS = Path(__file__).resolve().parents[1] / "setup-blueprint" / "sbom-tools.json"
 SIDECAR_SUFFIXES = (".spdx.json", ".cdx.json", ".spdx-2.3.json")
 MANIFEST_SUFFIX = ".sbom-manifest.json"
-TOOL_FEATURES = ("members", "manifest", "complete-manifest")
-KAI_TOOL_FEATURES = ("members", "manifest")
-DOCUMENT_PROFILES = ("blueprint-spdx-3.0-v1", "blueprint-spdx-3.0-v2")
-SOURCE_INVOCATIONS = ("roc-run-separator-v1", "roc-run-direct-v1")
+DOCUMENT_PROFILE = "blueprint-spdx-3.0-v2"
 MEMBER_ID = re.compile(r"[^A-Za-z0-9.-]+")
 MAX_JSON_BYTES = 1024 * 1024
+# Blueprint's SBOM tool reads and writes documents past the default bound; Kai's plugin does not.
+BLUEPRINT_PAYLOAD_BYTES = 16 * MAX_JSON_BYTES
 MAX_FILES = 256
 SHA256 = re.compile(r"[0-9a-f]{64}")
 SYSTEM = re.compile(r"[a-z0-9_]+-[a-z0-9]+")
@@ -120,8 +119,7 @@ def sbom_tool(version: str, path: Path = SBOM_TOOLS) -> dict:
     Every release records the Roc app bundle and the compiler it needs. A
     release that also ships `blueprint-sbom-<system>` binaries records their
     reviewed SHA-256 per system; the action then runs the binary and needs
-    no compiler. Source invocation is a bounded compiler/app protocol; omitted
-    fields preserve the legacy separator prefix.
+    no compiler.
     """
     tools = json.loads(path.read_text(encoding="utf-8"))
     entry = tools.get(version)
@@ -140,29 +138,11 @@ def sbom_tool(version: str, path: Path = SBOM_TOOLS) -> dict:
     binaries = entry.get("binaries", {})
     if not isinstance(binaries, dict) or any(system not in setup_blueprint.SYSTEMS.values() or not isinstance(digest, str) or not SHA256.fullmatch(digest) for system, digest in binaries.items()):
         raise Refusal(f"the recorded SBOM tool binaries for roc-blueprint {version} must map released systems to 64 lowercase hexadecimal SHA-256 digests")
-    features = entry.get("features", [])
-    if not isinstance(features, list) or any(feature not in TOOL_FEATURES for feature in features) or len(set(features)) != len(features):
-        raise Refusal(f"the recorded SBOM tool features for roc-blueprint {version} must be a subset of {', '.join(TOOL_FEATURES)}")
-    profile = entry.get("profile", DOCUMENT_PROFILES[0])
-    if profile not in DOCUMENT_PROFILES:
-        raise Refusal(f"the recorded SBOM document profile for roc-blueprint {version} is unsupported")
-    source_invocation = entry.get("source_invocation", SOURCE_INVOCATIONS[0])
-    if not isinstance(source_invocation, str) or source_invocation not in SOURCE_INVOCATIONS:
-        raise Refusal(f"the recorded SBOM source invocation for roc-blueprint {version} must be one of {', '.join(SOURCE_INVOCATIONS)}")
-    payload_mib = entry.get("payload_mib", 1)
-    if type(payload_mib) is not int or payload_mib not in (1, 16):
-        raise Refusal(f"the recorded SBOM payload bound for roc-blueprint {version} must be 1 or 16 MiB")
-    if "complete-manifest" in features and "manifest" not in features:
-        raise Refusal(f"the complete-manifest feature for roc-blueprint {version} requires manifest")
-    return {"url": url, "compiler": compiler, "generator": generator, "binaries": dict(binaries), "features": list(features), "profile": profile, "source_invocation": source_invocation, "payload_bytes": payload_mib * MAX_JSON_BYTES}
+    return {"url": url, "compiler": compiler, "generator": generator, "binaries": dict(binaries), "complete_manifest": True, "payload_bytes": BLUEPRINT_PAYLOAD_BYTES}
 
 
 def source_tool_command(roc: str, tool: dict) -> list[str]:
-    """Use the reviewed compiler/app interface, never retry another prefix."""
-    command = [roc, "run", tool["url"]]
-    if tool["source_invocation"] == "roc-run-separator-v1":
-        command.append("--")
-    return command
+    return [roc, "run", tool["url"]]
 
 
 def kai_sbom_tool(version: str, path: Path = SBOM_TOOLS) -> dict:
@@ -185,15 +165,7 @@ def kai_sbom_tool(version: str, path: Path = SBOM_TOOLS) -> dict:
         raise Refusal(f"the recorded sbom plugin URL for Kai {version} is not an immutable Kai release bundle")
     if generator != f"Tool: kai-sbom-{version}":
         raise Refusal(f"the recorded generator name for Kai {version} must be Tool: kai-sbom-{version}")
-    # The sbom plugin lists members in this action, not with a `members`
-    # command, and writes manifests that list their SPDX 2.3 renderings.
-    features = entry.get("features", [])
-    if not isinstance(features, list) or sorted(features) != sorted(KAI_TOOL_FEATURES):
-        raise Refusal(f"the recorded sbom plugin features for Kai {version} must be {', '.join(KAI_TOOL_FEATURES)}")
-    profile = entry.get("profile", "")
-    if profile not in DOCUMENT_PROFILES:
-        raise Refusal(f"the recorded SBOM document profile for Kai {version} is unsupported")
-    return {"url": url, "compiler": "", "generator": generator, "binaries": {}, "features": list(features), "profile": profile, "payload_bytes": MAX_JSON_BYTES}
+    return {"url": url, "compiler": "", "generator": generator, "binaries": {}, "complete_manifest": False, "payload_bytes": MAX_JSON_BYTES}
 
 
 def archive_members(archive: Path) -> dict:
@@ -240,9 +212,8 @@ def archive_members(archive: Path) -> dict:
 
 def binary_url(version: str, system: str) -> str:
     version = setup_blueprint.checked_version(version)
-    suffix = f"-{version}" if setup_blueprint.versioned_assets(version) else ""
     extension = ".exe" if setup_blueprint.windows(system) else ""
-    return f"{setup_blueprint.RELEASES}/{version}/blueprint-sbom-{system}{suffix}{extension}"
+    return f"{setup_blueprint.RELEASES}/{version}/blueprint-sbom-{system}-{version}{extension}"
 
 
 def install_binary(version: str, system: str, expected: str, directory: Path, download: setup_blueprint.Fetch = setup_blueprint.fetch) -> Path:
@@ -581,12 +552,14 @@ def main(run: Run = run_command, download: setup_blueprint.Fetch = setup_bluepri
             if not compiler_matches(compiler_output, tool["compiler"]):
                 raise Refusal(
                     f"roc-binary reports {compiler_output.strip().splitlines()[0] if compiler_output.strip() else 'nothing'!r}, but roc-blueprint {project_version}'s SBOM tool "
-                    f"needs compiler {tool['compiler']}; provision that nightly through a Blueprint Fetch recipe and actions/blueprint-tool, or actions/setup-roc-nightly with nightly-tag"
+                    f"needs compiler {tool['compiler']}; provision it through a Blueprint Fetch recipe and actions/blueprint-tool, or actions/setup-roc with version"
                 )
             tool_command = source_tool_command(roc, tool)
             tool_identity = {"url": tool["url"], "sha256": ""}
     payload_bytes = tool["payload_bytes"]
-    complete_manifest = "complete-manifest" in tool["features"]
+    # Blueprint binds every rendering and its manifest in one run. Kai adds the
+    # SPDX 2.3 rendering with a second bind, which its manifest does not list.
+    complete_manifest = tool["complete_manifest"]
     composition_path = workspace / (env.get("INPUT_COMPOSITION", "").strip() or "sbom/composition.json")
     composition = read_bounded_json(composition_path, "composition", payload_bytes)
     imports_name = env.get("INPUT_IMPORTS", "").strip()
@@ -613,9 +586,7 @@ def main(run: Run = run_command, download: setup_blueprint.Fetch = setup_bluepri
         shutil.copyfile(lock, staging / "Lock")
     # kai runs in the repository, where it reads Kaifile.roc and .kai/lock.json.
     tool_cwd = workspace if project == "kai" else staging
-    features = set(tool["features"])
-    member_files = {file for file in files if "members" in features and target == "source" and file.name.endswith(".tar.zst")}
-    with_manifest = "manifest" in features
+    member_files = {file for file in files if target == "source" and file.name.endswith(".tar.zst")}
 
     def inspect(composition_path: Path, inventory_path: Path, listing: Path | None) -> dict:
         if project == "kai":
@@ -636,14 +607,10 @@ def main(run: Run = run_command, download: setup_blueprint.Fetch = setup_bluepri
             raise Refusal(f"inspect refused the composition for {target}: {message}{hint}")
         return read_bounded_json(inventory_path, "inventory", payload_bytes)
 
-    def bind_commands(inventory: Path, subject: Path, context: Path, file: Path) -> tuple[list[str], list[str]]:
-        """The default bind, and the one that adds the SPDX 2.3 rendering."""
-        spdx_2_3_path = str(file.with_name(file.name + ".spdx-2.3.json"))
+    def bind_command(inventory: Path, subject: Path, context: Path, file: Path) -> list[str]:
         if project == "kai":
-            base = tool_command + ["bind", "--inventory", str(inventory), "--subject", str(subject), "--context", str(context), "--artifact", str(file)]
-            return base, base + ["--output", spdx_2_3_path, "--spdx-2-3"]
-        base = tool_command + ["bind", str(inventory), str(subject), str(context), str(file)]
-        return base, base + [spdx_2_3_path, "--spdx-2.3"]
+            return tool_command + ["bind", "--inventory", str(inventory), "--subject", str(subject), "--context", str(context), "--artifact", str(file)]
+        return tool_command + ["bind", str(inventory), str(subject), str(context), str(file)]
 
     inventories: dict[Path, Path] = {}
     inventory_path = staging / "inventory.json"
@@ -678,32 +645,28 @@ def main(run: Run = run_command, download: setup_blueprint.Fetch = setup_bluepri
             subject = {**subject, "sha256": sha256_of(file), "size": file.stat().st_size}
         write_json(directory / "subject.json", subject)
         write_json(directory / "context.json", context_for(namespace_base, commit, file.name, revision, created, author, tool["generator"]))
-        base, with_spdx_2_3 = bind_commands(inventories[file], directory / "subject.json", directory / "context.json", file)
-        succeed(run, base, tool_cwd, f"bind {file.name}")
+        bind = bind_command(inventories[file], directory / "subject.json", directory / "context.json", file)
+        succeed(run, bind, tool_cwd, f"bind {file.name}")
         if spdx_2_3 and not complete_manifest:
-            succeed(run, with_spdx_2_3, tool_cwd, f"bind {file.name} (SPDX 2.3)")
+            succeed(run, bind + ["--output", str(file.with_name(file.name + ".spdx-2.3.json")), "--spdx-2-3"], tool_cwd, f"bind {file.name} (SPDX 2.3)")
         written[file] = []
         for suffix in sidecar_suffixes(spdx_2_3 or complete_manifest):
             sidecar = file.with_name(file.name + suffix)
             if sidecar.is_symlink() or not sidecar.is_file():
                 raise Refusal(f"bind did not write {sidecar}")
             written[file].append((sidecar, sha256_of(sidecar)))
-        if with_manifest:
-            manifest = file.with_name(file.name + MANIFEST_SUFFIX)
-            if manifest.is_symlink() or not manifest.is_file():
-                raise Refusal(f"bind did not write {manifest}")
-            if read_bounded_json(manifest, "manifest").get("profile") != tool["profile"]:
-                raise Refusal(f"bind wrote an unexpected document profile; expected {tool['profile']}")
-            manifests[file] = (manifest, sha256_of(manifest))
+        manifest = file.with_name(file.name + MANIFEST_SUFFIX)
+        if manifest.is_symlink() or not manifest.is_file():
+            raise Refusal(f"bind did not write {manifest}")
+        if read_bounded_json(manifest, "manifest").get("profile") != DOCUMENT_PROFILE:
+            raise Refusal(f"bind wrote an unexpected document profile; expected {DOCUMENT_PROFILE}")
+        manifests[file] = (manifest, sha256_of(manifest))
 
     for file in files:
         # With a manifest, check holds it to the files and checks the sidecars
         # it lists; a rendering the manifest does not list is named as well.
-        command = tool_command + ["check"]
-        documents = [sidecar for sidecar, _ in written[file]]
-        if file in manifests:
-            command += ["--manifest", str(manifests[file][0])]
-            documents = [] if complete_manifest else [sidecar for sidecar in documents if sidecar.name.endswith(".spdx-2.3.json")]
+        command = tool_command + ["check", "--manifest", str(manifests[file][0])]
+        documents = [] if complete_manifest else [sidecar for sidecar, _ in written[file] if sidecar.name.endswith(".spdx-2.3.json")]
         if project == "kai":
             command += ["--inventory", str(inventories[file]), "--"] + [str(sidecar) for sidecar in documents]
         else:

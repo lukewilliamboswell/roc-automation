@@ -116,24 +116,18 @@ Each action revision fixes its reviewed tool entries in
 `actions/setup-blueprint/sbom-tools.json`, and `Blueprint.roc` selects a
 recorded release. Native binaries are admitted by SHA-256; source app bundles
 require a verified content hash and the recorded compiler, and output manifests
-must match the recorded tool profile. Run these repository-evaluating actions
+must state the supported document profile. Run these repository-evaluating actions
 only in read-only jobs.
 
-The reviewed tool record also pins the source app's invocation protocol in
-`source_invocation`: either `roc-run-separator-v1` (`roc run URL --`) or
-`roc-run-direct-v1` (`roc run URL`), defaulting to the legacy separator protocol
-when omitted. Unknown or malformed protocols fail before execution, and the
-action never guesses a protocol from dates or retries another command after a
-failure. Native binaries stay preferred wherever a reviewed digest exists.
-Regression tests cover both protocols, trailing flags, compiler mismatches and
-pre-execution refusals; update and test the recorded protocol whenever the
-compiler/app interface changes.
+Without a native binary for the runner, the action runs the recorded app bundle
+as `roc run URL` on the exact recorded compiler, and refuses any other compiler
+before running it.
 
-Each tool record also sets its JSON payload size cap and whether `bind` emits
-all three formats in one call. Generation checks the staged composition against
-that limit after adding members or imports; transfer verification enforces the
-same cap on sidecars and requires a complete manifest to list all three
-formats, while transfer envelopes and binding manifests stay capped at 1 MiB.
+Blueprint's `bind` writes SPDX 3.0.1, CycloneDX and SPDX 2.3 with a manifest that
+lists all three. Its documents may reach 16 MiB, and Kai's 1 MiB. Generation
+checks the staged composition against that limit after adding members or imports;
+transfer verification enforces the same cap on sidecars. Transfer envelopes and
+binding manifests stay capped at 1 MiB.
 
 Repositories using Kai get the exact same documents from Kai's SBOM plugin
 recorded under `kai` in `sbom-tools.json`, selected by `Kaifile.roc` and

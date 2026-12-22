@@ -232,10 +232,8 @@ def verify(workspace, subjects, assets, expected_source, expected_producer, vers
     require(isinstance(evidence["dependencies"], list) and isinstance(evidence["coverage"], list), "envelope dependency and coverage records must be lists")
     expected = set(subjects)
     bound_assets = set()
-    complete_manifest = "complete-manifest" in tool["features"]
-    suffixes = list(sbom_sidecars.sidecar_suffixes(spdx_2_3 or complete_manifest))
-    if "manifest" in tool["features"]:
-        suffixes.append(".sbom-manifest.json")
+    complete_manifest = tool["complete_manifest"]
+    suffixes = list(sbom_sidecars.sidecar_suffixes(spdx_2_3 or complete_manifest)) + [".sbom-manifest.json"]
     for subject in evidence["subjects"]:
         record(subject, "name path size sha256 target version url inventory_sha256 sidecars", "envelope subject")
         path = str(portable_path(subject["path"]))
@@ -260,8 +258,7 @@ def verify(workspace, subjects, assets, expected_source, expected_producer, vers
             else:
                 entries[sidecar["name"]] = sidecar
                 check_document(document, subject, sidecar["format"])
-        if manifest is not None:
-            check_manifest(manifest, subject, entries, evidence["generator"], tool["profile"], expected_source["commit"], complete=complete_manifest)
+        check_manifest(manifest, subject, entries, evidence["generator"], sbom_sidecars.DOCUMENT_PROFILE, expected_source["commit"], complete=complete_manifest)
         bound_assets.add(path)
     require(not expected and bound_assets <= assets, "published assets omit a bound subject or sidecar")
     require({path for path in assets if path.endswith(tuple(FORMATS))} == bound_assets - set(subjects), "published assets contain an unbound sidecar")

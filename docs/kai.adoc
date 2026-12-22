@@ -6,7 +6,7 @@ https://github.com/thebrandonlucas/kai[Kai] instead of Blueprint. Kai reads
 `Kaifile.roc` and pins every download in `.kai/lock.json`. Its direct backend
 needs no Nix, so a Kaifile can express the same fetched programs, `Expect`
 lists, environments, and tasks as `Blueprint.roc`. The shared release,
-documentation, and nightly workflows run a Kai repository with the same inputs
+documentation, and compatibility workflows run a Kai repository with the same inputs
 and outputs as a Blueprint one.
 
 [#choose-the-tool]
@@ -52,7 +52,7 @@ checkout, names no release, and the action refuses it.
 . Replace `actions/setup-blueprint` in the repository's own jobs with
   `actions/setup-kai`, `blueprint run` with `kai run`, and
   `actions/blueprint-tool` with `actions/kai-tool`. Leave the shared release
-  and nightly workflows' inputs as they are.
+  and compatibility workflows' inputs as they are.
 
 [#what-the-shared-workflows-run-on-kai]
 == What the shared workflows run
@@ -78,6 +78,6 @@ as their generator and otherwise match the documents Blueprint's tool produces
 for the same composition. Transfer evidence records the Kai release as
 `generator.kai`, and the publish job admits it from that record.
 
-In the nightly workflow, `install-kai: true` installs the Kai release named in
+In the compatibility workflow, `install-kai: true` installs the Kai release named in
 the caller's Kaifile before running `setup-command` (for example,
-`["kai", "run", "nightly-prerequisites"]`).
+`["kai", "run", "compatibility-prerequisites"]`).

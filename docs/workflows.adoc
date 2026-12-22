@@ -17,7 +17,7 @@ one question, and none of them changes the repository.
 | The exact bundle, examples archive and documentation proposed for publication work. A Roc package's `release.yml` is a thin caller of the shared `release-package.yml`.
 | `contents: read`. The publish job alone has `contents: write`, behind a protected environment.
 
-| `nightly.yml`
+| `compatibility.yml`
 | Daily schedule; manual dispatch
 | The latest published release and its examples archive work with the latest versioned Roc release.
 | Test jobs `contents: read`; the report job `issues: write`
@@ -31,7 +31,7 @@ Rules that hold in all three:
 * A job that runs repository code has no write access. A job with write access
   runs no repository code.
 * The compiler version is resolved once, in the first job, and passed to every other
-  job as the `nightly-tag` input of `actions/setup-roc-nightly`. Matrix jobs never
+  job as the `version` input of `actions/setup-roc`. Matrix jobs never
   each resolve "latest" for themselves, or one run could test several
   compilers.
 * Each job calls a `blueprint run <task>` and holds no logic of its own.
@@ -83,7 +83,7 @@ A platform adds the host-bindings check described in
 xref:platforms.adoc#host-bindings[Host bindings]. It runs here and nowhere else.
 
 A pull request can fail because a new Roc release arrived, with no fault in the
-change itself. Compare with the latest `nightly.yml` run and with the default
+change itself. Compare with the latest `compatibility.yml` run and with the default
 branch before treating a failure as a regression in the pull request.
 
 == Release
@@ -150,7 +150,7 @@ blueprint run release-package -- build 0.0.1-dryrun       # the bundles, archive
 blueprint run release-test -- test-archive                # the archive in dist/ against the bundles in dist/
 ----
 
-Workflow inputs cover the release `version`, an optional `nightly-tag` for a
+Workflow inputs cover the release `version`, an optional `roc-version` for a
 diagnostic run, `build-timeout-minutes`, `check-task`, an optional
 `setup-command` argv for a missing runner prerequisite, SBOM inputs
 (`sbom-author`, `sbom-task`, `sbom-imports`), manual inputs (`manual`,
@@ -556,7 +556,7 @@ right?
   through the release workflow in full.
 
 Everything that speaks of "the latest release" means the latest release that is
-not a prerelease. `nightly.yml` tests that one, and the documentation site
+not a prerelease. `compatibility.yml` tests that one, and the documentation site
 links to that one. A candidate is found from the releases page and from its
 announcement.
 
@@ -582,22 +582,22 @@ delete the draft and dispatch the release again from the default branch. The
 version was never published, so it is still free, and the new run builds and
 tests its own files.
 
-[#nightly-compatibility]
+[#release-compatibility]
 == Daily compatibility
 
-`nightly.yml` answers one question each day: does the release users download
+`compatibility.yml` answers one question each day: does the release users download
 work with the latest versioned Roc release? A failure means the package or
 platform needs a patch release. To also look for bugs in unreleased compilers,
 add the
-xref:nightly-compatibility.adoc#check-the-latest-nightly[optional nightly check].
+xref:release-compatibility.adoc#check-the-latest-nightly[optional nightly check].
 
 Use the pinned shared workflow in
-xref:nightly-compatibility.adoc#shared-published-release-compatibility[Shared published-release compatibility]
+xref:release-compatibility.adoc#shared-published-release-compatibility[Shared published-release compatibility]
 instead of maintaining a local copy of selection, test execution, and reporting.
 Compiler-pin updates remain manual work during downstream pull requests and stay
 outside this workflow. Compiler warnings fail the published-examples gate, and
 skipped or incomplete runs never pass; see
-xref:nightly-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
+xref:release-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
 
 .The inputs to one daily run and its two outcomes
 [mermaid]
@@ -632,7 +632,7 @@ is a patch release that works with the new compiler.
 === Reporting
 
 A separate job reports the result by calling
-xref:actions.adoc#nightly-report[`actions/nightly-report`], which keeps one
+xref:actions.adoc#compatibility-report[`actions/compatibility-report`], which keeps one
 tracking issue: opened on the first failure, commented on by each later
 failure, and closed by the next pass. The action defines which issue that is and
 what each outcome does. The workflow supplies the rest:

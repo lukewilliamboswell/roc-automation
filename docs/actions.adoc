@@ -59,11 +59,7 @@ You rarely need to pass `version` explicitly: the action reads the
 `roc-blueprint` version straight from the platform URL in the checked-out
 `Blueprint.roc` and looks up its reviewed SHA-256 in
 `actions/setup-blueprint/releases.json`. That keeps `Blueprint.roc` as the
-single source of truth. Starting with Blueprint `0.15.0`, native binary assets
-use version-suffixed names (`blueprint-<system>-<version>`, plus `.exe` on
-Windows), whereas earlier releases (including `0.15.0-rc.1`) use
-`blueprint-<system>`; the action picks the right asset name automatically from
-the release version.
+single source of truth. Each revision records the current Blueprint release.
 
 [cols="2,4",options="header"]
 |===
@@ -136,8 +132,8 @@ The Kai counterpart to `actions/blueprint-tool`: runs the task with `kai run`,
 taking the same inputs and outputs with `kai-binary` in place of
 `blueprint-binary`.
 
-[#install-the-nightly-compiler]
-== `actions/setup-roc-nightly`
+[#install-the-roc-compiler]
+== `actions/setup-roc`
 
 Installs a Roc compiler as `roc` (first on `PATH`) on x86-64 and arm64 Linux,
 Apple Silicon and Intel macOS, and x86-64 Windows. It accepts both
@@ -146,12 +142,12 @@ Apple Silicon and Intel macOS, and x86-64 Windows. It accepts both
 
 [source,yaml]
 ----
-- uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@REVIEWED_FULL_SHA
+- uses: lukewilliamboswell/roc-automation/actions/setup-roc@REVIEWED_FULL_SHA
   with:
-    nightly-tag: ${{ needs.resolve.outputs.compiler }}
+    version: ${{ needs.resolve.outputs.compiler }}
 ----
 
-`nightly-tag` selects the compiler:
+`version` selects the compiler:
 
 [cols="1,2,2",options="header"]
 |===
@@ -181,7 +177,7 @@ directory. Any `ROC_GLUE_*` variables declared under the archive's `glue/`
 directory are exported to `GITHUB_ENV`.
 
 With `cache: 'true'` (the default), verified archives are stored by SHA-256
-under `roc-automation/roc-nightly/v1/sha256/<digest>` inside `XDG_CACHE_HOME`,
+under `roc-automation/roc/v1/sha256/<digest>` inside `XDG_CACHE_HOME`,
 `LOCALAPPDATA` on Windows or `~/.cache`. The action restores before admission
 and saves immediately after admission before later steps run. Restored bytes are
 rehashed on every use and re-downloaded on mismatch; extracted trees and Roc's
@@ -190,7 +186,7 @@ and `cache-hit`. See xref:security-model.adoc#compilers[compiler admission] for
 what the published digest guarantees.
 
 Multi-job workflows should resolve the latest version once and pass it into
-every job via `nightly-tag` so every job runs the same compiler and reuses the
+every job via `version` so every job runs the same compiler and reuses the
 cached archive:
 
 [source,yaml]
@@ -204,8 +200,8 @@ cached archive:
 [#actions-that-run-a-roc-script]
 == Actions that run a Roc script
 
-`actions/nightly-report` and `actions/publish-release` run Roc scripts from
-`roc-automation` (`scripts/nightly_report.roc` and `scripts/publish_release.roc`)
+`actions/compatibility-report` and `actions/publish-release` run Roc scripts from
+`roc-automation` (`scripts/compatibility_report.roc` and `scripts/publish_release.roc`)
 directly from the pinned action checkout:
 
 . Install Nix with the same full-SHA-pinned installer used by
@@ -213,7 +209,7 @@ directly from the pinned action checkout:
 . Download the `blueprint` binary named in `roc-automation`'s `Blueprint.roc`
   and verify its recorded SHA-256
   (xref:security-model.adoc#the-blueprint-binary[The `blueprint` binary]).
-. Run `blueprint run nightly-report` or `blueprint run publish-release` inside
+. Run `blueprint run compatibility-report` or `blueprint run publish-release` inside
   the action's own copy of `roc-automation`.
 
 `roc-automation`'s `Blueprint.lock` at that commit pins `roc-stable`, the script
@@ -400,15 +396,15 @@ dry-run comparisons stay advisory.
 
 The shared read-only runner owns selection, archive checks, compiler diagnostics
 and execution of versioned published example suites. The
-`nightly-compatibility.yml` reusable workflow wraps it with the target matrix,
+`release-compatibility.yml` reusable workflow wraps it with the target matrix,
 aggregation and separate issue reporter. See
-xref:nightly-compatibility.adoc#shared-published-release-compatibility[Shared published-release compatibility].
+xref:release-compatibility.adoc#shared-published-release-compatibility[Shared published-release compatibility].
 
-[#nightly-report]
-== `actions/nightly-report`
+[#compatibility-report]
+== `actions/compatibility-report`
 
 Manages the single tracking issue for a
-xref:workflows.adoc#nightly-compatibility[daily compatibility] workflow. It
+xref:workflows.adoc#release-compatibility[daily compatibility] workflow. It
 checks out nothing from the calling repository and runs none of its code.
 
 [source,yaml]
@@ -420,10 +416,10 @@ report:
   permissions:
     issues: write
   steps:
-    - uses: lukewilliamboswell/roc-automation/actions/nightly-report@REVIEWED_FULL_SHA
+    - uses: lukewilliamboswell/roc-automation/actions/compatibility-report@REVIEWED_FULL_SHA
       with:
         outcome: ${{ needs.test.outputs.outcome }}
-        nightly-tag: ${{ needs.test.outputs.nightly }}
+        roc-version: ${{ needs.test.outputs.roc-version }}
         release-tag: ${{ needs.test.outputs.release }}
 ----
 
@@ -432,7 +428,7 @@ report:
 | Input | Default | Meaning
 
 | `outcome` | Required | Outcome of the step that ran the examples
-| `nightly-tag` | Required | Roc release version or nightly tag tested, named in the issue text
+| `roc-version` | Required | Roc release version or nightly tag tested, named in the issue text
 | `release-tag` | Required | Product release tested, named in the issue text
 | `title` | `The latest release fails on the latest Roc version` | Exact title of the tracking issue
 | `token` | `${{ github.token }}` | Token with `issues: write`
@@ -715,7 +711,7 @@ xref:software-bill-of-materials.adoc#generate-sidecars-with-the-shared-actions[t
 | `url-base` | release download URL | Publication base URL for subjects
 | `namespace-base` | repository `sbom` URL | Base URL for document namespaces
 | `revision` | `1` | Document revision (increment for SBOM corrections)
-| `spdx-2-3` | `false` | Also emit `<file>.spdx-2.3.json`
+| `spdx-2-3` | `false` | For Kai, also emit `<file>.spdx-2.3.json`; Blueprint always emits it
 | `archive-members` | `generate` | For source `.tar.zst` bundles: `generate` records unaccounted members by SHA-256; `reviewed` requires the composition to cover every member
 | `roc-binary` | `roc` | Compiler for running the tool app bundle when no native tool binary is recorded
 | `blueprint-binary` | `blueprint` | Installed Blueprint executable

@@ -10,7 +10,7 @@ on:
         description: Version to publish, such as 0.1.0 or 0.1.0-rc1; empty runs the dry run
         type: string
         default: ''
-      nightly-tag:
+      roc-version:
         description: Roc version or nightly tag for a diagnostic run; empty uses the latest versioned Roc release
         type: string
         default: ''
@@ -26,5 +26,5 @@ jobs:
     uses: lukewilliamboswell/roc-automation/.github/workflows/release-package.yml@c67311988ca20bc19e2a337a3697c97ccdc23468
     with:
       version: ${{ inputs.version || '' }}
-      nightly-tag: ${{ inputs.nightly-tag || '' }}
+      roc-version: ${{ inputs.roc-version || '' }}
       check-task: check-package

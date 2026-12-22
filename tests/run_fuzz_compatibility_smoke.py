@@ -57,7 +57,7 @@ def main():
                 entry.external_attr = (stat.S_IFREG | 0o644) << 16
                 archive.writestr(entry, contents)
         selected = json.loads(fixture.selection.read_text())
-        selected.update(repository="lukewilliamboswell/roc-fuzz", release="0.4.4", nightly=nightly,
+        selected.update(repository="lukewilliamboswell/roc-fuzz", release="0.4.4", compiler=nightly,
                         asset={**fixture.asset(), "name": "roc-fuzz-examples-0.4.4.zip"})
         fixture.selection.write_text(json.dumps(selected))
         ran, directory, _ = fixture.run_phase("test", RA_COMPILER=compiler,

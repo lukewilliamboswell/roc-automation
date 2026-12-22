@@ -4,7 +4,7 @@ on:
     paths:
       - '.github/workflows/blueprint-adoption.yml'
       - 'actions/setup-blueprint/**'
-      - 'actions/setup-roc-nightly/**'
+      - 'actions/setup-roc/**'
       - 'examples/pure-package/**'
       - 'tests/check_blueprint_adoption.py'
   schedule:
@@ -106,6 +106,6 @@ jobs:
           cp examples/pure-package/Blueprint.roc Blueprint.roc
           cp examples/pure-package/Blueprint.lock Blueprint.lock
       - uses: ./actions/setup-blueprint
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
       - run: blueprint run check-package
         working-directory: examples/pure-package

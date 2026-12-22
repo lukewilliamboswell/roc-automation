@@ -2,7 +2,7 @@
 #
 #     blueprint run check                           # what CI checks of the Roc scripts
 #     blueprint run check-settings -- owner/name    # compare a repository's settings with the manual
-#     blueprint run nightly-report                  # what actions/nightly-report runs
+#     blueprint run compatibility-report            # what actions/compatibility-report runs
 #     blueprint run publish-release                 # what actions/publish-release runs
 #     blueprint shell                               # the environment, to run scripts/*.roc directly
 #     blueprint update                              # refresh Blueprint.lock
@@ -43,7 +43,7 @@ config = [
 	# The two shared actions that are Roc scripts. Each action runs its task
 	# from its own checkout of this repository, with its inputs in the
 	# environment, and Blueprint.lock fixes everything the task starts.
-	Task("nightly-report", [Use("dev"), Run(["scripts/nightly_report.roc"])]),
+	Task("compatibility-report", [Use("dev"), Run(["scripts/compatibility_report.roc"])]),
 	Task("publish-release", [Use("dev"), Run(["scripts/publish_release.roc"])]),
 	# The scripts as static Linux executables, one for each runner architecture,
 	# in dist/. A release of these is what the shared actions download, so that a

@@ -18,7 +18,7 @@ on:
       - 'actions/publish-release/**'
       - 'actions/release-compatibility/**'
       - 'actions/setup-blueprint/**'
-      - 'actions/setup-roc-nightly/**'
+      - 'actions/setup-roc/**'
       - 'docs/releases/**'
       - 'scripts/**'
       - 'tests/fixtures/**'
@@ -57,9 +57,9 @@ jobs:
         with:
           persist-credentials: false
       - id: roc
-        uses: ./actions/setup-roc-nightly
+        uses: ./actions/setup-roc
         with:
-          nightly-tag: 0.1.0
+          version: 0.1.0
       - name: Check policy source and unit tests
         shell: bash
         env:
@@ -164,9 +164,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
         with:
-          nightly-tag: 0.1.0
+          version: 0.1.0
       - name: Build the native release artifact
         shell: bash
         env:
@@ -354,7 +354,7 @@ jobs:
           SYSTEM: ${{ matrix.system }}
           INPUT_OUTCOME: skipped
         run: |
-          if tools/dist/nightly-report-"$SYSTEM" 2> error.txt; then exit 1; fi
+          if tools/dist/compatibility-report-"$SYSTEM" 2> error.txt; then exit 1; fi
           grep -q 'setup failure' error.txt
       # A pass with no tracking issue only lists issues, so it needs no write access.
       - name: A pass with no tracking issue does nothing
@@ -362,11 +362,11 @@ jobs:
           SYSTEM: ${{ matrix.system }}
           GH_TOKEN: ${{ github.token }}
           INPUT_OUTCOME: success
-          INPUT_NIGHTLY_TAG: nightly-tools-probe
+          INPUT_ROC_VERSION: roc-tools-probe
           INPUT_RELEASE_TAG: 0.0.0
-          INPUT_TITLE: nightly-report tools probe, never opened
+          INPUT_TITLE: compatibility-report tools probe, never opened
         run: |
-          tools/dist/nightly-report-"$SYSTEM"
+          tools/dist/compatibility-report-"$SYSTEM"
           grep -qx 'action=none' "$GITHUB_OUTPUT"
       # The version and the prerelease flag disagree, which is refused before
       # any request is made. No token is supplied.

@@ -114,8 +114,8 @@ normative: any change to an action's behavior or permissions must preserve
 those boundaries and include regression tests. Controller implementation
 references live beside their source, separate from the consumer manual.
 
-`actions/nightly-report` and `actions/publish-release` wrap Roc scripts
-(`scripts/nightly_report.roc` and `scripts/publish_release.roc`) tested by
+`actions/compatibility-report` and `actions/publish-release` wrap Roc scripts
+(`scripts/compatibility_report.roc` and `scripts/publish_release.roc`) tested by
 `expect` suites under `blueprint run check`; see
 xref:contributing.adoc#change-an-action-that-is-a-roc-script[Change an action that is a Roc script].
 `actions/build-docs` runs the native renderer through a thin shell wrapper.
@@ -165,12 +165,12 @@ xref:settings.adoc#confirm-the-settings[Confirm the settings].
 [#change-an-action-that-is-a-roc-script]
 === Change an action that is a Roc script
 
-Because `scripts/nightly_report.roc` and `scripts/publish_release.roc` run with
+Because `scripts/compatibility_report.roc` and `scripts/publish_release.roc` run with
 write tokens, they must satisfy
 xref:security-model.adoc#what-the-jobs-with-write-access-run[What the jobs with write access run]
 plus the shared-action rules above.
 
-All decision logic lives in pure modules: `scripts/src/NightlyReport.roc`,
+All decision logic lives in pure modules: `scripts/src/CompatibilityReport.roc`,
 `scripts/src/PublishRelease.roc` and shared `gh` helpers in
 `scripts/src/GitHub.roc`. Each module validates inputs into a plan and steps
 through decisions one response at a time, naming either the next request or the
@@ -197,12 +197,12 @@ lists issues:
 ----
 GH_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=<owner>/<name> \
   GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=1 GITHUB_OUTPUT=/tmp/outputs \
-  INPUT_OUTCOME=success INPUT_NIGHTLY_TAG=probe INPUT_RELEASE_TAG=0.0.0 \
-  INPUT_TITLE='nightly-report probe, never opened' \
-  blueprint run nightly-report
+  INPUT_OUTCOME=success INPUT_ROC_VERSION=probe INPUT_RELEASE_TAG=0.0.0 \
+  INPUT_TITLE='compatibility-report probe, never opened' \
+  blueprint run compatibility-report
 ----
 
-`ci.yml` runs `actions/nightly-report` with those same inputs in a job that
+`ci.yml` runs `actions/compatibility-report` with those same inputs in a job that
 holds only `issues: read`. Because no CI job holds write access to issues or
 releases, write transitions are verified by the offline `expect` tests.
 

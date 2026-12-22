@@ -62,19 +62,10 @@ def executable_name(system: str) -> str:
     return "blueprint.exe" if windows(system) else "blueprint"
 
 
-def versioned_assets(version: str) -> bool:
-    """roc-blueprint 0.15.0+ appends -<version> to native binary asset names."""
-    match = VERSION.fullmatch(checked_version(version))
-    assert match is not None
-    triple = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
-    return triple > (0, 15, 0) or (triple == (0, 15, 0) and match.group(4) is None)
-
-
 def asset_url(version: str, system: str) -> str:
     version = checked_version(version)
-    suffix = f"-{version}" if versioned_assets(version) else ""
     extension = ".exe" if windows(system) else ""
-    return f"{RELEASES}/{version}/blueprint-{system}{suffix}{extension}"
+    return f"{RELEASES}/{version}/blueprint-{system}-{version}{extension}"
 
 
 def version_in(config: str) -> str:

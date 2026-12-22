@@ -72,7 +72,7 @@ select! = || {
 	directory = Path.utf8(env!("RA_DIRECTORY")?)
 	mkdir!(directory)?
 	repository = env!("GITHUB_REPOSITORY")?
-	requested = env!("RA_NIGHTLY")?
+	requested = env!("RA_ROC_VERSION")?
 	requested_release = env!("RA_RELEASE")?
 	package_name = env!("RA_PACKAGE")?
 	runner_names : Try(List(Str), _)
@@ -83,7 +83,7 @@ select! = || {
 	}
 	# Published packages support the latest versioned Roc release. A nightly is
 	# tested only on request, to find compiler bugs to report upstream.
-	nightly = match requested {
+	compiler = match requested {
 		"" => get!("repos/roc-lang/roc/releases/latest", ".tag_name")?.trim()
 		"latest-nightly" => get!("repos/roc-lang/nightlies/releases/latest", ".tag_name")?.trim()
 		exact => exact
@@ -108,16 +108,16 @@ select! = || {
 	if !$complete {
 		return Err("release listing exceeds 2000 entries; selection is incomplete")
 	}
-	selected = Compatibility.select(repository, nightly, requested_release, package_name, chosen_runners, $releases)?
+	selected = Compatibility.select(repository, compiler, requested_release, package_name, chosen_runners, $releases)?
 	write!(Path.join(directory, "selection.json"), Json.to_str(selected))?
-	output!("ready=true\nnightly=${selected.nightly}\nrelease=${selected.release}\nmatrix=${Json.to_str({ runner: selected.runners })}\n")
+	output!("ready=true\nroc-version=${selected.compiler}\nrelease=${selected.release}\nmatrix=${Json.to_str({ runner: selected.runners })}\n")
 }
 
 selection! = || {
 	parsed : Try(Compatibility.Selection, _)
 	parsed = Json.parse(read!(Path.utf8(env!("RA_SELECTION")?))?)
 	match parsed {
-		Ok(value) if value.schema_version == 1 and Compatibility.valid_repository(value.repository) and Compatibility.valid_runners(value.runners) and Compatibility.compiler(value.nightly) and Compatibility.version(value.release) and Compatibility.digest(value.asset.digest) and Compatibility.path(value.asset.name) and !value.asset.name.contains("/") and value.asset.name.ends_with(".zip") and value.asset.size > 0 and value.asset.size <= 50_000_000 => Ok(value)
+		Ok(value) if value.schema_version == 1 and Compatibility.valid_repository(value.repository) and Compatibility.valid_runners(value.runners) and Compatibility.compiler(value.compiler) and Compatibility.version(value.release) and Compatibility.digest(value.asset.digest) and Compatibility.path(value.asset.name) and !value.asset.name.contains("/") and value.asset.name.ends_with(".zip") and value.asset.size > 0 and value.asset.size <= 50_000_000 => Ok(value)
 		_ => Err("invalid selection artifact")
 	}
 }
@@ -127,7 +127,7 @@ test! = || {
 	directory = Path.utf8(env!("RA_DIRECTORY")?)
 	mkdir!(directory)?
 	initial : Compatibility.Result
-	initial = { schema_version: 1, repository: selected.repository, nightly: selected.nightly, release: selected.release, asset_digest: selected.asset.digest, runner: env!("RA_RUNNER")?, run_id: env!("GITHUB_RUN_ID")?, run_attempt: env!("GITHUB_RUN_ATTEMPT")?, outcome: "setup-failed", tested: 0, failed: 0, skipped: 0, diagnostic_commands: 0, detail: "setup did not complete" }
+	initial = { schema_version: 1, repository: selected.repository, compiler: selected.compiler, release: selected.release, asset_digest: selected.asset.digest, runner: env!("RA_RUNNER")?, run_id: env!("GITHUB_RUN_ID")?, run_attempt: env!("GITHUB_RUN_ATTEMPT")?, outcome: "setup-failed", tested: 0, failed: 0, skipped: 0, diagnostic_commands: 0, detail: "setup did not complete" }
 	write!(Path.join(directory, "result.json"), Json.to_str(initial))?
 	finished = match execute!(selected, initial, directory) {
 		Ok(value) => value
@@ -178,7 +178,7 @@ execute! = |selected, initial, directory| {
 		_ => return Err("case timeout must be 1–300000 milliseconds")
 	}
 	version = Examples.command!(commands, 1, [compiler, "version"], root, [], 30_000)?
-	if version.status != "exited" or version.code != 0 or !Compatibility.reports_compiler(Str.from_utf8_lossy(version.stdout), selected.nightly) {
+	if version.status != "exited" or version.code != 0 or !Compatibility.reports_compiler(Str.from_utf8_lossy(version.stdout), selected.compiler) {
 		return Err("installed compiler identity does not match the selected compiler")
 	}
 	ran = Examples.execute!({ compiler, root, suite, dependencies: suite.dependencies, setup: commands, case_timeout_ms: case_timeout, source: Direct, retry_dependency_fetch: Bool.True, mode: Compare, first_number: 2 })?
@@ -218,5 +218,5 @@ aggregate! = || {
 	output!("outcome=${decision.outcome}\nreport=${decision.report}\n")?
 	# No example output is copied into the job summary or privileged issue job.
 	summary = Path.utf8(env!("GITHUB_STEP_SUMMARY")?)
-	write!(summary, "## Published-release compatibility\n\nRelease `${selected.release}` with `${selected.nightly}`: **${decision.outcome}**.\n\nSee the per-target diagnostic artifacts for commands, exit codes, stdout, stderr and expected output.\n")
+	write!(summary, "## Published-release compatibility\n\nRelease `${selected.release}` with `${selected.compiler}`: **${decision.outcome}**.\n\nSee the per-target diagnostic artifacts for commands, exit codes, stdout, stderr and expected output.\n")
 }

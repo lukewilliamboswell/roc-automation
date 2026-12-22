@@ -46,7 +46,7 @@ def main():
                 entry.external_attr = (stat.S_IFREG | 0o644) << 16
                 archive.writestr(entry, contents)
         selected = json.loads(fixture.selection.read_text())
-        selected.update(repository="roc-lang/basic-cli", release="0.25.0", nightly=nightly, asset=fixture.asset())
+        selected.update(repository="roc-lang/basic-cli", release="0.25.0", compiler=nightly, asset=fixture.asset())
         selected["asset"]["name"] = "basic-cli-examples-0.25.0.zip"
         fixture.selection.write_text(json.dumps(selected))
         ran, directory, _ = fixture.run_phase("test", RA_COMPILER=compiler, RA_CASE_TIMEOUT_MS="30000", phase_timeout=600)

@@ -19,7 +19,7 @@ Source roles or native targets are confused::
 xref:repository.adoc#risk-source-boundaries[Source boundaries] and xref:platforms.adoc#risk-native-targets[native targets].
 
 Partial, stale or unrelated results appear successful::
-xref:nightly-compatibility.adoc#risk-compatibility-verdicts[Compatibility verdicts] and xref:adopting.adoc#risk-adoption-evidence[adoption].
+xref:release-compatibility.adoc#risk-compatibility-verdicts[Compatibility verdicts] and xref:adopting.adoc#risk-adoption-evidence[adoption].
 
 A test hangs, hides diagnostics or substitutes smoke for deeper testing::
 xref:testing.adoc#risk-test-evidence[Test evidence] and xref:optional-workflows.adoc#risk-campaign-separation[campaign separation].

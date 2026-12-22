@@ -2,7 +2,7 @@
 
 The shared workflow answers one question: does the latest published product
 release work with the latest versioned Roc release on every supported target?
-Consumers call `.github/workflows/nightly-compatibility.yml` at a reviewed full
+Consumers call `.github/workflows/release-compatibility.yml` at a reviewed full
 SHA. The caller supplies the schedule and native prerequisites; the shared
 runner handles selection, archive validation, compilation, execution,
 diagnostics and reporting.
@@ -53,7 +53,7 @@ on:
     - cron: '17 13 * * *'
   workflow_dispatch:
     inputs:
-      nightly-tag:
+      roc-version:
         type: string
         default: ''
       release-tag:
@@ -65,14 +65,14 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: lukewilliamboswell/roc-automation/.github/workflows/nightly-compatibility.yml@REVIEWED_FULL_SHA
+    uses: lukewilliamboswell/roc-automation/.github/workflows/release-compatibility.yml@REVIEWED_FULL_SHA
     with:
-      nightly-tag: ${{ inputs.nightly-tag || '' }}
+      roc-version: ${{ inputs.roc-version || '' }}
       release-tag: ${{ inputs.release-tag || '' }}
       runners: '["ubuntu-24.04"]'
 ----
 
-Leave `nightly-tag` empty for the latest versioned Roc release. A manual run can
+Leave `roc-version` empty for the latest versioned Roc release. A manual run can
 name another version, an exact nightly tag or `latest-nightly`.
 
 The job-level ceiling allows the separate reporting job to manage the tracking
@@ -102,7 +102,7 @@ self-repository references are unavailable on GitHub Enterprise Server, this
 workflow targets GitHub.com.
 
 For native prerequisites, `setup-command` takes a JSON argv array such as
-`["blueprint", "run", "nightly-prerequisites"]`. It runs from the event commit's
+`["blueprint", "run", "compatibility-prerequisites"]`. It runs from the event commit's
 checkout inside the read-only test job and should only provision dependencies;
 it must never rebuild the package or replace archived examples. Any prerequisite
 error counts as a setup failure.
@@ -115,7 +115,7 @@ false when the command needs none of them:
 | Input | When to set it to `true`
 
 | `install-blueprint` | The command needs the repository's verified Blueprint. Cannot be combined with `install-kai`.
-| `install-kai` | The command needs the Kai release named in `Kaifile.roc`, such as `["kai", "run", "nightly-prerequisites"]`. A repository with a selected-actions policy must also allow the nested pinned Kai action.
+| `install-kai` | The command needs the Kai release named in `Kaifile.roc`, such as `["kai", "run", "compatibility-prerequisites"]`. A repository with a selected-actions policy must also allow the nested pinned Kai action.
 | `install-nix` | The environment needs Nix.
 |===
 
@@ -162,7 +162,7 @@ The runner's 10-second default case deadline guards against hangs in ordinary
 examples; it is never a budget for a search campaign, and an interrupted case
 counts as incomplete evidence even if it ran its full wall time.
 
-Routine PR CI verifies working-tree builds and smoke runs, while this nightly
+Routine PR CI verifies working-tree builds and smoke runs, while this daily
 verifies the published release on the selected compiler. Longer fuzz searches
 and measured benchmarks belong in separate scheduled or manual jobs, as
 xref:optional-workflows.adoc#fuzzing[Fuzzing] and
@@ -172,15 +172,15 @@ verdict.
 
 == Select one immutable pair
 
-The selection job resolves the latest Roc nightly and the newest published final
+The selection job resolves the Roc version and the newest published final
 numeric product release, such as `0.13.2` or `v1.2.3`. Drafts, prereleases and
 auxiliary tags (`tools-*`, `runtime-*`, `linker-inputs-*`) are excluded, and
 release lists are paginated so an incomplete listing fails explicitly. Every
 target receives the same `selection.json` instead of making independent lookups,
-and compiler execution confirms that the installed binary reports that nightly.
+and compiler execution confirms that the installed binary reports that version.
 
 The compiler is installed with
-xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`],
+xref:actions.adoc#install-the-roc-compiler[`actions/setup-roc`],
 which admits the platform archive only when its size and SHA-256 match the
 selected tag's published release metadata and re-verifies restored cache entries
 the same way. A failed download, missing digest or modified byte stream can
@@ -201,7 +201,7 @@ digest. Targets download by asset ID and check both length and digest before
 extracting or running anything, binding the tested bytes to the selection. Roc
 checks the content hashes in archived dependency URLs when fetching bundles.
 
-Pass `nightly-tag` or `release-tag` manually to reproduce a historical pair. Any
+Pass `roc-version` or `release-tag` manually to reproduce a historical pair. Any
 run with either override never opens or closes the latest-pair tracking issue.
 Set `report-issue: false` for a diagnostic-only caller.
 
@@ -326,9 +326,9 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: lukewilliamboswell/roc-automation/.github/workflows/nightly-compatibility.yml@REVIEWED_FULL_SHA
+    uses: lukewilliamboswell/roc-automation/.github/workflows/release-compatibility.yml@REVIEWED_FULL_SHA
     with:
-      nightly-tag: latest-nightly
+      roc-version: latest-nightly
       runners: '["ubuntu-24.04"]'
 ----
 
@@ -370,7 +370,7 @@ and 3-second backoff on explicit download failure diagnostics) when building the
 compatibility runner with the tooling compiler. Example cases run only after
 both `roc check` and `roc build` exit 0.
 
-The `nightly-compatibility-summary-<attempt>` artifact stores `summary.json`
+The `release-compatibility-summary-<attempt>` artifact stores `summary.json`
 with the selected identities, per-target results, counts and aggregate verdict.
 Artifacts are kept for 14 days; download anything needed for long-term
 investigation before expiry, or reproduce the pair manually with the recorded
@@ -454,7 +454,7 @@ xref:artifact-verification.adoc#verify-released-artifacts[Verify released artifa
 The three phases are `select`, `test` and `aggregate`, using the same `RA_*`
 environment contract as `actions/release-compatibility/action.yml`:
 
-`select`:: Requires `GH_TOKEN`, `GITHUB_REPOSITORY`, `RA_NIGHTLY`, `RA_RELEASE`,
+`select`:: Requires `GH_TOKEN`, `GITHUB_REPOSITORY`, `RA_ROC_VERSION`, `RA_RELEASE`,
 `RA_PACKAGE` and `RA_RUNNERS`.
 `test`:: Requires `RA_SELECTION`, `RA_RUNNER`, the actual `RA_COMPILER`
 executable, `RA_SETUP`, `RA_ENVIRONMENT`, `RA_CASE_TIMEOUT_MS`, `RA_PYTHON`,

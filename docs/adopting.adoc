@@ -61,7 +61,7 @@ when you upgrade a shared utility.
   downstream distribution and authenticated evidence without granting write
   permissions to jobs executing repository code.
 . *Workflows.* Replace the repository's workflows with `ci.yml`, `release.yml`,
-  and `nightly.yml`, plus any
+  and `compatibility.yml`, plus any
   xref:optional-workflows.adoc#optional-workflows[optional workflows] it needs.
   Call `actions/setup-blueprint` after checkout; it installs the release named
   in `Blueprint.roc` without Nix by default (set `install-nix: 'true'` only when
@@ -92,8 +92,8 @@ Record a link for each item in the final pull request.
   relationships, and a query identifies a known transitive component and its
   source. Documented coverage gaps are reviewed; the release process makes the
   documents and signature evidence available downstream.
-* A manual `nightly.yml` run passes against the latest release.
-* A deliberately failing `nightly.yml` run opens exactly one tracking issue, a second
+* A manual `compatibility.yml` run passes against the latest release.
+* A deliberately failing `compatibility.yml` run opens exactly one tracking issue, a second
   failure comments on it, and a passing run closes it.
 * `blueprint run check-settings -- <owner>/<name>`, run from roc-automation,
   passes every line for the repository.

@@ -6,7 +6,7 @@ on:
       - 'actions/fetch-dependency-sboms/**'
       - 'actions/sbom-sidecars/**'
       - 'actions/setup-blueprint/**'
-      - 'actions/setup-roc-nightly/**'
+      - 'actions/setup-roc/**'
       - 'examples/sbom-chain/**'
       - 'tests/check_released_sbom_tool.py'
       - 'tests/check_sbom_chain.py'
@@ -49,9 +49,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
         with:
-          nightly-tag: 0.1.0
+          version: 0.1.0
       - name: Exercise the released source app and trailing format flags
         run: python3 tests/check_released_sbom_tool.py --source
 
@@ -79,9 +79,9 @@ jobs:
           cp -R examples/sbom-chain/package examples/sbom-chain/app examples/sbom-chain/sbom .
       - uses: ./actions/setup-blueprint
       # The SBOM tool bundle runs on the exact Roc release its Blueprint release records.
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
         with:
-          nightly-tag: 0.1.0
+          version: 0.1.0
       - id: bundle
         name: Build the release file
         run: |

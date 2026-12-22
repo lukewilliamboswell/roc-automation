@@ -130,7 +130,7 @@ because `roc` moves as soon as Roc publishes a release, while `roc-stable` waits
 until the scripts have been tested with it.
 
 CI installs that compiler as `roc` with
-xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`],
+xref:actions.adoc#install-the-roc-compiler[`actions/setup-roc`],
 which is also how it is named on a contributor's machine. The Blueprint environment
 provides `roc-stable` and no `roc`, so the two names never collide.
 
@@ -144,14 +144,14 @@ flowchart LR
     CI --> Q1[Does this change work with the latest Roc release?]
     D[Maintainer dispatch] --> REL[release.yml]
     REL --> Q2[Do these exact bytes work? Then publish them once.]
-    S[Daily schedule] --> N[nightly.yml]
+    S[Daily schedule] --> N[compatibility.yml]
     N --> Q3[Does the published package work with the latest Roc release?]
 ....
 
 `ci.yml` tests the working tree. `release.yml` tests and publishes artifacts.
-`nightly.yml` tests what users already have. Each can fail without the others
+`compatibility.yml` tests what users already have. Each can fail without the others
 being wrong: a new Roc release can break `ci.yml` on an untouched pull request, and
-`nightly.yml` can fail while the default branch is green because the fix has not
+`compatibility.yml` can fail while the default branch is green because the fix has not
 been released. xref:workflows.adoc#the-three-workflows[The three workflows]
 describes each in full.
 
@@ -177,7 +177,7 @@ own CI is there to find. It therefore tests on one runner.
 | Concern | A Roc package
 
 | Runners
-| One. `ci.yml`, the test job of `release.yml` and `nightly.yml` each run on `ubuntu-latest` only.
+| One. `ci.yml`, the test job of `release.yml` and `compatibility.yml` each run on `ubuntu-latest` only.
 
 | Required status checks
 | The job names themselves. With no matrix there is no aggregate job.
@@ -214,8 +214,8 @@ by full commit SHA. A repository keeps only what knows its own package.
 | `actions/setup-blueprint`: install the verified `blueprint` binary, with optional Nix
 | `Blueprint.roc` and `Blueprint.lock`
 
-| `actions/nightly-report`: keep the nightly tracking issue
-| The test job of `nightly.yml`, its matrix and its schedule
+| `actions/compatibility-report`: keep the compatibility tracking issue
+| The test job of `compatibility.yml`, its matrix and its schedule
 
 | `actions/build-docs`: render an AsciiDoc manual as a site and PDF
 | `docs/*.adoc`

@@ -9,15 +9,15 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@unittest.skipUnless((ROOT / ".github/workflows/nightly-compatibility.yml").is_file(), "workflow source is not part of the standalone artifact")
+@unittest.skipUnless((ROOT / ".github/workflows/release-compatibility.yml").is_file(), "workflow source is not part of the standalone artifact")
 class CompatibilityWorkflowSecurityTests(unittest.TestCase):
     def test_internal_components_inherit_the_consumer_pinned_revision(self):
         import re
 
-        workflow = (ROOT / ".github/workflows/nightly-compatibility.yml").read_text()
+        workflow = (ROOT / ".github/workflows/release-compatibility.yml").read_text()
         references = re.findall(r"uses:\s+(\S+)", workflow)
         self.assertEqual(references.count("$/actions/release-compatibility"), 3)
-        self.assertEqual(references.count("$/actions/nightly-report"), 1)
+        self.assertEqual(references.count("$/actions/compatibility-report"), 1)
         action = (ROOT / "actions/release-compatibility/action.yml").read_text()
         self.assertIn("uses: $/actions/setup-blueprint", action)
         for source in (workflow, action):
@@ -33,7 +33,7 @@ class CompatibilityWorkflowSecurityTests(unittest.TestCase):
     def test_aggregate_finds_single_and_multiple_target_artifacts(self):
         import fnmatch
 
-        workflow = (ROOT / ".github/workflows/nightly-compatibility.yml").read_text()
+        workflow = (ROOT / ".github/workflows/release-compatibility.yml").read_text()
         aggregate = workflow.split("\n  aggregate:\n", 1)[1].split("\n  report:\n", 1)[0]
         download = aggregate.split("pattern:", 1)[1].split("      - id: aggregate", 1)[0]
         pattern = download.splitlines()[0].strip().strip("'\"")
@@ -43,7 +43,7 @@ class CompatibilityWorkflowSecurityTests(unittest.TestCase):
         for runners in (("ubuntu-24.04",), ("ubuntu-24.04", "macos-15")):
             for missing in (False, True):
                 with self.subTest(runners=runners, missing=missing), tempfile.TemporaryDirectory() as temporary:
-                    names = ["nightly-selection", "unrelated-artifact"]
+                    names = ["compatibility-selection", "unrelated-artifact"]
                     names += [f"compatibility-{runner}" for runner in runners if not missing or runner != runners[-1]]
                     selected = [name for name in names if any(fnmatch.fnmatchcase(name, glob) for glob in alternatives)]
                     self.assertNotIn("unrelated-artifact", selected)
@@ -51,7 +51,7 @@ class CompatibilityWorkflowSecurityTests(unittest.TestCase):
                         # download-artifact v8 flattens exactly one match.
                         destination = Path(temporary) if len(selected) == 1 else Path(temporary) / name
                         destination.mkdir(exist_ok=True)
-                        filename = "selection.json" if name == "nightly-selection" else "result.json"
+                        filename = "selection.json" if name == "compatibility-selection" else "result.json"
                         (destination / filename).write_text("{}")
                     discovered = [(Path(temporary) / f"compatibility-{runner}" / "result.json").is_file()
                                   for runner in runners]
@@ -70,7 +70,7 @@ class CompatibilityWorkflowSecurityTests(unittest.TestCase):
                 return evaluate(node.left) == evaluate(node.comparators[0])
             raise AssertionError("unsupported job-guard expression")
 
-        workflow = (ROOT / ".github/workflows/nightly-compatibility.yml").read_text()
+        workflow = (ROOT / ".github/workflows/release-compatibility.yml").read_text()
         job, kai_job = workflow.split("\n  test:\n", 1)[1].split("\n  test-kai:\n", 1)
         kai_job = kai_job.split("\n  aggregate:\n", 1)[0]
         self.assertIn("strategy: *test-strategy", kai_job)
@@ -104,7 +104,7 @@ class CompatibilityWorkflowSecurityTests(unittest.TestCase):
                             and ref_name == "trunk" and ready == "true" and kai == use_kai)
                 self.assertEqual(actual, expected)
 
-    def test_tooling_installation_cannot_shadow_package_nightly(self):
+    def test_tooling_installation_cannot_shadow_package_compiler(self):
         import importlib.util
         from unittest.mock import patch
         source = ROOT / "actions/release-compatibility/bootstrap.py"
@@ -113,7 +113,7 @@ class CompatibilityWorkflowSecurityTests(unittest.TestCase):
         spec.loader.exec_module(bootstrap)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
-            compiler = root / "roc-nightly-install" / "roc_nightly-windows_x86_64-tooling"
+            compiler = root / "setup-roc-install" / "roc_nightly-windows_x86_64-tooling"
             compiler.mkdir(parents=True)
             executable = compiler / ("roc.exe" if os.name == "nt" else "roc")
             executable.write_bytes(b"fixture")
@@ -126,11 +126,11 @@ class CompatibilityWorkflowSecurityTests(unittest.TestCase):
             values = dict(line.split("=", 1) for line in outputs.read_text().splitlines())
             directory = Path(values["directory"])
             self.assertTrue((directory / "tooling" / executable.name).is_file())
-            self.assertEqual(list(root.glob("roc-nightly-install/roc_nightly-*")), [])
+            self.assertEqual(list(root.glob("setup-roc-install/roc_nightly-*")), [])
             self.assertTrue(Path(values["archive-helper"]).is_file())
             build.assert_called_once()
 
-    def test_bootstrap_refuses_a_compiler_setup_roc_nightly_did_not_install(self):
+    def test_bootstrap_refuses_a_compiler_setup_roc_did_not_install(self):
         import importlib.util
         from unittest.mock import patch
         source = ROOT / "actions/release-compatibility/bootstrap.py"
@@ -157,25 +157,25 @@ class CompatibilityWorkflowSecurityTests(unittest.TestCase):
 
         action = (ROOT / "actions/release-compatibility/action.yml").read_text()
         steps = re.split(r"(?m)^    - ", action)[1:]
-        installers = [step for step in steps if "uses: $/actions/setup-roc-nightly\n" in step]
+        installers = [step for step in steps if "uses: $/actions/setup-roc\n" in step]
         self.assertEqual(len(installers), 2)
         tooling, package = installers
         # Controller tooling is still fixed; the new transport must not turn
         # that build into execution by a consumer-selected compiler.
-        self.assertIn("nightly-tag: 0.1.0", tooling)
-        self.assertNotIn("inputs.nightly-tag", tooling)
+        self.assertIn("version: 0.1.0", tooling)
+        self.assertNotIn("inputs.roc-version", tooling)
         self.assertTrue(package.startswith("if: inputs.phase == 'test'\n"))
-        self.assertIn("nightly-tag: ${{ inputs.nightly-tag }}", package)
-        self.assertNotIn("nightly-tag: ''", package)
+        self.assertIn("version: ${{ inputs.roc-version }}", package)
+        self.assertNotIn("version: ''", package)
         self.assertLess(action.index(package), action.index("    - id: run\n"))
 
         workflow = (ROOT / ".github/workflows/release-package.yml").read_text()
         for name, selected in (
-                ("Install the package compiler", "${{ steps.nightly.outputs.tag }}"),
-                ("Install the package compiler this run resolved", "${{ needs.build.outputs.nightly }}")):
+                ("Install the package compiler", "${{ steps.roc-version.outputs.tag }}"),
+                ("Install the package compiler this run resolved", "${{ needs.build.outputs.roc-version }}")):
             block = workflow.split(f"      - name: {name}\n", 1)[1].split("\n      - ", 1)[0]
-            self.assertIn("uses: ./.roc-automation/actions/setup-roc-nightly\n", block)
-            self.assertIn("nightly-tag: " + selected, block)
+            self.assertIn("uses: ./.roc-automation/actions/setup-roc\n", block)
+            self.assertIn("        version: " + selected, block)
 
     @unittest.skipIf(os.name == "nt", "the selection step runs on Linux")
     def test_release_compiler_defaults_to_the_versioned_release(self):
@@ -208,14 +208,14 @@ class CompatibilityWorkflowSecurityTests(unittest.TestCase):
             self.assertEqual(resolve("", published="null"), (1, ""))
 
     def test_report_job_has_no_consumer_execution_or_artifact_download(self):
-        workflow = (ROOT / ".github/workflows/nightly-compatibility.yml").read_text()
+        workflow = (ROOT / ".github/workflows/release-compatibility.yml").read_text()
         report = workflow.split("\n  report:\n", 1)[1]
         self.assertIn("issues: write", report)
         self.assertNotIn("checkout@", report)
         self.assertNotIn("download-artifact@", report)
         self.assertNotIn("run:", report)
         self.assertNotIn("setup-command:", report)
-        self.assertIn("inputs.nightly-tag == '' && inputs.release-tag == ''", report)
+        self.assertIn("inputs.roc-version == '' && inputs.release-tag == ''", report)
 
     def test_report_job_proves_default_selectors_for_manual_badges(self):
         import ast
@@ -232,24 +232,24 @@ class CompatibilityWorkflowSecurityTests(unittest.TestCase):
                 return evaluate(node.left) == evaluate(node.comparators[0])
             raise AssertionError("unsupported report guard")
 
-        workflow = (ROOT / ".github/workflows/nightly-compatibility.yml").read_text()
+        workflow = (ROOT / ".github/workflows/release-compatibility.yml").read_text()
         report = workflow.split("\n  report:\n", 1)[1]
         self.assertIn("name: Track release compatibility", report)
         guard = re.search(r"^    if: (.+)$", report, re.MULTILINE).group(1)
         guard = guard.replace("always()", "True").replace("&&", " and ").replace("||", " or ")
-        for enabled, nightly, release, outcome in itertools.product(
+        for enabled, requested, release, outcome in itertools.product(
                 (False, True), ("", "nightly-old", "latest-nightly", "0.1.0"), ("", "old-release"), ("success", "failure", "none")):
-            with self.subTest(enabled=enabled, nightly=nightly, release=release, outcome=outcome):
-                context = {"inputs.report-issue": enabled, "inputs.nightly-tag": nightly,
+            with self.subTest(enabled=enabled, requested=requested, release=release, outcome=outcome):
+                context = {"inputs.report-issue": enabled, "inputs.roc-version": requested,
                            "inputs.release-tag": release, "needs.aggregate.outputs.report": outcome}
                 expression = re.sub(r"\b(?:inputs|needs)\.[A-Za-z_.-]+",
                                     lambda match: repr(context[match.group()]), guard)
                 self.assertEqual(evaluate(ast.parse(expression, mode="eval").body),
-                                 enabled and not nightly and not release and outcome in ("success", "failure"))
+                                 enabled and not requested and not release and outcome in ("success", "failure"))
 
     def test_every_remote_reference_is_immutable_and_only_report_can_write(self):
         import re
-        workflow = (ROOT / ".github/workflows/nightly-compatibility.yml").read_text()
+        workflow = (ROOT / ".github/workflows/release-compatibility.yml").read_text()
         action = (ROOT / "actions/release-compatibility/action.yml").read_text()
         for source in (workflow, action):
             for reference in re.findall(r"uses:\s+(\S+)", source):

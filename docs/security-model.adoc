@@ -72,17 +72,17 @@ identities and rejected transitions.
 | `pages: write`, `id-token: write`
 | No: deploys a Pages artifact built by a read-only job
 
-| `nightly.yml` test
+| `compatibility.yml` test
 | `contents: read`
 | Yes: published examples and optional default-branch native prerequisites
 
-| `nightly.yml` selection and aggregation
+| `compatibility.yml` selection and aggregation
 | `contents: read`
 | No: pinned shared runner and inert release/result metadata
 
-| `nightly.yml` report
+| `compatibility.yml` report
 | `issues: write`
-| No: runs `actions/nightly-report`
+| No: runs `actions/compatibility-report`
 |===
 
 Every publish job accepts only a manual dispatch on the default branch, stays
@@ -92,7 +92,7 @@ commit never runs with release credentials.
 
 The compatibility workflow holds no contents, pull-request, actions or
 status write access in any job, so it cannot commit, merge, dispatch or publish.
-Its report job runs `actions/nightly-report` from the same immutable commit as
+Its report job runs `actions/compatibility-report` from the same immutable commit as
 the consumer-pinned reusable workflow through a `$/` self-repository reference
 and checks out nothing. Both controller and nested installer come from that
 same revision; no workspace action can replace them. The report job receives
@@ -111,7 +111,7 @@ repository's branch rules.
 
 The publish and report jobs hold the tokens that can modify releases and
 issues. Each runs one shared action (`actions/publish-release` or
-`actions/nightly-report`), backed by a Roc script from roc-automation at the
+`actions/compatibility-report`), backed by a Roc script from roc-automation at the
 full commit SHA the workflow names. Those two jobs execute only:
 
 * Nix, installed by an install action referenced by full commit SHA, which
@@ -179,7 +179,7 @@ clean local cache. That assumption does not cover pre-existing caches on a
 maintainer's workstation.
 
 The package compiler is the latest versioned Roc release and stays unpinned. It is
-installed by xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`],
+installed by xref:actions.adoc#install-the-roc-compiler[`actions/setup-roc`],
 which roc-automation's own workflows also use for fixed tooling compilers,
 including official numbered Roc releases such as `0.1.0` from `roc-lang/roc`
 alongside nightlies from `roc-lang/nightlies`. Without admission checks, a
@@ -244,9 +244,7 @@ no caller-supplied hash fails the step.
 
 The action accepts only a valid release version (from `version` or
 `Blueprint.roc`) and constructs the download URL itself under
-`roc-blueprint` releases, using versioned binary asset names
-(`blueprint-<system>-<version>`) for `0.15.0` and later and unversioned names
-for earlier releases. Neither input can redirect the download. The binary lands
+`roc-blueprint` releases. Neither input can redirect the download. The binary lands
 in a private temporary file and becomes executable on `PATH` only after its
 SHA-256 matches. Any hash mismatch, unrecorded release or unsupported runner
 fails the step and installs nothing.
@@ -354,7 +352,7 @@ incomplete trees never mark a consumer current.
 Compatibility evidence requires an eligible latest-pair run of the pinned
 shared compatibility workflow. The dashboard verifies the immutable caller revision,
 aggregate-job origin, complete current-attempt inventory and pass freshness.
-The xref:nightly-compatibility.adoc#read-the-downstream-dashboard[dashboard contract]
+The xref:release-compatibility.adoc#read-the-downstream-dashboard[dashboard contract]
 defines eligible scheduled/manual runs and stale results.
 
 == Shared release-compatibility runner
@@ -381,7 +379,7 @@ The runner bounds child execution and output, terminates descendant process
 trees, keeps both passing and failing diagnostics, and escapes workflow
 commands in console logs. Tests cover archive admission, interruptions and real
 native targets. Allowed compiler switches and suite fields live in the
-xref:nightly-compatibility.adoc#publish-the-suite-contract[suite contract].
+xref:release-compatibility.adoc#publish-the-suite-contract[suite contract].
 
 Aggregation checks every declared target's source/compiler identity, counts and
 run attempt as inert JSON; a single matrix job never counts as a complete pass.

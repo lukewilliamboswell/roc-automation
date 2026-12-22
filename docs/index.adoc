@@ -13,7 +13,7 @@
 [.lead]
 This manual describes an opinionated approach for managing a Roc package or
 platform repository: how
-its tooling is pinned, what its pull-request, release and nightly workflows
+its tooling is pinned, what its pull-request, release and compatibility workflows
 prove, and what every release contains. roc-automation holds the shared actions
 that implement the parts every repository needs identically.
 
@@ -79,7 +79,7 @@ include::policy.adoc[leveloffset=+1]
 
 include::workflows.adoc[leveloffset=+1]
 
-include::nightly-compatibility.adoc[leveloffset=+1]
+include::release-compatibility.adoc[leveloffset=+1]
 
 include::optional-workflows.adoc[leveloffset=+1]
 

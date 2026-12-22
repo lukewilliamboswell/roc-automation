@@ -104,7 +104,7 @@ output directory.
 
 Preserve bounded stdout and stderr on both passing and failing compiler runs.
 Compiler warnings fail the published-examples gate; see
-xref:nightly-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
+xref:release-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
 Timeouts, cancellations, skips or missing
 reports never count as a pass. Bound child execution and tear down descendants
 on exit. Escape workflow commands in console output while keeping raw bytes in

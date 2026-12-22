@@ -6,7 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
-FILTERED = ("blueprint-adoption", "compatibility", "compatibility-consumer-smoke", "installers", "release-tools", "sbom", "utilities")
+FILTERED = ("blueprint-adoption", "compatibility-consumer-smoke", "compatibility-tests", "installers", "release-tools", "sbom", "utilities")
 REFERENCE = re.compile(r"(?<![\w./-])(?:\./|\$/)?((?:actions|examples|scripts|tests|tools)/[\w./-]*[\w-])")
 DISCOVERED = re.compile(r"discover -s ([\w/-]+) -p ([\w.]+)")
 

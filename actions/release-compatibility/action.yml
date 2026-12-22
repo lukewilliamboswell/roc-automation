@@ -4,7 +4,7 @@ inputs:
   phase:
     description: select, test or aggregate
     required: true
-  nightly-tag:
+  roc-version:
     description: Exact nightly tag or Roc release version; select resolves the latest versioned release when empty, and the latest nightly for latest-nightly
     default: ''
   release-tag:
@@ -50,8 +50,8 @@ outputs:
   ready:
     value: ${{ steps.run.outputs.ready }}
     description: Whether selection completed
-  nightly:
-    value: ${{ steps.run.outputs.nightly }}
+  roc-version:
+    value: ${{ steps.run.outputs.roc-version }}
     description: Resolved nightly tag or Roc release version
   release:
     value: ${{ steps.run.outputs.release }}
@@ -80,9 +80,9 @@ runs:
         fi
     # Build the controller with its fixed tooling compiler before installing the
     # package compiler. No consumer Blueprint, Nix environment or code is needed.
-    - uses: $/actions/setup-roc-nightly
+    - uses: $/actions/setup-roc
       with:
-        nightly-tag: 0.1.0
+        version: 0.1.0
     - id: build
       shell: bash
       env:
@@ -95,9 +95,9 @@ runs:
           python3 "$ACTION_PATH/bootstrap.py"
         fi
     - if: inputs.phase == 'test'
-      uses: $/actions/setup-roc-nightly
+      uses: $/actions/setup-roc
       with:
-        nightly-tag: ${{ inputs.nightly-tag }}
+        version: ${{ inputs.roc-version }}
     - if: inputs.phase == 'test' && inputs.install-blueprint == 'true'
       uses: $/actions/setup-blueprint
       with:
@@ -110,7 +110,7 @@ runs:
         RA_ARCHIVE_HELPER: ${{ steps.build.outputs.archive-helper }}
         RA_PHASE: ${{ inputs.phase }}
         RA_DIRECTORY: ${{ steps.build.outputs.directory }}
-        RA_NIGHTLY: ${{ inputs.nightly-tag }}
+        RA_ROC_VERSION: ${{ inputs.roc-version }}
         RA_RELEASE: ${{ inputs.release-tag }}
         RA_PACKAGE_INPUT: ${{ inputs.package-name }}
         RA_RUNNERS: ${{ inputs.runners }}

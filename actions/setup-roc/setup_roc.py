@@ -58,7 +58,7 @@ MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 4 * MAX_ARCHIVE_BYTES
 MAX_MEMBERS = 100_000
 ATTEMPTS = 3
-USER_AGENT = "roc-automation-setup-roc-nightly"
+USER_AGENT = "roc-automation-setup-roc"
 GLUE_FILES = {"ROC_RUST_GLUE": "RustGlue.roc", "ROC_ZIG_GLUE": "ZigGlue.roc", "ROC_C_GLUE": "CGlue.roc"}
 GLUE_VARIABLES = ("ROC_GLUE_PLATFORM_URL", "ROC_GLUE_PLATFORM_PACKAGE")
 
@@ -81,7 +81,7 @@ OPENER = urllib.request.build_opener(HttpsOnly)
 def platform_for(runner_os: str, runner_arch: str) -> tuple[str, str]:
     platform = PLATFORMS.get((runner_os, runner_arch))
     if platform is None:
-        raise ValueError(f"no Roc nightly is published for {runner_os} {runner_arch}")
+        raise ValueError(f"no Roc compiler is published for {runner_os} {runner_arch}")
     return platform
 
 
@@ -177,7 +177,7 @@ def select(metadata: dict, platform: str, extension: str, requested: str) -> dic
 
 def resolve(env, request: Request = request_metadata) -> dict:
     platform, extension = platform_for(env.get("RUNNER_OS", ""), env.get("RUNNER_ARCH", ""))
-    requested = env.get("INPUT_NIGHTLY_TAG", "").strip()
+    requested = env.get("INPUT_VERSION", "").strip()
     if requested == LATEST_NIGHTLY:
         url = f"{API}/latest"
     elif requested:
@@ -213,7 +213,7 @@ def safe_path(value: str, what: str) -> Path:
 def store_directory(env, sha256: str, windows: bool) -> Path:
     """Where verified archives are kept, beside Blueprint's store: XDG_CACHE_HOME, then LOCALAPPDATA on Windows, then .cache in HOME."""
     home = env.get("XDG_CACHE_HOME") or (windows and env.get("LOCALAPPDATA")) or str(Path(env.get("HOME", "")) / ".cache")
-    return safe_path(home, "the cache home") / "roc-automation" / "roc-nightly" / "v1" / "sha256" / sha256
+    return safe_path(home, "the cache home") / "roc-automation" / "roc" / "v1" / "sha256" / sha256
 
 
 def private_directory(directory: Path) -> None:
@@ -395,7 +395,7 @@ def install(selection: dict, install_root: Path, store: Path | None, download: F
     """Admit restored or downloaded bytes, keep them in the store, and extract a fresh tree."""
     download = download or fetch
     private_directory(install_root)
-    scratch = Path(tempfile.mkdtemp(prefix="roc-nightly-", dir=install_root))
+    scratch = Path(tempfile.mkdtemp(prefix="setup-roc-", dir=install_root))
     candidate = scratch / selection["asset"]
     hit = False
     try:
@@ -468,7 +468,7 @@ def main(prepare: bool) -> None:
         store = store_directory(env, selection["sha256"], windows) if cache else None
         write_lines(env["GITHUB_OUTPUT"], {field: str(selection[field]) for field in SELECTION_FIELDS} | {
             "store": str(store or ""),
-            "cache-key": f"roc-nightly-v1-{selection['platform']}-{selection['sha256']}" if cache else "",
+            "cache-key": f"roc-v1-{selection['platform']}-{selection['sha256']}" if cache else "",
         })
         print(f"Selected {selection['asset']} of {selection['tag']}: {selection['size']} bytes, SHA-256 {selection['sha256']}")
         return

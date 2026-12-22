@@ -68,9 +68,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c67311988ca20bc19e2a337a3697c97ccdc23468
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c67311988ca20bc19e2a337a3697c97ccdc23468
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@c67311988ca20bc19e2a337a3697c97ccdc23468
         with:
-          nightly-tag: ${{ env.SBOM_COMPILER }}
+          version: ${{ env.SBOM_COMPILER }}
       - id: build
         name: Build the exact bundle that will be published
         run: |
@@ -131,9 +131,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c67311988ca20bc19e2a337a3697c97ccdc23468
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c67311988ca20bc19e2a337a3697c97ccdc23468
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@c67311988ca20bc19e2a337a3697c97ccdc23468
         with:
-          nightly-tag: ${{ env.SBOM_COMPILER }}
+          version: ${{ env.SBOM_COMPILER }}
       - name: Build the exact executable that will be published
         run: |
           mkdir dist

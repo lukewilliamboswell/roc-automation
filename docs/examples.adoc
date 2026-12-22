@@ -86,7 +86,7 @@ xref:testing.adoc#integration-tests[Integration tests].
   runtime, is still checked and built, and the specification says so
   explicitly. It is never silently skipped.
 * Compiler warnings fail the check; see
-  xref:nightly-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
+  xref:release-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
 
 == The examples archive
 
@@ -113,7 +113,7 @@ Git-tracked file under `examples/` goes into the archive, keeping untracked
 build outputs out of releases.
 
 Publish the versioned `spec.json` and ZIP layout in
-xref:nightly-compatibility.adoc#publish-the-suite-contract[Publish the suite contract]
+xref:release-compatibility.adoc#publish-the-suite-contract[Publish the suite contract]
 so that the same immutable archive is executable by the central compatibility runner.
 
 Nothing else in an example changes. The archived examples differ from the
@@ -132,7 +132,7 @@ script verifies that.
 
 A user who wants a starter downloads the archive for the release they are
 installing. The archive is also the fixed input to
-xref:workflows.adoc#nightly-compatibility[daily compatibility], which is why
+xref:workflows.adoc#release-compatibility[daily compatibility], which is why
 it carries its own expected output: the default branch's specification describes
 the default branch, not the release.
 

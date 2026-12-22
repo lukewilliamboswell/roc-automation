@@ -237,7 +237,7 @@ grant write permissions to a fork or PR workflow.
 
 == Routine consumption
 
-Ordinary pull requests, nightly compatibility runs, local builds and platform
+Ordinary pull requests, release compatibility runs, local builds and platform
 release assembly read the committed lock using
 xref:actions.adoc#fetch-build-inputs[`actions/fetch-build-inputs`] (or the same
 verification contract locally). The action accepts schema version 1, 2 or 3

@@ -119,8 +119,8 @@ not supported.
 
 === As a release binary
 
-Each roc-blueprint release attaches prebuilt `blueprint-<system>` binaries and a
-`blueprint.sha256` file. Starting with Blueprint 0.10.0, prebuilt binaries and
+Each roc-blueprint release attaches prebuilt `blueprint-<system>-<version>`
+binaries (plus `.exe` on Windows) and a `blueprint.sha256` file. The binaries and
 the shared xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`]
 installer support five systems: `x86_64-linux`, `aarch64-linux`,
 `aarch64-darwin`, `x86_64-darwin`, and `x86_64-windows`. Download the binary for
@@ -142,7 +142,7 @@ xref:platforms.adoc#the-runner-jobs[Maintain a platform].
 === What the command needs
 
 The binary needs neither Python nor Roc installed. It embeds its fixed
-configuration compiler, the nightly its release notes record. On first use it
+configuration compiler, the Roc version its release notes record. On first use it
 installs the embedded archive into its content-addressed store and verifies the
 recorded hash before extraction. It reuses verified bytes on later runs and
 repairs a damaged archive from its embedded copy. Bootstrapping this compiler
@@ -187,7 +187,7 @@ the latest versioned Roc release, then calls a task:
 . Set up the verified `blueprint` binary, requesting Nix when needed, with
   xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`].
 . Install the latest versioned Roc release as `roc` with
-  xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`].
+  xref:actions.adoc#install-the-roc-compiler[`actions/setup-roc`].
 . Run `blueprint run <task>`.
 
 Choose runners for which the selected release has reviewed binaries in
