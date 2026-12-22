@@ -1,9 +1,9 @@
-name: Published release on the Roc nightly
+name: Published release on a Roc compiler
 on:
   workflow_call:
     inputs:
       nightly-tag:
-        description: Exact nightly for a diagnostic rerun; empty resolves latest
+        description: Roc compiler; empty resolves the latest versioned release, latest-nightly the latest nightly, and an exact version or nightly tag reruns that compiler
         type: string
         default: ''
       release-tag:
@@ -47,7 +47,8 @@ on:
         default: true
 permissions: {}
 concurrency:
-  group: shared-release-compatibility-${{ github.repository }}-${{ github.ref }}
+  # The optional nightly check must not hold up or replace a queued required run.
+  group: shared-release-compatibility-${{ github.repository }}-${{ github.ref }}-${{ inputs.nightly-tag == 'latest-nightly' && 'nightly' || 'release' }}
   cancel-in-progress: false
 jobs:
   select:
@@ -234,8 +235,14 @@ jobs:
         run: echo 'Every target passed; no compatibility action required.'
       - name: Published examples failed
         if: steps.aggregate.outputs.outcome == 'incompatible'
+        env:
+          COMPILER: ${{ needs.select.outputs.nightly }}
         run: |
-          echo '::error::Published examples failed. Inspect diagnostics and prepare a compatible patch release.'
+          if [[ "$COMPILER" == nightly-* ]]; then
+            echo '::error::Published examples failed on a Roc nightly. Inspect diagnostics and report compiler bugs to roc-lang/roc.'
+          else
+            echo '::error::Published examples failed. Inspect diagnostics and prepare a compatible patch release.'
+          fi
           exit 1
       - name: Compatibility evidence incomplete
         if: steps.aggregate.outputs.outcome != 'compatible' && steps.aggregate.outputs.outcome != 'incompatible'

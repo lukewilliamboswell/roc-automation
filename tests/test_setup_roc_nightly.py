@@ -166,16 +166,27 @@ class Selection(unittest.TestCase):
                 nightly.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_NIGHTLY_TAG": tag},
                                 request=lambda url, token: self.fail("asked GitHub"))
 
-    def test_asks_for_the_requested_tag_or_the_latest_with_the_token(self):
+    def test_asks_for_the_requested_tag_or_channel_with_the_token(self):
         asked = []
+        numbered = numbered_release("0.1.0", "linux_x86_64", "tar.gz")[0]
 
         def answer(url, token):
             asked.append((url, token))
-            return json.dumps(release()).encode()
+            return json.dumps(numbered if url.startswith(nightly.RELEASE_API) else release()).encode()
 
         nightly.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_NIGHTLY_TAG": TAG, "INPUT_TOKEN": "t"}, answer)
-        nightly.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_NIGHTLY_TAG": ""}, answer)
-        self.assertEqual(asked, [(f"{nightly.API}/tags/{TAG}", "t"), (f"{nightly.API}/latest", "")])
+        default = nightly.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_NIGHTLY_TAG": ""}, answer)
+        newest = nightly.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_NIGHTLY_TAG": "latest-nightly"}, answer)
+        self.assertEqual(asked, [(f"{nightly.API}/tags/{TAG}", "t"), (f"{nightly.RELEASE_API}/latest", ""),
+                                 (f"{nightly.API}/latest", "")])
+        self.assertEqual((default["tag"], newest["tag"]), ("0.1.0", TAG))
+
+    def test_refuses_a_latest_answer_from_the_other_channel(self):
+        numbered = numbered_release("0.1.0", "linux_x86_64", "tar.gz")[0]
+        for requested, metadata in (("", release()), ("latest-nightly", numbered)):
+            with self.subTest(requested=requested), self.assertRaisesRegex(ValueError, "other release channel"):
+                nightly.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_NIGHTLY_TAG": requested},
+                                lambda url, token: json.dumps(metadata).encode())
 
     def test_selects_numbered_release_from_roc_lang_roc(self):
         for runner_os, runner_arch, platform, extension in (

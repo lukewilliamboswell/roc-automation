@@ -78,10 +78,16 @@ select! = || {
 	runner_names : Try(List(Str), _)
 	runner_names = Json.parse(env!("RA_RUNNERS")?)
 	chosen_runners = runner_names.map_err(|_| "invalid runner JSON")?
-	if !Compatibility.valid_repository(repository) or !Compatibility.path(package_name) or package_name.contains("/") or !Compatibility.valid_runners(chosen_runners) or (requested != "" and (!Compatibility.tag(requested) or !requested.starts_with("nightly-"))) or (requested_release != "" and !Compatibility.version(requested_release)) {
+	if !Compatibility.valid_repository(repository) or !Compatibility.path(package_name) or package_name.contains("/") or !Compatibility.valid_runners(chosen_runners) or !["", "latest-nightly"].contains(requested) and !Compatibility.compiler(requested) or (requested_release != "" and !Compatibility.version(requested_release)) {
 		return Err("invalid selection inputs")
 	}
-	nightly = if (requested == "") get!("repos/roc-lang/nightlies/releases/latest", ".tag_name")?.trim() else requested
+	# Published packages support the latest versioned Roc release. A nightly is
+	# tested only on request, to find compiler bugs to report upstream.
+	nightly = match requested {
+		"" => get!("repos/roc-lang/roc/releases/latest", ".tag_name")?.trim()
+		"latest-nightly" => get!("repos/roc-lang/nightlies/releases/latest", ".tag_name")?.trim()
+		exact => exact
+	}
 	var $releases = []
 	var $complete = Bool.False
 	pages : List(U64)
@@ -111,7 +117,7 @@ selection! = || {
 	parsed : Try(Compatibility.Selection, _)
 	parsed = Json.parse(read!(Path.utf8(env!("RA_SELECTION")?))?)
 	match parsed {
-		Ok(value) if value.schema_version == 1 and Compatibility.valid_repository(value.repository) and Compatibility.valid_runners(value.runners) and Compatibility.tag(value.nightly) and value.nightly.starts_with("nightly-") and Compatibility.version(value.release) and Compatibility.digest(value.asset.digest) and Compatibility.path(value.asset.name) and !value.asset.name.contains("/") and value.asset.name.ends_with(".zip") and value.asset.size > 0 and value.asset.size <= 50_000_000 => Ok(value)
+		Ok(value) if value.schema_version == 1 and Compatibility.valid_repository(value.repository) and Compatibility.valid_runners(value.runners) and Compatibility.compiler(value.nightly) and Compatibility.version(value.release) and Compatibility.digest(value.asset.digest) and Compatibility.path(value.asset.name) and !value.asset.name.contains("/") and value.asset.name.ends_with(".zip") and value.asset.size > 0 and value.asset.size <= 50_000_000 => Ok(value)
 		_ => Err("invalid selection artifact")
 	}
 }
@@ -172,8 +178,8 @@ execute! = |selected, initial, directory| {
 		_ => return Err("case timeout must be 1–300000 milliseconds")
 	}
 	version = Examples.command!(commands, 1, [compiler, "version"], root, [], 30_000)?
-	if version.status != "exited" or version.code != 0 or !Str.from_utf8_lossy(version.stdout).contains(selected.nightly) {
-		return Err("installed compiler identity does not match the selected nightly")
+	if version.status != "exited" or version.code != 0 or !Compatibility.reports_compiler(Str.from_utf8_lossy(version.stdout), selected.nightly) {
+		return Err("installed compiler identity does not match the selected compiler")
 	}
 	ran = Examples.execute!({ compiler, root, suite, dependencies: suite.dependencies, setup: commands, case_timeout_ms: case_timeout, source: Direct, retry_dependency_fetch: Bool.True, mode: Compare, first_number: 2 })?
 	counted = { ..initial, detail: Str.join_with(ran.dependency_fetch_failures, "\n"), tested: ran.tested, failed: ran.failed, skipped: ran.skipped, diagnostic_commands: ran.diagnostic_commands }

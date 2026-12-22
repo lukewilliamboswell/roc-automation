@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install a Roc nightly whose archive matches the digest its release publishes.
+"""Install a Roc compiler whose archive matches the digest its release publishes.
 
 The release is read once through the GitHub API with the workflow token. The
 archive is downloaded from the release's public download address without any
@@ -37,6 +37,7 @@ RELEASE_DOWNLOADS = f"https://github.com/{RELEASE_REPOSITORY}/releases/download"
 NIGHTLY_TAG = re.compile(r"nightly-[A-Za-z0-9][A-Za-z0-9._-]{0,119}")
 RELEASE_TAG = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?")
 TAG = NIGHTLY_TAG
+LATEST_NIGHTLY = "latest-nightly"
 SHA256 = re.compile(r"[0-9a-f]{64}")
 ASSET_NAME = re.compile(r"roc_nightly-[A-Za-z0-9._-]{1,180}")
 RESERVED_WINDOWS_NAMES = frozenset({
@@ -90,7 +91,7 @@ def is_release_tag(tag: str) -> bool:
 
 def checked_tag(tag: str) -> str:
     if not (NIGHTLY_TAG.fullmatch(tag) or RELEASE_TAG.fullmatch(tag)):
-        raise ValueError(f"{tag!r} is not a Roc nightly tag such as nightly-2026-11-18-a520eed or release version such as 0.1.0")
+        raise ValueError(f"{tag!r} is not a Roc nightly tag such as nightly-2026-11-18-a520eed or release version such as 0.1.0, nor {LATEST_NIGHTLY}")
     return tag
 
 
@@ -177,17 +178,22 @@ def select(metadata: dict, platform: str, extension: str, requested: str) -> dic
 def resolve(env, request: Request = request_metadata) -> dict:
     platform, extension = platform_for(env.get("RUNNER_OS", ""), env.get("RUNNER_ARCH", ""))
     requested = env.get("INPUT_NIGHTLY_TAG", "").strip()
-    if requested:
+    if requested == LATEST_NIGHTLY:
+        url = f"{API}/latest"
+    elif requested:
         tag = checked_tag(requested)
         api, _, _ = source_for(tag)
         url = f"{api}/tags/{tag}"
     else:
-        url = f"{API}/latest"
+        # GitHub's latest release is never a draft or a prerelease.
+        url = f"{RELEASE_API}/latest"
     try:
         metadata = json.loads(request(url, env.get("INPUT_TOKEN", "")))
     except json.JSONDecodeError as error:
         raise ValueError(f"{url} did not answer with JSON") from error
-    selection = select(metadata, platform, extension, requested)
+    selection = select(metadata, platform, extension, "" if requested == LATEST_NIGHTLY else requested)
+    if is_release_tag(selection["tag"]) != url.startswith(RELEASE_API):
+        raise ValueError(f"{url} answered with {selection['tag']}, which belongs to the other release channel")
     selection["platform"] = platform
     return selection
 

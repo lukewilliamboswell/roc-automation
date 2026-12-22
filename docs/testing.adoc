@@ -469,7 +469,7 @@ compiler, and `roc-stable fmt --check` over scripts (so another compiler's
 formatter does not rewrite their `roc` field). Failing the pull request catches
 formatting drift when it is trivial to fix.
 
-Leave formatting out of `nightly.yml`. A new nightly can change formatter
+Leave formatting out of `nightly.yml`. A new Roc release can change formatter
 output without breaking any published release, creating noise no patch release
 can answer. The next pull request picks up formatter changes cleanly as a small
 formatting diff.

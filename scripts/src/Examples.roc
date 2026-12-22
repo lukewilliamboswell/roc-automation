@@ -11,7 +11,7 @@ import Loopback
 
 ## The one engine that runs an examples suite: the working tree's examples on
 ## a pull request, a release candidate's archived examples against the bundle
-## it would publish, and a published release's examples on a nightly. Every
+## it would publish, and a published release's examples on a chosen compiler. Every
 ## compiler and example command is saved byte for byte before its result is
 ## judged, so a failure is diagnosed from the retained files, and compiler
 ## warnings are never read as a substitute for its exit status.

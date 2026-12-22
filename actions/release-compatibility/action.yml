@@ -5,7 +5,7 @@ inputs:
     description: select, test or aggregate
     required: true
   nightly-tag:
-    description: Exact nightly tag; select resolves the latest when empty
+    description: Exact nightly tag or Roc release version; select resolves the latest versioned release when empty, and the latest nightly for latest-nightly
     default: ''
   release-tag:
     description: Exact final product tag; select resolves the most recently published final numeric product release when empty
@@ -55,7 +55,7 @@ outputs:
     description: Whether selection completed
   nightly:
     value: ${{ steps.run.outputs.nightly }}
-    description: Resolved nightly tag
+    description: Resolved nightly tag or Roc release version
   release:
     value: ${{ steps.run.outputs.release }}
     description: Resolved final product release tag

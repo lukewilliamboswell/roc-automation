@@ -50,8 +50,8 @@ carry no `roc` field, and the repository has no `.roc-version` file and no
 The rule applies to platforms as much as packages. `roc check` exits nonzero
 (status 2) on a warning, and a dependency whose header pins a different compiler
 produces a version-mismatch warning. A pinned platform therefore breaks every
-floating application, so a package cannot float until every platform its
-examples use drops the `roc` field.
+application as soon as Roc publishes a new release, so every platform a
+package's examples use must drop the `roc` field.
 
 The check script enforces both halves. It fails when a `roc` field or
 `.roc-version` appears outside `scripts/`, and it fails when a script's pin
@@ -61,7 +61,7 @@ xref:repository.adoc#keep-the-script-pins-in-step[Keep the script pins in step].
 == Roc applications in the repository
 
 Every Roc application in the repository depends on the working tree by relative
-path. Pull-request CI checks them with the latest nightly compiler. That covers
+path. Pull-request CI checks them with the latest versioned Roc release. That covers
 `examples/` and also anything outside it: fuzz targets, benchmarks,
 documentation examples, test cases, and a site generator.
 
@@ -77,8 +77,8 @@ app [main!] {
 The package is a relative path. Every other dependency, including the platform,
 is an immutable release URL with its content hash.
 
-These are not what the nightly workflow tests. They change with every pull
-request and may use APIs that no release has. The nightly workflow runs the
+These are not what the daily compatibility workflow tests. They change with every pull
+request and may use APIs that no release has. That workflow runs the
 examples archive attached to the latest release. In the archive the same example
 names that release's exact bundle URL, and nothing else differs:
 
@@ -140,7 +140,7 @@ app [main!] {
   as `roc-stable`.
 * Reference every dependency by immutable release URL with its content hash,
   and list the same URLs under `RocPackages` in `Blueprint.roc`.
-* Run package work with `roc`, which is the latest nightly in CI and on a
+* Run package work with `roc`, which is the latest versioned Roc release in CI and on a
   contributor's machine. Never use `roc-stable` to check, test or bundle the
   package.
 * Put pure logic in `scripts/src/` modules with `expect` tests, and run those
@@ -173,7 +173,7 @@ Two things follow from the compiler enforcing the field:
 * Format the scripts with `roc-stable fmt`. `roc fmt` on another compiler
   rewrites the field to that compiler's own release, and the check then fails.
 * The field belongs only on a file that `roc-stable` runs. A program under
-  `scripts/` that the latest nightly builds, or that a compiler the repository
+  `scripts/` that the package compiler builds, or that a compiler the repository
   itself produces builds, cannot carry it: that compiler would refuse the file.
   Keep such a program outside `scripts/` where that is practical. Where it
   stays, the check script lists it by path as an exception and requires that it

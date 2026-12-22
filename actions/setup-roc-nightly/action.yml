@@ -3,7 +3,7 @@ description: Install a roc-lang/nightlies or roc-lang/roc compiler whose archive
 
 inputs:
   nightly-tag:
-    description: Exact roc-lang/nightlies tag (such as nightly-2026-11-18-a520eed) or roc-lang/roc release version (such as 0.1.0); empty installs the latest nightly
+    description: Exact roc-lang/nightlies tag (such as nightly-2026-11-18-a520eed) or roc-lang/roc release version (such as 0.1.0); empty installs the latest versioned release, and latest-nightly the latest nightly
     default: ''
   token:
     description: Token for the one release-metadata request; the archive download sends no credential
@@ -14,7 +14,7 @@ inputs:
 
 outputs:
   tag:
-    description: The nightly installed
+    description: The nightly tag or release version installed
     value: ${{ steps.select.outputs.tag }}
   sha256:
     description: SHA-256 of the admitted archive, as its release publishes it
@@ -33,7 +33,7 @@ runs:
   using: composite
   steps:
     - id: select
-      name: Read the nightly's published archive identity
+      name: Read the compiler's published archive identity
       shell: bash
       env:
         INPUT_NIGHTLY_TAG: ${{ inputs.nightly-tag }}

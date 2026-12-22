@@ -54,13 +54,13 @@ main! = |args| {
 }
 
 compatibility! = |snapshot, cutoff| {
-	fallback = DownstreamStatus.unknown(snapshot.repository, "Could not read complete shared-nightly evidence. Inspect the linked Actions page.")
+	fallback = DownstreamStatus.unknown(snapshot.repository, "Could not read complete shared compatibility evidence. Inspect the linked Actions page.")
 	if snapshot.problem != "" {
 		return Ok(fallback)
 	}
 	ref = match DownstreamStatus.caller(snapshot) {
 		Ok(value) => value
-		Err(reason) => return Ok({ ..fallback, message: reason, detail: "Adopt the pinned shared published-release nightly workflow. Pin updaters, development CI and weekly floating-input checks do not establish this compatibility result." })
+		Err(reason) => return Ok({ ..fallback, message: reason, detail: "Adopt the pinned shared published-release compatibility workflow. Pin updaters, development CI and weekly floating-input checks do not establish this compatibility result." })
 	}
 	runs_source = match get!("repos/${snapshot.repository}/actions/workflows/${ref.file.drop_prefix(".github/workflows/")}/runs?per_page=50", "application/vnd.github+json", "[.workflow_runs[] | {id, run_attempt, path, referenced_workflows: [(.referenced_workflows // [])[] | {path, sha}], head_sha, head_branch, event, status, conclusion: (.conclusion // \"\"), updated_at}]")? {
 		Ok(source) => source
@@ -97,7 +97,7 @@ compatibility! = |snapshot, cutoff| {
 			return Ok(DownstreamStatus.compatibility(snapshot, ran, complete, caller_source, cutoff))
 		}
 	}
-	Ok({ ..fallback, message: "no eligible result · run nightly" })
+	Ok({ ..fallback, message: "no eligible result · run check" })
 }
 
 head! = |repository| {

@@ -7,7 +7,7 @@ that environment identically on a contributor's machine and on CI runners.
 
 The environment holds the tooling compiler, the tools the scripts call, and the
 native toolchains a platform host or test host needs. It never holds the package
-compiler, which stays floating.
+compiler, which moves to each new Roc release.
 
 Roc packages can use `Programs`, `Fetch`, and `Expect` with no Nix source;
 follow xref:pure-package.adoc#adopt-a-pure-package-without-nix[the Roc package adoption guide].
@@ -163,8 +163,8 @@ xref:overview.adoc#three-compilers-three-jobs[Three compilers, three jobs].
 == Work locally
 
 A contributor needs `blueprint`, Nix when their selected tools/builds use it,
-and a current nightly installed
-as `roc`, the way Roc is normally installed. Nothing else has to be set up.
+and the latest versioned Roc release
+installed as `roc`, the way Roc is normally installed. Nothing else has to be set up.
 
 [source,sh]
 ----
@@ -182,11 +182,11 @@ contributor's own `roc` remains visible for package work.
 == Use the environment in CI
 
 Every job that runs repository scripts sets up Blueprint first, then installs
-the latest nightly, then calls a task:
+the latest versioned Roc release, then calls a task:
 
 . Set up the verified `blueprint` binary, requesting Nix when needed, with
   xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`].
-. Install the latest nightly as `roc` with
+. Install the latest versioned Roc release as `roc` with
   xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`].
 . Run `blueprint run <task>`.
 

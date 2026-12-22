@@ -1,19 +1,19 @@
 name: Nightly report
-description: Keep one tracking issue for a nightly compatibility workflow, opened on failure and closed by the next pass.
+description: Keep one tracking issue for a published-release compatibility workflow, opened on failure and closed by the next pass.
 
 inputs:
   outcome:
     description: Outcome of the step that ran the examples; success closes the issue, failure opens or comments, anything else is a setup failure
     required: true
   nightly-tag:
-    description: Roc nightly tag the examples ran on, named in the issue text
+    description: Roc release version or nightly tag the examples ran on, named in the issue text
     required: true
   release-tag:
     description: Release tag whose examples ran, named in the issue text
     required: true
   title:
     description: Exact title of the tracking issue
-    default: The latest release fails on the latest Roc nightly
+    default: The latest release fails on the latest Roc version
   token:
     description: Token with issues write access to this repository
     default: ${{ github.token }}

@@ -80,7 +80,7 @@ when you upgrade a shared utility.
 Record a link for each item in the final pull request.
 
 * `blueprint run check` passes locally, using the released `blueprint` binary
-  and a current nightly `roc` on `PATH`.
+  and the latest versioned Roc release as `roc` on `PATH`.
 * A search finds no `.roc-version`, no `roc: "` header field outside `scripts/`, no committed flake
   files, no rendered documentation, and no Python, bash or PowerShell
   automation.
@@ -93,7 +93,7 @@ Record a link for each item in the final pull request.
   source. Documented coverage gaps are reviewed; the release process makes the
   documents and signature evidence available downstream.
 * A manual `nightly.yml` run passes against the latest release.
-* A deliberately failing nightly run opens exactly one tracking issue, a second
+* A deliberately failing `nightly.yml` run opens exactly one tracking issue, a second
   failure comments on it, and a passing run closes it.
 * `blueprint run check-settings -- <owner>/<name>`, run from roc-automation,
   passes every line for the repository.

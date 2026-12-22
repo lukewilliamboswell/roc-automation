@@ -74,7 +74,7 @@ integration tests; see
 xref:testing.adoc#integration-tests[Integration tests].
 
 * Keep expected output in `tests/spec.json`, in the same suite format the
-  examples archive and the nightly runner use, with the release `working-tree`
+  examples archive and the compatibility runner use, with the release `working-tree`
   and no dependencies: the arguments each example runs with, its standard
   input, and the exact standard output, standard error and exit code expected.
 * `release-package test-examples` runs every example and fails on a difference;
@@ -114,7 +114,7 @@ build outputs out of releases.
 
 Publish the versioned `spec.json` and ZIP layout in
 xref:nightly-compatibility.adoc#publish-the-suite-contract[Publish the suite contract]
-so that the same immutable archive is executable by the central nightly runner.
+so that the same immutable archive is executable by the central compatibility runner.
 
 Nothing else in an example changes. The archived examples differ from the
 repository's at the tested commit only in the package dependency, and the check
@@ -132,7 +132,7 @@ script verifies that.
 
 A user who wants a starter downloads the archive for the release they are
 installing. The archive is also the fixed input to
-xref:workflows.adoc#nightly-compatibility[nightly compatibility], which is why
+xref:workflows.adoc#nightly-compatibility[daily compatibility], which is why
 it carries its own expected output: the default branch's specification describes
 the default branch, not the release.
 
@@ -174,5 +174,5 @@ nothing. Roc rejects `0.0.0` in a package URL, so the placeholder is
 == An archive is never reformatted
 
 An archive is immutable, so it is checked, tested, built and run, and never
-passed to `roc fmt`. A later formatter change would fail the nightly check for a
+passed to `roc fmt`. A later formatter change would fail the daily check for a
 reason that no patch release can fix.

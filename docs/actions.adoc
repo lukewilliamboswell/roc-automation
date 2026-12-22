@@ -167,13 +167,20 @@ Apple Silicon and Intel macOS, and x86-64 Windows. It accepts both
 ----
 - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@REVIEWED_FULL_SHA
   with:
-    nightly-tag: ${{ needs.resolve.outputs.nightly-tag }}
+    nightly-tag: ${{ needs.resolve.outputs.compiler }}
 ----
 
-Leaving `nightly-tag` empty installs the latest nightly from
-`roc-lang/nightlies`. Passing a numbered release version (like `0.1.0`) queries
-`roc-lang/roc` and expects `roc-<platform>-<tag>.<ext>`; passing a nightly tag
-queries `roc-lang/nightlies` and expects `roc_nightly-<platform>-*.<ext>`.
+`nightly-tag` selects the compiler:
+
+[cols="1,2,2",options="header"]
+|===
+| Value | Compiler | Archive
+
+| empty | The latest versioned release | `roc-<platform>-<version>.<ext>` from `roc-lang/roc`
+| `0.1.0` | That release | The same
+| `latest-nightly` | The latest nightly | `roc_nightly-<platform>-*.<ext>` from `roc-lang/nightlies`
+| `nightly-2026-11-18-a520eed` | That nightly | The same
+|===
 
 The action makes one GitHub API request with `token` (default `${{ github.token }}`)
 and admits only a published immutable release with exactly one matching platform
@@ -201,16 +208,16 @@ module cache are never cached. Outputs are `tag`, `sha256`, `roc`, `directory`
 and `cache-hit`. See xref:security-model.adoc#compilers[compiler admission] for
 what the published digest guarantees.
 
-Multi-job workflows should resolve the latest nightly tag once and pass it into
+Multi-job workflows should resolve the latest version once and pass it into
 every job via `nightly-tag` so every job runs the same compiler and reuses the
 cached archive:
 
 [source,yaml]
 ----
-- id: nightly
+- id: compiler
   env:
     GH_TOKEN: ${{ github.token }}
-  run: echo "tag=$(gh api repos/roc-lang/nightlies/releases/latest --jq .tag_name)" >> "$GITHUB_OUTPUT"
+  run: echo "tag=$(gh api repos/roc-lang/roc/releases/latest --jq .tag_name)" >> "$GITHUB_OUTPUT"
 ----
 
 [#actions-that-run-a-roc-script]
@@ -420,7 +427,7 @@ xref:nightly-compatibility.adoc#shared-published-release-compatibility[Shared pu
 == `actions/nightly-report`
 
 Manages the single tracking issue for a
-xref:workflows.adoc#nightly-compatibility[nightly compatibility] workflow. It
+xref:workflows.adoc#nightly-compatibility[daily compatibility] workflow. It
 checks out nothing from the calling repository and runs none of its code.
 
 [source,yaml]
@@ -444,9 +451,9 @@ report:
 | Input | Default | Meaning
 
 | `outcome` | Required | Outcome of the step that ran the examples
-| `nightly-tag` | Required | Roc nightly tested, named in the issue text
+| `nightly-tag` | Required | Roc release version or nightly tag tested, named in the issue text
 | `release-tag` | Required | Product release tested, named in the issue text
-| `title` | `The latest release fails on the latest Roc nightly` | Exact title of the tracking issue
+| `title` | `The latest release fails on the latest Roc version` | Exact title of the tracking issue
 | `token` | `${{ github.token }}` | Token with `issues: write`
 |===
 
@@ -470,7 +477,7 @@ ignoring human-opened issues, pull requests and closed issues.
 | Fails without touching issues. Empty, `skipped` or `cancelled` indicates a setup failure, not a release verdict.
 |===
 
-Issue bodies and comments record the release, nightly and workflow run URL. Tags
+Issue bodies and comments record the release, compiler and workflow run URL. Tags
 are restricted to 100 safe characters (`[A-Za-z0-9._+/-]`) and titles to 256
 characters without control, format or private-use characters; invalid inputs or
 empty tokens fail before making any API call. Open issues are paginated in full

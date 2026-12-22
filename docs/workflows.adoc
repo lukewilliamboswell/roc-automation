@@ -9,7 +9,7 @@ one question, and none of them changes the repository.
 
 | `ci.yml`
 | Pull request; push to the default branch
-| Scripts pass on `roc-stable`. The working tree and its examples pass on the latest nightly. A platform's committed host bindings match that nightly. A Roc package has no `ci.yml`: its release dry run proves the same things.
+| Scripts pass on `roc-stable`. The working tree and its examples pass on the latest versioned Roc release. A platform's committed host bindings match that release. A Roc package has no `ci.yml`: its release dry run proves the same things.
 | `contents: read`
 
 | `release.yml`
@@ -19,7 +19,7 @@ one question, and none of them changes the repository.
 
 | `nightly.yml`
 | Daily schedule; manual dispatch
-| The latest published release and its examples archive work with the latest nightly.
+| The latest published release and its examples archive work with the latest versioned Roc release.
 | Test jobs `contents: read`; the report job `issues: write`
 |===
 
@@ -30,7 +30,7 @@ Rules that hold in all three:
 * Checkout sets `persist-credentials: false`.
 * A job that runs repository code has no write access. A job with write access
   runs no repository code.
-* The nightly tag is resolved once, in the first job, and passed to every other
+* The compiler version is resolved once, in the first job, and passed to every other
   job as the `nightly-tag` input of `actions/setup-roc-nightly`. Matrix jobs never
   each resolve "latest" for themselves, or one run could test several
   compilers.
@@ -56,7 +56,7 @@ compiler that built them, and the build is not independently reproduced.
 
 `ci.yml` tests the working tree.
 
-. Set up Blueprint and install the latest nightly, as in
+. Set up Blueprint and install the latest versioned Roc release, as in
   xref:environment.adoc#use-the-environment-in-ci[Use the environment in CI].
 . Run `blueprint run check`.
 
@@ -82,7 +82,7 @@ check, so the ruleset does not need editing when the matrix changes.
 A platform adds the host-bindings check described in
 xref:platforms.adoc#host-bindings[Host bindings]. It runs here and nowhere else.
 
-A pull request can fail because a new nightly arrived, with no fault in the
+A pull request can fail because a new Roc release arrived, with no fault in the
 change itself. Compare with the latest `nightly.yml` run and with the default
 branch before treating a failure as a regression in the pull request.
 
@@ -117,7 +117,7 @@ Validate release plan:: Validates the runner allowlist (`builder-runner`,
 `test-runners`) and optional platform-bundle inputs (`platform-build-task`,
 `platform-bundle-dir`) before scheduling candidate work.
 Build and test the source:: Runs on `builder-runner` (default `ubuntu-24.04`),
-resolves the latest nightly once, runs `check-task`, checks version sufficiency
+resolves the latest versioned Roc release once, runs `check-task`, checks version sufficiency
 against the latest release, runs `platform-build-task` when set, runs the
 working-tree examples, and builds the bundle(s), examples archive, API
 documentation archive, optional manual PDF, SBOM sidecars, and notes.
@@ -139,7 +139,7 @@ a roc-automation tools release that the repository's Blueprint fetches by
 digest and names as the `release-package` task. The workflow checks out its
 own repository with `job.workflow_sha` for the shared actions it uses, so the
 caller's SHA fixes the workflow and the lock fixes the utility; the package
-compiler is the latest nightly, installed by the workflow. A maintainer runs
+compiler is the latest versioned Roc release, installed by the workflow. A maintainer runs
 the same task locally with that compiler on `PATH`:
 
 [source,sh]
@@ -447,7 +447,7 @@ flowchart TD
   Record the event commit and use that SHA in every
   later job.
 . *Check.* Run `blueprint run check` on that commit.
-. *Build.* Build the bundle with the latest nightly, then the examples archive
+. *Build.* Build the bundle with the latest versioned Roc release, then the examples archive
   with the real release URL, the documentation archive, and the manual.
   Generate and locally validate the SBOM sidecars from the resolved build and
   final artifacts. Render the release notes with the real bundle and SBOM URLs.
@@ -582,11 +582,14 @@ delete the draft and dispatch the release again from the default branch. The
 version was never published, so it is still free, and the new run builds and
 tests its own files.
 
-== Nightly compatibility
+[#nightly-compatibility]
+== Daily compatibility
 
 `nightly.yml` answers one question each day: does the release users download
-today still work with today's compiler? A failure means the package or platform
-needs a patch release.
+work with the latest versioned Roc release? A failure means the package or
+platform needs a patch release. To also look for bugs in unreleased compilers,
+add the
+xref:nightly-compatibility.adoc#check-the-latest-nightly[optional nightly check].
 
 Use the pinned shared workflow in
 xref:nightly-compatibility.adoc#shared-published-release-compatibility[Shared published-release compatibility]
@@ -596,18 +599,18 @@ outside this workflow. Compiler warnings fail the published-examples gate, and
 skipped or incomplete runs never pass; see
 xref:nightly-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
 
-.The inputs to one nightly run and its two outcomes
+.The inputs to one daily run and its two outcomes
 [mermaid]
 ....
 flowchart LR
-    N[Latest nightly] --> T[Test job]
+    N[Latest versioned Roc release] --> T[Test job]
     R[Latest release bundle] --> T
     A[That release's examples archive] --> T
     T -->|pass| G[Close the tracking issue]
     T -->|fail| I[Open or update one tracking issue]
 ....
 
-* Resolve the latest nightly tag and the latest release once. Accept both as
+* Resolve the latest Roc release and the latest product release once. Accept both as
   optional dispatch inputs, so a maintainer can re-run a past combination.
 * Skip prereleases when choosing the latest release.
 * Download that release's examples archive and run it unchanged, comparing with
@@ -640,7 +643,7 @@ what each outcome does. The workflow supplies the rest:
 * It checks out nothing and runs no repository or archive code.
 * The shared read-only aggregator verifies matching evidence from every matrix
   target and the current run attempt. It supplies only a constrained outcome,
-  nightly tag and release tag to the report action, never example output.
+  compiler version and release tag to the report action, never example output.
 * A failed test job alone does not prove incompatibility. Setup errors,
   cancellation, missing evidence, skips, and timeouts are distinct outcomes and
   cannot close an issue. A complete pass requires every target's tests to pass.
@@ -648,6 +651,6 @@ what each outcome does. The workflow supplies the rest:
 
 A repository with no final release or no canonical examples archive has no
 compatibility result: selection fails with a diagnostic and does not call the
-issue action. A missing test is never displayed as a passing nightly.
+issue action. A missing test is never displayed as a pass.
 
 This workflow never opens a pull request, commits, merges, or publishes.

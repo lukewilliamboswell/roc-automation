@@ -29,7 +29,7 @@ what executes in CI, so a maintainer should review it.
 
 | Regenerate host bindings
 | A platform's committed bindings
-| When `ci.yml` reports that the latest nightly generates different bindings
+| When `ci.yml` reports that a new Roc release generates different bindings
 |===
 
 [#risk-input-upgrades]
@@ -135,7 +135,7 @@ See xref:platforms.adoc#upgrade-the-bindings[Upgrade the bindings].
 Pure Roc packages use `Programs` and `Fetch` to lock released utilities and
 fixed tooling without Nix. Update the recipe in `Blueprint.roc`, run
 `blueprint update`, check every per-system URL, SHA-256, byte length and host,
-and commit the lock while keeping the package compiler floating independently.
+and commit the lock while the package compiler moves independently.
 Native platforms can keep Nix sources and sandboxed builds for their host
 toolchains.
 

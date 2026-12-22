@@ -33,6 +33,16 @@ Compatibility := [].{
 		[a, b, c] => [a, b, c].all(GitHub.is_digits)
 		_ => Bool.False
 	}
+
+	## A Roc nightly tag, or a versioned Roc release such as 0.1.0.
+	compiler : Str -> Bool
+	compiler = |value| tag(value) and (value.starts_with("nightly-") or (version(value) and !value.starts_with("v")))
+
+	## Whether `roc version` names the selected compiler. A release version is
+	## compared whole, because 0.1.0 is also part of 0.1.0-rc1 and 10.1.0.
+	reports_compiler : Str, Str -> Bool
+	reports_compiler = |output, selected| if (selected.starts_with("nightly-")) output.contains(selected) else output.trim() == "Roc compiler version ${selected}"
+
 	digest = |value| value.starts_with("sha256:") and Str.to_utf8(value).len() == 71 and Str.to_utf8(value.drop_prefix("sha256:")).all(|b| (b >= '0' and b <= '9') or (b >= 'a' and b <= 'f'))
 	path = |value| value != "" and !value.starts_with("/") and Str.split_on(value, "/").all(|part| part != "." and part != ".." and GitHub.is_plain(part, "-._"))
 	unique = |values| values.fold([], |seen, value| if (seen.contains(value)) seen else seen.append(value))
@@ -42,8 +52,8 @@ Compatibility := [].{
 	## to an older product release when the newest one lacks its examples asset.
 	select : Str, Str, Str, Str, List(Str), List(Release) -> Try(Selection, Str)
 	select = |repository, nightly, requested, package_name, runner_names, releases| {
-		if !GitHub.valid_repository(repository) or !tag(nightly) or !nightly.starts_with("nightly-") or !GitHub.is_plain(package_name, "-_") or !valid_runners(runner_names) {
-			return Err("invalid repository, nightly, package_name name or runner list")
+		if !GitHub.valid_repository(repository) or !compiler(nightly) or !GitHub.is_plain(package_name, "-_") or !valid_runners(runner_names) {
+			return Err("invalid repository, compiler, package_name name or runner list")
 		}
 		products = releases.keep_if(|release| !release.draft and !release.prerelease and version(release.tag_name) and (requested == "" or release.tag_name == requested))
 		ordered = products.sort_with(|a, b| if (a.published_at == b.published_at) Same else if (GitHub.sort([a.published_at, b.published_at]) == [a.published_at, b.published_at]) After else Before)
@@ -225,6 +235,11 @@ expect Compatibility.select("o/pkg", selection.nightly, "", "pkg", ["ubuntu-24.0
 expect Compatibility.select("o/pkg", selection.nightly, "", "pkg", ["ubuntu-24.04"], [{ ..release, tag_name: "runtime-v2.0.0" }, release]) == Ok(selection)
 expect Compatibility.select("o/pkg", selection.nightly, "", "pkg", ["ubuntu-24.04"], [{ ..release, tag_name: "2.0.0", published_at: "2026-10-21", assets: [] }, release]).is_err()
 expect Compatibility.select("o/pkg", selection.nightly, "", "pkg", ["ubuntu-24.04"], [{ ..release, prerelease: Bool.True }]).is_err()
+expect Compatibility.select("o/pkg", "0.1.0", "", "pkg", ["ubuntu-24.04"], [release]) == Ok({ ..selection, nightly: "0.1.0" })
+expect ["", "latest", "latest-nightly", "v0.1.0", "0.1", "0.1.0-rc1", "main"].all(|name| Compatibility.select("o/pkg", name, "", "pkg", ["ubuntu-24.04"], [release]).is_err())
+expect Compatibility.reports_compiler("Roc compiler version 0.1.0\n", "0.1.0")
+expect ["Roc compiler version 0.1.0-rc1\n", "Roc compiler version 10.1.0\n", "Roc compiler version nightly-2026-10-20-abc\n", ""].all(|output| !Compatibility.reports_compiler(output, "0.1.0"))
+expect Compatibility.reports_compiler("Roc compiler version nightly-2026-10-20-abc\n", selection.nightly) and !Compatibility.reports_compiler("Roc compiler version 0.1.0\n", selection.nightly)
 expect Compatibility.select("o/pkg", selection.nightly, "", "pkg", ["self-hosted"], [release]).is_err()
 expect !Compatibility.valid_runners(["ubuntu-24.04", "ubuntu-24.04"])
 expect Compatibility.console("::error::bad\r\n\u(001b)[31mwarning") == ": :error: :bad\\r\n\\e[31mwarning"

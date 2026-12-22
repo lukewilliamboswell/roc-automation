@@ -542,7 +542,7 @@ jobs:
   # tree's examples, then the bundle, archives and notes it would publish, then
   # the archived examples against that exact bundle over a loopback address.
   # The package compiler is fixed here because this tests the utility, not the
-  # starter's compatibility with the moving nightly.
+  # starter's compatibility with the latest Roc release.
   release-package:
     name: Build and test a package release with the shared utility
     runs-on: ubuntu-24.04
@@ -553,8 +553,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The utility is built here from source with the tooling compiler, as a
-      # tools release builds it; consumers fetch that release through Blueprint.
+      # The utility is built here from source, as a tools release builds it;
+      # consumers fetch that release through Blueprint. The starter is tested
+      # with the same Roc version.
       - uses: ./actions/setup-roc-nightly
         with:
           nightly-tag: 0.1.0
@@ -565,10 +566,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/tools"
           roc build scripts/release_package.roc --output="$RUNNER_TEMP/tools/release-package"
           echo "binary=$RUNNER_TEMP/tools/release-package" >> "$GITHUB_OUTPUT"
-      # Installed later, the package nightly comes before the tooling compiler on PATH.
-      - uses: ./actions/setup-roc-nightly
-        with:
-          nightly-tag: nightly-2026-10-23-18478ff
       - name: Build and test the starter's release
         working-directory: examples/pure-package
         env:

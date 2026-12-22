@@ -11,7 +11,7 @@ every pull request.
 
 A cross-compiled host can link cleanly yet fail on its advertised OS, and stale
 glue can drift from the compiler's ABI. Treat native execution and interface
-identity as separate checks: regenerate bindings against the selected nightly,
+identity as separate checks: regenerate bindings with the selected compiler,
 bind native inputs to their source and target, and run the exact bundles on
 every supported runner with a consumer link/run test. Test the memory
 safety of native host and FFI code separately; the target matrix does not cover
@@ -21,7 +21,7 @@ it.
 
 Hosts compile against bindings that `roc glue` generates from
 `platform/main.roc`: a Zig, Rust or C description of the types and entry points
-Roc expects. Because the compiler generates them, a new nightly can change them
+Roc expects. Because the compiler generates them, a new Roc release can change them
 even when repository source has not moved.
 
 Commit the generated bindings. The host build reads the committed file and never
@@ -30,21 +30,21 @@ see every ABI change as a normal diff.
 
 === Check the bindings in pull-request CI
 
-`ci.yml` includes a job that regenerates bindings with the latest nightly and
-requires the committed file to match:
+`ci.yml` includes a job that regenerates bindings with the latest versioned Roc
+release and requires the committed file to match:
 
-. Fetch the glue specification for the resolved nightly from that nightly's
+. Fetch the glue specification for the resolved compiler from its release
   archive and verify its digest.
-. Run `roc glue <spec> <output directory> platform/main.roc` with the latest
-  nightly.
+. Run `roc glue <spec> <output directory> platform/main.roc` with that
+  compiler.
 . Run `git diff --exit-code` on the committed bindings.
 
 This check runs on pull requests and pushes to the default branch, never in
 `nightly.yml`, because a released host is immutable and
-xref:workflows.adoc#nightly-compatibility[nightly compatibility] asks only
+xref:workflows.adoc#nightly-compatibility[daily compatibility] asks only
 whether applications still build and run against it.
 
-Include this job in the required aggregate check. When a nightly changes
+Include this job in the required aggregate check. When a Roc release changes
 generated bindings, open pull requests fail until the bindings are updated,
 preventing `main` from accepting code against an out-of-date ABI.
 
@@ -53,12 +53,12 @@ preventing `main` from accepting code against an out-of-date ABI.
 Regenerating bindings is manual because interface changes usually require host
 edits too:
 
-. Run the bindings script with its update flag using the latest nightly.
+. Run the bindings script with its update flag using the latest versioned Roc release.
 . Review the diff and update host code for any changed layout or signature.
 . Build the host for every target and run the examples.
 . Open a pull request with the bindings and host changes and merge once `ci.yml`
   passes.
-. If the released platform broke on the new nightly, `nightly.yml` has already
+. If the released platform broke on the new Roc release, `nightly.yml` has already
   flagged it; publish a new platform release.
 
 == Cross-compile once, run on every target
@@ -302,7 +302,7 @@ triggers. Name each category explicitly in scripts, locks and docs.
 
 A host edit often needs fresh host archives while keeping existing linker
 inputs untouched. Rebuild an engine archive only when its own inputs change,
-and document the grouping if a producer bundles several outputs. A new nightly
+and document the grouping if a producer bundles several outputs. A new Roc release
 invalidates host outputs only when the compiler enters their build identity;
 binding changes follow xref:platforms.adoc#host-bindings[Host bindings].
 
@@ -415,10 +415,10 @@ Pick the smallest lifecycle matching what changed:
 | Roc source, examples, tests, docs or an unrelated workflow
 | Ordinary pull-request CI using committed host caches and linker-input locks. No native dependency release.
 
-| A new nightly breaks the released platform
+| A new Roc release breaks the released platform
 | `nightly.yml` reports it. Fix the source and release a new platform version; rebuild native inputs only if the compiler enters their fingerprint.
 
-| A new nightly changes generated host bindings
+| A new Roc release changes generated host bindings
 | xref:platforms.adoc#upgrade-the-bindings[Upgrade the bindings] alongside any host changes in one pull request.
 
 | Host implementation, host dependency, host toolchain, host ABI or exported project symbol
@@ -531,7 +531,7 @@ proves the final application links.
 == Keep final release preparation small
 
 Once linker inputs are locked and the host job has built or restored the host,
-final release preparation needs only the latest nightly to bundle and link
+final release preparation needs only the latest versioned Roc release to bundle and link
 applications, artifact verification and test runtime dependencies. Fetch and
 verify locked linker inputs directly; keep SDK generators in the linker-input
 producer so a stale lock sends maintainers back to that cycle.

@@ -1,6 +1,6 @@
 import GitHub
 
-## Keep the one tracking issue of a nightly compatibility workflow.
+## Keep the one tracking issue of a published-release compatibility workflow.
 ##
 ## Nothing here has an effect. `plan` checks every input, and `start` and
 ## `advance` then decide each request from the answers so far, so the order of
@@ -57,7 +57,7 @@ NightlyReport := [].{
 
 	## The title of the tracking issue when the caller names none.
 	default_title : Str
-	default_title = "The latest release fails on the latest Roc nightly"
+	default_title = "The latest release fails on the latest Roc version"
 
 	## Check every input. The verdict is settled first, so a setup failure is
 	## reported as one whatever else is wrong, and it reaches no request: only
@@ -149,19 +149,19 @@ NightlyReport := [].{
 
 	## One line for the job log.
 	summary : Plan, Report -> Str
-	summary = |made, report| "Release ${made.release} on nightly ${made.nightly}: ${made.outcome}; tracking issue ${number_text(report.issue, "#")}; action ${report.action}"
+	summary = |made, report| "Release ${made.release} on Roc ${made.nightly}: ${made.outcome}; tracking issue ${number_text(report.issue, "#")}; action ${report.action}"
 
 	## The text of a new tracking issue.
 	issue_body : Plan -> Str
-	issue_body = |made| "The examples of release `${made.release}` fail on Roc nightly `${made.nightly}`.\n\nWorkflow run: ${made.url}\n\nThe nightly compatibility workflow maintains this issue. Each later failure adds a comment, and the next passing run closes it. The fix is a patch release that works with the new compiler.\n"
+	issue_body = |made| "The examples of release `${made.release}` fail on Roc `${made.nightly}`.\n\nWorkflow run: ${made.url}\n\nThe compatibility workflow maintains this issue. Each later failure adds a comment, and the next passing run closes it. The fix is a patch release that works with the new compiler.\n"
 
 	## The comment a later failure adds.
 	failure_comment : Plan -> Str
-	failure_comment = |made| "Still failing: release `${made.release}` on Roc nightly `${made.nightly}`.\n\nWorkflow run: ${made.url}\n"
+	failure_comment = |made| "Still failing: release `${made.release}` on Roc `${made.nightly}`.\n\nWorkflow run: ${made.url}\n"
 
 	## The comment a pass adds before the issue is closed.
 	success_comment : Plan -> Str
-	success_comment = |made| "Release `${made.release}` passes on Roc nightly `${made.nightly}`. Closing.\n\nWorkflow run: ${made.url}\n"
+	success_comment = |made| "Release `${made.release}` passes on Roc `${made.nightly}`. Closing.\n\nWorkflow run: ${made.url}\n"
 }
 
 # Every request is JSON, under the API version the action was written for.
@@ -449,7 +449,7 @@ expect {
 	[
 		ran.result == did("closed", 7),
 		ran.after.issues == [{ ..issue(7), state: "closed" }],
-		writes(ran.after) == [Comment(7, "Release `0.4.1` passes on Roc nightly `nightly-2026-10-12-0a1b2c3`. Closing.\n\nWorkflow run: ${run_link}\n"), Close(7)],
+		writes(ran.after) == [Comment(7, "Release `0.4.1` passes on Roc `nightly-2026-10-12-0a1b2c3`. Closing.\n\nWorkflow run: ${run_link}\n"), Close(7)],
 		ran.after.comments.map(|comment| comment.0) == [7],
 	].all(|held| held)
 }
@@ -464,7 +464,7 @@ expect {
 		ran.after.comments == [],
 	].all(|held| held)
 }
-expect NightlyReport.issue_body(failing).starts_with("The examples of release `0.4.1` fail on Roc nightly `nightly-2026-10-12-0a1b2c3`.\n\nWorkflow run: ${run_link}\n\n")
+expect NightlyReport.issue_body(failing).starts_with("The examples of release `0.4.1` fail on Roc `nightly-2026-10-12-0a1b2c3`.\n\nWorkflow run: ${run_link}\n\n")
 
 # A later failure comments instead of opening another.
 expect {
@@ -473,7 +473,7 @@ expect {
 	[
 		ran.result == did("commented", 7),
 		ran.after.issues == [issue(7)],
-		ran.after.comments == [(7, "Still failing: release `0.4.1` on Roc nightly `nightly-2026-10-13-fff`.\n\nWorkflow run: ${run_link}\n")],
+		ran.after.comments == [(7, "Still failing: release `0.4.1` on Roc `nightly-2026-10-13-fff`.\n\nWorkflow run: ${run_link}\n")],
 	].all(|held| held)
 }
 
@@ -565,7 +565,7 @@ expect {
 
 # The title must match exactly.
 expect {
-	near = ["the latest release fails on the latest roc nightly", "${title} ", " ${title}", "${title} (macOS)", "latest release fails on the latest Roc nightly", "The latest release fails on the latest roc nightly", ""]
+	near = ["the latest release fails on the latest roc version", "${title} ", " ${title}", "${title} (macOS)", "latest release fails on the latest Roc version", "The latest release fails on the latest roc version", ""]
 	before = world(near.map_with_index(|text, index| { ..issue(index + 1), title: text }))
 	passed = run(passing, before)
 	failed = run(failing, before)
@@ -645,8 +645,8 @@ expect !Str.inspect(failing).contains("ghs_secret")
 expect NightlyReport.outputs({ action: "opened", issue: Number(1) }) == "action=opened\nissue-number=1\n"
 expect NightlyReport.outputs({ action: "commented", issue: Number(7) }) == "action=commented\nissue-number=7\n" and NightlyReport.outputs({ action: "closed", issue: Number(7) }) == "action=closed\nissue-number=7\n"
 expect NightlyReport.outputs({ action: "none", issue: Absent }) == "action=none\nissue-number=\n"
-expect NightlyReport.summary(passing, { action: "none", issue: Absent }) == "Release 0.4.1 on nightly nightly-2026-10-12-0a1b2c3: success; tracking issue absent; action none"
-expect NightlyReport.summary(failing, { action: "opened", issue: Number(3) }) == "Release 0.4.1 on nightly nightly-2026-10-12-0a1b2c3: failure; tracking issue #3; action opened"
+expect NightlyReport.summary(passing, { action: "none", issue: Absent }) == "Release 0.4.1 on Roc nightly-2026-10-12-0a1b2c3: success; tracking issue absent; action none"
+expect NightlyReport.summary(failing, { action: "opened", issue: Number(3) }) == "Release 0.4.1 on Roc nightly-2026-10-12-0a1b2c3: failure; tracking issue #3; action opened"
 
 # Requests
 
@@ -660,7 +660,7 @@ expect issue_fields == "[.[] | {number, title, state, author: (.user.type? // \"
 # Each write names its method and its one resource, and carries its text as a JSON body.
 expect NightlyReport.call(failing, Comment(7, "a \"b\"\nc")) == { method: "POST", path: "repos/octo/package/issues/7/comments", version: "2022-11-28", accept: json, jq: "{id}", send: Json("{\"body\":\"a \\\"b\\\"\\nc\"}") }
 expect NightlyReport.call(passing, Close(7)) == { method: "PATCH", path: "repos/octo/package/issues/7", version: "2022-11-28", accept: json, jq: "{number}", send: Json("{\"state\":\"closed\",\"state_reason\":\"completed\"}") }
-expect NightlyReport.call(failing, Open(title, "text")) == { method: "POST", path: "repos/octo/package/issues", version: "2022-11-28", accept: json, jq: "{number}", send: Json("{\"body\":\"text\",\"title\":\"The latest release fails on the latest Roc nightly\"}") }
+expect NightlyReport.call(failing, Open(title, "text")) == { method: "POST", path: "repos/octo/package/issues", version: "2022-11-28", accept: json, jq: "{number}", send: Json("{\"body\":\"text\",\"title\":\"The latest release fails on the latest Roc version\"}") }
 
 # The token is in no argument and no body of any request.
 expect [ListOpen(1), Comment(7, "x"), Close(7), Open(title, "x")].all(|request| !Str.inspect(GitHub.args(NightlyReport.call(failing, request))).contains("ghs_secret") and !Str.inspect(GitHub.stdin(NightlyReport.call(failing, request))).contains("ghs_secret"))

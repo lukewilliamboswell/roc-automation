@@ -14,7 +14,7 @@ Two rules carry most of the weight:
 Read-only permissions limit repository authority, though they cannot sandbox
 same-job processes or prove that build outputs are benign. Code running in a
 job can still read its workspace, reach the network and influence its outputs.
-Run floating compilers and consumer code on disposable hosted runners without
+Run unpinned compilers and consumer code on disposable hosted runners without
 sensitive data or publication credentials. Clearing child token variables limits
 accidental leakage without isolating processes in the same job. Reviewed
 inputs, exact source-to-artifact binding and consumer tests remain separate
@@ -90,13 +90,13 @@ on the event commit throughout, and consumes artifacts from its own run. None
 of them checks out the calling repository, so a script changed in the tested
 commit never runs with release credentials.
 
-The nightly compatibility workflow holds no contents, pull-request, actions or
+The compatibility workflow holds no contents, pull-request, actions or
 status write access in any job, so it cannot commit, merge, dispatch or publish.
 Its report job runs `actions/nightly-report` from the same immutable commit as
 the consumer-pinned reusable workflow through a `$/` self-repository reference
 and checks out nothing. Both controller and nested installer come from that
 same revision; no workspace action can replace them. The report job receives
-only the outcome of the examples step, the nightly tag and the release tag,
+only the outcome of the examples step, the compiler version and the release tag,
 never text emitted by the tested examples. It edits a single tracking issue
 matched by exact title and a bot author. Because every workflow in a repository
 shares the GitHub Actions bot identity, that check excludes issues opened by
@@ -178,7 +178,7 @@ package cache and run no candidate code, relying on the disposable runner's
 clean local cache. That assumption does not cover pre-existing caches on a
 maintainer's workstation.
 
-The package compiler is the latest published nightly and stays unpinned. It is
+The package compiler is the latest versioned Roc release and stays unpinned. It is
 installed by xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`],
 which roc-automation's own workflows also use for fixed tooling compilers,
 including official numbered Roc releases such as `0.1.0` from `roc-lang/roc`
@@ -214,7 +214,7 @@ compilers on every hosted system.
 Because the digest comes from the same GitHub release metadata that selects
 the asset, it binds delivery to that release selection; GitHub's metadata and
 release hosting remain trusted, and upstream build provenance is separate.
-Nightly compilers run only in read-only jobs. A workflow resolves the moving
+Package compilers run only in read-only jobs. A workflow resolves the moving
 release once, passes that exact tag to every job, and records the version in
 release notes. Shared workflow tests verify that the resolved tag reaches the
 installer before consumer code runs.
@@ -257,7 +257,7 @@ recorded SHA-256 before extraction, or an exact matching host compiler) without
 downloading a compiler from GitHub. The executable digest therefore pins that
 embedded compiler too, though it says nothing about compiler bugs. This
 bootstrap compiler stays separate from fixed repository tooling and the
-floating package compiler. `Programs`/`Fetch`/`Expect` environments need no
+package compiler. `Programs`/`Fetch`/`Expect` environments need no
 Nix; environments using Nix-sourced tools or sandboxed builds do.
 
 [#blueprint-core-bootstrap]
@@ -299,7 +299,7 @@ The read-only compatibility runner can invoke this same pinned helper with its
 explicitly selected Roc compiler inside a fresh managed cache. That mode runs
 official `roc unbundle` followed by the same full-file checks, separate from
 the compiler-free bootstrap used by privileged controllers; controller setup
-never picks an ambient `roc` or floating compiler.
+never picks an ambient `roc` or unpinned compiler.
 
 === Blueprint caches and task execution
 
@@ -393,7 +393,7 @@ to this repository or modifies a consumer, and unknown API responses or
 incomplete trees never mark a consumer current.
 
 Compatibility evidence requires an eligible latest-pair run of the pinned
-shared nightly workflow. The dashboard verifies the immutable caller revision,
+shared compatibility workflow. The dashboard verifies the immutable caller revision,
 aggregate-job origin, complete current-attempt inventory and pass freshness.
 The xref:nightly-compatibility.adoc#read-the-downstream-dashboard[dashboard contract]
 defines eligible scheduled/manual runs and stale results.

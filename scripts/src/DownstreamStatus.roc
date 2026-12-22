@@ -11,15 +11,19 @@ DownstreamStatus := [].{
 	Entry : { automation : Snapshot, compatibility : CompatibilityResult }
 	compatibility_workflow = "${upstream}/.github/workflows/nightly-compatibility.yml"
 
+	## Where a repository may also call the shared workflow with latest-nightly,
+	## to find compiler bugs. Its runs never decide the compatibility badge.
+	upstream_check = ".github/workflows/roc-nightly.yml"
+
 	caller : Snapshot -> Try(Reference, Str)
 	caller = |snapshot| {
 		if snapshot.problem != "" {
 			return Err("incomplete source inventory")
 		}
-		match snapshot.references.keep_if(|ref| lower(ref.target) == compatibility_workflow) {
+		match snapshot.references.keep_if(|ref| lower(ref.target) == compatibility_workflow and ref.file != upstream_check) {
 			[ref] if sha(ref.revision) => Ok(ref)
-			[] => Err("adopt shared nightly")
-			_ => Err("review nightly configuration")
+			[] => Err("adopt shared check")
+			_ => Err("review check configuration")
 		}
 	}
 
@@ -247,7 +251,7 @@ DownstreamStatus := [].{
 		}
 		resolved = [{ path: "${ref.target}@${ref.revision}", sha: ref.revision }]
 		if ran.path != ref.file or ran.referenced_workflows != resolved or ran.run_attempt == 0 or (ran.event != "schedule" and !default_dispatch(snapshot, ran, jobs, caller_source)) or !sha(ran.head_sha) {
-			return { ..base, message: "new configuration · rerun nightly" }
+			return { ..base, message: "new configuration · rerun check" }
 		}
 		if ran.status != "completed" {
 			return { ..base, message: "running · wait for result", color: "blue" }
@@ -271,7 +275,7 @@ DownstreamStatus := [].{
 			return base
 		}
 		if cutoff == "" or ran.updated_at == "" or GitHub.sort([ran.updated_at, cutoff]) == [ran.updated_at, cutoff] {
-			return { ..base, message: "stale pass · rerun nightly", detail: "The last pass is at least 48 hours old. Refresh validation before relying on it." }
+			return { ..base, message: "stale pass · rerun check", detail: "The last pass is at least 48 hours old. Refresh validation before relying on it." }
 		}
 		detail = if reporting_failed {
 			"Every release target passed the shared compatibility gate: each check and build command exited successfully, while the separate Track release compatibility issue-reporting job failed; inspect the run. A warning-only compiler exit fails the gate; diagnostic artifacts preserve compiler output without claiming absence of advisory text."
@@ -423,7 +427,7 @@ DownstreamStatus := [].{
 			),
 			"\n",
 		)
-		"<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Supported downstream status</title><h1>Supported downstream status</h1><p>Checked ${html(checked)} UTC against roc-automation main: <a href=\"https://github.com/${upstream}/commit/${html(latest)}\"><code>${html(latest)}</code></a>.</p><p>Compatibility means the latest eligible scheduled or default-selector manual run passed the central published-release gate on every target. Historical manual probes are excluded. This snapshot marks passes over 48 hours old stale. If the check date is over 48 hours old, investigate Documentation publication before relying on green: static badges retain their last colour when publication stops. Legacy updater results are excluded. Open the run for the exact release/nightly pair, per-target raw diagnostics and summary.json. A warning-only compiler exit fails the published-examples gate; a passing result means every check and build command exited successfully, and diagnostic artifacts preserve compiler output and warnings without claiming absence of advisory text. Missing evidence requires investigation, not an assumption of compatibility.</p><p>Automation revisions are direct references in default-branch workflows and composite actions. All SHAs must match the observed main commit, including documentation-only changes. Review upgrades manually; matching main is not a security-compliance claim. Nested dependencies inside pinned shared code are outside this inventory. A newer check timestamp requires a successful Documentation deployment.</p><table><thead><tr><th>Repository</th><th>Published-release compatibility / action</th><th>Automation revision / action</th></tr></thead><tbody>${rows}</tbody></table></html>"
+		"<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Supported downstream status</title><h1>Supported downstream status</h1><p>Checked ${html(checked)} UTC against roc-automation main: <a href=\"https://github.com/${upstream}/commit/${html(latest)}\"><code>${html(latest)}</code></a>.</p><p>Compatibility means the latest eligible scheduled or default-selector manual run passed the central published-release gate on every target. Historical manual probes are excluded. This snapshot marks passes over 48 hours old stale. If the check date is over 48 hours old, investigate Documentation publication before relying on green: static badges retain their last color when publication stops. Legacy updater results are excluded. Open the run for the exact release/compiler pair, per-target raw diagnostics and summary.json. A warning-only compiler exit fails the published-examples gate; a passing result means every check and build command exited successfully, and diagnostic artifacts preserve compiler output and warnings without claiming absence of advisory text. Missing evidence requires investigation, not an assumption of compatibility.</p><p>Automation revisions are direct references in default-branch workflows and composite actions. All SHAs must match the observed main commit, including documentation-only changes. Review upgrades manually; matching main is not a security-compliance claim. Nested dependencies inside pinned shared code are outside this inventory. A newer check timestamp requires a successful Documentation deployment.</p><table><thead><tr><th>Repository</th><th>Published-release compatibility / action</th><th>Automation revision / action</th></tr></thead><tbody>${rows}</tbody></table></html>"
 	}
 }
 
@@ -468,12 +472,18 @@ verdict = { id: 10, run_id: 1, run_attempt: 1, head_sha: older, name: "nightly /
 
 jobs = { total_count: 1, jobs: [verdict] }
 
+upstream_ref = { ..nightly_ref, file: DownstreamStatus.upstream_check }
+
+expect DownstreamStatus.caller({ ..monitored, references: [nightly_ref, upstream_ref] }) == Ok(nightly_ref)
+expect DownstreamStatus.caller({ ..monitored, references: [upstream_ref] }) == Err("adopt shared check")
+expect DownstreamStatus.caller({ ..monitored, references: [nightly_ref, { ..nightly_ref, file: ".github/workflows/other.yml" }] }) == Err("review check configuration")
+
 caller_source = "name: Nightly compatibility\non:\n  schedule:\n    - cron: '0 0 * * *'\npermissions: {}\njobs:\n  nightly:\n    permissions:\n      contents: read\n      issues: write\n    uses: ${DownstreamStatus.compatibility_workflow}@${current}\n    with:\n      runners: '[\"ubuntu-24.04\"]'"
 
 cutoff = "2026-10-19T09:00:00Z"
 
 expect DownstreamStatus.compatibility(monitored, ran, jobs, caller_source, cutoff).color == "brightgreen"
-expect DownstreamStatus.compatibility(monitored, { ..ran, updated_at: "2026-10-18T09:00:00Z" }, jobs, caller_source, cutoff).message == "stale pass · rerun nightly"
+expect DownstreamStatus.compatibility(monitored, { ..ran, updated_at: "2026-10-18T09:00:00Z" }, jobs, caller_source, cutoff).message == "stale pass · rerun check"
 expect DownstreamStatus.compatibility(monitored, ran, jobs, caller_source, "").color != "brightgreen"
 expect DownstreamStatus.compatibility(monitored, ran, jobs, caller_source.replace_each(current, older), cutoff).color != "brightgreen"
 expect DownstreamStatus.compatibility(monitored, ran, { ..jobs, total_count: 2 }, caller_source, cutoff).color != "brightgreen"
@@ -627,8 +637,8 @@ expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, {
 expect DownstreamStatus.compatibility(monitored, { ..ran, conclusion: "cancelled" }, scheduled_report_failure_jobs, caller_source, cutoff).message == "not verified · inspect run"
 expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 3, jobs: [select_job, target_job, verdict] }, caller_source, cutoff).message == "not verified · inspect run"
 expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, scheduled_report_failure_jobs, caller_source.replace_each(current, older), cutoff).color != "brightgreen"
-expect DownstreamStatus.compatibility(monitored, { ..scheduled_report_failure_run, referenced_workflows: [] }, scheduled_report_failure_jobs, caller_source, cutoff).message == "new configuration · rerun nightly"
-expect DownstreamStatus.compatibility(monitored, { ..scheduled_report_failure_run, updated_at: "2026-10-18T09:00:00Z" }, scheduled_report_failure_jobs, caller_source, cutoff).message == "stale pass · rerun nightly"
+expect DownstreamStatus.compatibility(monitored, { ..scheduled_report_failure_run, referenced_workflows: [] }, scheduled_report_failure_jobs, caller_source, cutoff).message == "new configuration · rerun check"
+expect DownstreamStatus.compatibility(monitored, { ..scheduled_report_failure_run, updated_at: "2026-10-18T09:00:00Z" }, scheduled_report_failure_jobs, caller_source, cutoff).message == "stale pass · rerun check"
 expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, target_job, { ..verdict, conclusion: "failure", steps: [{ name: "Published examples failed", conclusion: "failure" }] }, failed_tracking] }, caller_source, cutoff).color == "red"
 expect DownstreamStatus.compatibility(monitored, { ..manual, conclusion: "failure" }, scheduled_report_failure_jobs, caller_source, cutoff).color != "brightgreen"
 

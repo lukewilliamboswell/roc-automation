@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -176,6 +177,36 @@ class CompatibilityWorkflowSecurityTests(unittest.TestCase):
             self.assertIn("uses: ./.roc-automation/actions/setup-roc-nightly\n", block)
             self.assertIn("nightly-tag: " + selected, block)
 
+    @unittest.skipIf(os.name == "nt", "the selection step runs on Linux")
+    def test_release_compiler_defaults_to_the_versioned_release(self):
+        workflow = (ROOT / ".github/workflows/release-package.yml").read_text()
+        block = workflow.split("        name: Resolve the package compiler\n", 1)[1].split("\n      - ", 1)[0]
+        script = textwrap.dedent(block.split("        run: |\n", 1)[1])
+        nightly = "nightly-2026-11-18-a520eed"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            gh = root / "gh"
+            gh.write_text("#!/bin/sh\ncase \"$2\" in\n"
+                          "  repos/roc-lang/roc/releases/latest) echo \"$FAKE_RELEASE\" ;;\n"
+                          f"  repos/roc-lang/nightlies/releases/latest) echo {nightly} ;;\n  *) exit 1 ;;\nesac\n")
+            gh.chmod(0o755)
+
+            def resolve(requested, published="0.1.0"):
+                outputs = root / "outputs"
+                outputs.write_text("")
+                ran = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=20,
+                                     env={"PATH": f"{root}{os.pathsep}{os.environ['PATH']}", "REQUESTED": requested,
+                                          "FAKE_RELEASE": published, "GITHUB_OUTPUT": str(outputs)})
+                return ran.returncode, outputs.read_text()
+
+            for requested, expected in (("", "0.1.0"), ("latest-nightly", nightly), (nightly, nightly), ("0.1.0", "0.1.0")):
+                with self.subTest(requested=requested):
+                    self.assertEqual(resolve(requested), (0, f"tag={expected}\n"))
+            for requested in ("latest", "v0.1.0", "0.1", "0.1.0-rc1", "nightly-latest", "0.1.0\nx=1"):
+                with self.subTest(requested=requested):
+                    self.assertEqual(resolve(requested), (1, ""))
+            self.assertEqual(resolve("", published="null"), (1, ""))
+
     def test_report_job_has_no_consumer_execution_or_artifact_download(self):
         workflow = (ROOT / ".github/workflows/nightly-compatibility.yml").read_text()
         report = workflow.split("\n  report:\n", 1)[1]
@@ -207,7 +238,7 @@ class CompatibilityWorkflowSecurityTests(unittest.TestCase):
         guard = re.search(r"^    if: (.+)$", report, re.MULTILINE).group(1)
         guard = guard.replace("always()", "True").replace("&&", " and ").replace("||", " or ")
         for enabled, nightly, release, outcome in itertools.product(
-                (False, True), ("", "nightly-old"), ("", "old-release"), ("success", "failure", "none")):
+                (False, True), ("", "nightly-old", "latest-nightly", "0.1.0"), ("", "old-release"), ("success", "failure", "none")):
             with self.subTest(enabled=enabled, nightly=nightly, release=release, outcome=outcome):
                 context = {"inputs.report-issue": enabled, "inputs.nightly-tag": nightly,
                            "inputs.release-tag": release, "needs.aggregate.outputs.report": outcome}

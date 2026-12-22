@@ -85,8 +85,8 @@ jobs:
           WORKLOAD: ${{ matrix.workload }}
         run: python3 tests/check_blueprint_adoption.py --workload "$WORKLOAD" --warm
 
-  package-nightly:
-    name: Package checks use the floating nightly
+  package-compiler:
+    name: Package checks use the latest Roc release
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

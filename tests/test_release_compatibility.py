@@ -56,6 +56,8 @@ if any('/releases/assets/' in a for a in args):
     sys.stdout.buffer.write(Path(os.environ['FAKE_ARCHIVE']).read_bytes())
 elif any('roc-lang/nightlies/releases/latest' in a for a in args):
     print(os.environ['FAKE_NIGHTLY'])
+elif any('roc-lang/roc/releases/latest' in a for a in args):
+    print('0.1.0')
 else:
     print(Path(os.environ['FAKE_RELEASES']).read_text())
 """)
@@ -557,6 +559,33 @@ else:
         self.assertEqual(ran.returncode, 0, ran.stderr)
         self.assertEqual(json.loads((directory / "selection.json").read_text())["asset"], self.asset())
         self.assertIn("ready=true", outputs)
+
+    def test_versioned_release_is_the_default_and_a_nightly_needs_a_request(self):
+        for requested, expected in (("", "0.1.0"), ("latest-nightly", self.nightly),
+                                    ("0.1.0", "0.1.0"), (self.nightly, self.nightly)):
+            with self.subTest(requested=requested):
+                ran, directory, outputs = self.run_phase("select", RA_NIGHTLY=requested)
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                self.assertEqual(json.loads((directory / "selection.json").read_text())["nightly"], expected)
+                self.assertIn(f"nightly={expected}\n", outputs)
+        for requested in ("latest", "v0.1.0", "0.1", "main"):
+            with self.subTest(requested=requested):
+                ran, _, outputs = self.run_phase("select", RA_NIGHTLY=requested)
+                self.assertNotEqual(ran.returncode, 0)
+                self.assertNotIn("ready=true", outputs)
+
+    def test_versioned_compiler_must_match_the_selection_exactly(self):
+        selected = json.loads(self.selection.read_text())
+        selected["nightly"] = "0.1.0"
+        self.selection.write_text(json.dumps(selected))
+        ran, directory, _ = self.run_phase("test", FAKE_NIGHTLY="0.1.0")
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertEqual(json.loads((directory / "result.json").read_text())["nightly"], "0.1.0")
+        for installed in ("0.1.0-rc1", "10.1.0", self.nightly):
+            with self.subTest(installed=installed):
+                ran, directory, _ = self.run_phase("test", FAKE_NIGHTLY=installed)
+                self.assertNotEqual(ran.returncode, 0)
+                self.assertIn("compiler identity", json.loads((directory / "result.json").read_text())["detail"])
 
     def test_absent_final_release_fails_without_ready_output(self):
         self.releases.write_text("[]")
