@@ -86,6 +86,12 @@ Lint :: [].{
 				$issues = $issues.concat(PublicDocs.check(path, p))
 			} else if rule.kind == Spelling or rule.kind == Phrase {
 				$issues = $issues.concat(TextPolicy.check_roc(p, text_rule(rule)))
+			} else if rule.kind == NoCrash {
+				# The parser distinguishes the keyword from comments, string text
+				# and longer names, and descends into interpolated expressions.
+				for crash_node in p.nodes.keep_if(|n| n.kind == Crash) {
+					$issues = $issues.append({ rule: "safety/crash", message: "crash expression is forbidden in ${rule.scope}", start: crash_node.start, end: crash_node.start + 5 })
+				}
 			} else if rule.kind == ForbiddenImport {
 				for imported in p.nodes.keep_if(|n| n.kind == ImportPath) {
 					# The grammar accepts trivia between some path components.

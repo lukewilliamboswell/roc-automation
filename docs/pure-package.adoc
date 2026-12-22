@@ -4,14 +4,14 @@
 A Roc package can run its checks and publish HTML, mirrored Markdown, an
 `llms.txt` discovery index and a PDF using
 released executables. Blueprint owns the fixed downloads and their reviewed
-lock. The package compiler remains the latest nightly supplied by CI. No local
+lock. The package compiler is the latest versioned Roc release, supplied by CI. No local
 installer, renderer build or Nix environment is needed for this path.
 
 The working example is in `examples/pure-package/`. It uses a Blueprint
 release, the matching platform URL and a published roc-docs renderer from a
 tools release. Upgrade a utility by changing its recipe and reviewing
 its new lock entries. The utility release and fixed tooling compiler do not
-control which nightly tests the package.
+control which compiler tests the package.
 
 [#risk-utility-provisioning]
 == Risks and controls for utility provisioning
@@ -20,7 +20,7 @@ A cache can return damaged bytes, a task can expose a temporary executable
 link, or a renderer recipe can accidentally choose the package compiler. Treat
 provisioning, persistent handoff and product testing as separate contracts.
 Blueprint rechecks locked downloads; the handoff resolves the executable's real
-store path; the floating compiler remains a distinct host input. The cold/warm
+store path; the package compiler remains a distinct host input. The cold/warm
 adoption jobs exercise those boundaries and compare actual executable identities.
 A cache hit proves only that storage returned an entry. Supported provisioning
 targets and external runtime programs still need explicit validation.
@@ -58,7 +58,7 @@ include::../examples/pure-package/.github/workflows/ci.yml[]
 ----
 
 The documentation job consumes a fixed released executable. The package job
-uses the current nightly; this single test job needs no matrix-wide moving-tag
+uses the latest versioned Roc release; this single test job needs no matrix-wide moving-tag
 coordination. Uploading a CI artifact grants no publication authority. The
 starter's declared Blueprint targets are Linux and Apple Silicon macOS; its
 workflow uses Linux. See
@@ -70,9 +70,8 @@ when adding another shared operation.
 Copy the example's structure and choose your package name and PDF filename. The
 renderer recipe names one release, and `{system}` selects the asset for each
 declared system. `roc-stable` is fetched separately as a fixed tool: the starter
-below pins a nightly with `Recipes.roc_nightly(...)`, while repositories on
-Blueprint 0.15.0 or newer can pin Roc 0.1.0 with `Recipes.roc_release("0.1.0")`
-without duplicating archive URLs. Bare `roc` comes from the host and never
+below pins the numbered release Roc 0.1.0 with `Recipes.roc_release("0.1.0")`.
+Bare `roc` comes from the host and never
 appears in that recipe.
 
 [source,roc]
@@ -110,7 +109,7 @@ version pin.
 
 Blueprint installs its embedded configuration compiler into its verified store
 before any global Roc CLI exists, with no GitHub bootstrap download. That
-embedded compiler stays separate from the downloaded renderer, the floating
+embedded compiler stays separate from the downloaded renderer, the
 package compiler, and any fixed `roc-stable` recipe. Roc package bundles live in
 Roc's own package cache outside the Blueprint artifact cache below. Task-only
 `RocPackages` bundles are pinned by their URL hashes and verified on initial
@@ -131,7 +130,7 @@ In a read-only build job, call the shared setup action after checkout:
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
   with:
     persist-credentials: false
-- uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@1f3bc71102cf2d07c324b6009a41823efd21c9aa
+- uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@b92da67d2e3722d2dff133073d9a0657aa25325b
   with:
     cache: 'true'
     cache-workload: docs
@@ -196,13 +195,13 @@ use the example's `docs-path` task and the shared handoff action:
 [source,yaml]
 ----
 - id: renderer
-  uses: lukewilliamboswell/roc-automation/actions/blueprint-tool@1f3bc71102cf2d07c324b6009a41823efd21c9aa
+  uses: lukewilliamboswell/roc-automation/actions/blueprint-tool@b92da67d2e3722d2dff133073d9a0657aa25325b
   with:
     task: docs-path
     label: roc-docs
     measure: 'true'
     output-directory: .docs-out
-- uses: lukewilliamboswell/roc-automation/actions/build-docs@1f3bc71102cf2d07c324b6009a41823efd21c9aa
+- uses: lukewilliamboswell/roc-automation/actions/build-docs@b92da67d2e3722d2dff133073d9a0657aa25325b
   with:
     renderer-binary: ${{ steps.renderer.outputs.binary }}
     pdf-filename: example.pdf
@@ -246,21 +245,22 @@ release-specific PDF filenames, and API assembly before changing publication.
 Deploy jobs consume only the accepted site artifact and keep their write tokens
 separate from all repository tasks.
 
-== Keep the package nightly floating
+[#test-on-the-latest-roc-release]
+== Test with the latest Roc release
 
-The package-check job installs the latest nightly with
-xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`]
+The package-check job installs the latest versioned Roc release with
+xref:actions.adoc#install-the-roc-compiler[`actions/setup-roc`]
 and then runs `blueprint run check-package`. It does not fetch a program called
 `roc` from the fixed-tooling environment:
 
 [source,yaml]
 ----
-- uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@REVIEWED_FULL_SHA
+- uses: lukewilliamboswell/roc-automation/actions/setup-roc@REVIEWED_FULL_SHA
 - run: blueprint run check-package
 ----
 
 For multiple package-test jobs, resolve the moving tag once and pass it through,
-as xref:workflows.adoc#nightly-compatibility[the nightly workflow] describes.
-Caching fixed tooling and released utilities never delays package-nightly
-updates. Native platforms can retain Nix toolchains and sandboxed build inputs
+as xref:workflows.adoc#release-compatibility[the daily compatibility workflow] describes.
+Caching fixed tooling and released utilities never delays a new Roc
+release reaching these checks. Native platforms can retain Nix toolchains and sandboxed build inputs
 while using the same released documentation utility and artifact deployment.

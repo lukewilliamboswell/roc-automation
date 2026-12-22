@@ -42,7 +42,7 @@ main! = |_args| {
 	Stdout.line!("\n== Scripts")?
 	# The modules without effects carry the tests of the scripts' logic.
 	# Check without cached IR so module tests do not poison subsequent app checks.
-	for module_name in ["AppHeader", "Compatibility", "CompilerContracts", "DownstreamStatus", "GitHub", "NightlyReport", "Pins", "PlatformProfiles", "PublishRelease", "ReleaseNotes", "ReleasePackage", "Settings"] {
+	for module_name in ["AppHeader", "Compatibility", "CompilerContracts", "DownstreamStatus", "GitHub", "CompatibilityReport", "Pins", "PlatformProfiles", "PublishRelease", "ReleaseNotes", "ReleasePackage", "Settings"] {
 		run!(["test", "--no-cache", "scripts/src/${module_name}.roc"])?
 	}
 	for script in scripts {

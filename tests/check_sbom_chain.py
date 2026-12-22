@@ -22,7 +22,7 @@ SIDECARS = ROOT / "actions/sbom-sidecars/sbom_sidecars.py"
 FETCH = ROOT / "actions/fetch-dependency-sboms/fetch_dependency_sboms.py"
 VERIFY = ROOT / "actions/sbom-sidecars/verify_transferred.py"
 WORKSPACE = Path(os.environ.get("SBOM_CHAIN_WORKSPACE", str(ROOT))).resolve()
-CORE_SBOM = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.7.0/roc-blueprint-core-9Z7WuswxTGgKd4i3cM5JDf5Kq9JqBpWoMxtWHALnjMcC.tar.zst.spdx.json"
+CORE_SBOM = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/roc-blueprint-core-NJWktqwG9Pgw7veFQxdwLfTSNdikCuE3DMVCLKGtjH1.tar.zst.spdx.json"
 
 
 def run(script, env, expect=0):
@@ -102,7 +102,7 @@ def main():
     assert (fetched["fetched"], fetched["missing"], fetched["unbindable"], fetched["stale"]) == ("1", "0", "0", "0"), fetched
     record = json.loads((workspace / "sbom/chain-imports.json").read_text())
     entry = record["imported_documents"][0]
-    assert entry["url"] == CORE_SBOM and entry["subject"]["component"] == "blueprint-core" and entry["subject"]["version"] == "0.7.0"
+    assert entry["url"] == CORE_SBOM and entry["subject"]["component"] == "blueprint-core" and entry["subject"]["version"] == "0.16.0"
     assert hashlib.sha256(entry["document"].encode()).hexdigest() == entry["sha256"]
     assert record["unavailable_sboms_stub"] == [] and record["unbindable"] == []
 
@@ -135,16 +135,8 @@ def main():
     platform = re.search(r'platform "https://github\.com/lukewilliamboswell/roc-blueprint/releases/download/([^/]+)/', (workspace / "Blueprint.roc").read_text())
     assert platform, "fixture must name a released Blueprint platform"
     blueprint_version = platform[1]
-    expected_compiler, expected_profile = {
-        "0.8.0": ("nightly-2026-10-21-5349569", "blueprint-spdx-3.0-v1"),
-        "0.11.0": ("nightly-2026-10-28-bad769b", "blueprint-spdx-3.0-v2"),
-        "0.12.0": ("nightly-2026-11-07-ad3a5d2", "blueprint-spdx-3.0-v2"),
-        "0.13.0": ("nightly-2026-11-10-f7d1f19", "blueprint-spdx-3.0-v2"),
-        "0.15.0-rc.1": ("nightly-2026-11-24-ff5e544", "blueprint-spdx-3.0-v2"),
-        "0.15.0": ("nightly-2026-12-09-43f9ac8", "blueprint-spdx-3.0-v2"),
-    }[blueprint_version]
-    tool = json.loads((ROOT / "actions/setup-blueprint/sbom-tools.json").read_text())[blueprint_version]
-    complete_manifest = "complete-manifest" in tool["features"]
+    assert blueprint_version == "0.16.0"
+    expected_compiler, expected_profile = "0.1.0", "blueprint-spdx-3.0-v2"
     assert values["compiler"] == expected_compiler and values["commit"] == commit
     digest = hashlib.sha256((workspace / archive).read_bytes()).hexdigest()
     spdx = json.loads((workspace / f"{archive}.spdx.json").read_text())
@@ -161,9 +153,7 @@ def main():
     manifest = json.loads((workspace / f"{archive}.sbom-manifest.json").read_text())
     assert manifest["profile"] == expected_profile
     assert manifest["subject"]["sha256"] == digest and manifest["subject"]["target"] == "source"
-    manifest_files = {f"{archive.name}.spdx.json", f"{archive.name}.cdx.json"}
-    if complete_manifest:
-        manifest_files.add(f"{archive.name}.spdx-2.3.json")
+    manifest_files = {f"{archive.name}.spdx.json", f"{archive.name}.cdx.json", f"{archive.name}.spdx-2.3.json"}
     assert {entry["filename"] for entry in manifest["sidecars"]} == manifest_files
     # The archive, not the argument list, is the authority: its one member is a component.
     assert any(element.get("name") == "main.roc" and "archive-member" in json.dumps(element) for element in spdx["@graph"]), "bundle member missing from the SBOM"
@@ -201,10 +191,7 @@ def main():
     (workspace / "sbom/composition-exempt.json").write_text(json.dumps(exempt))
     result, values = run(SIDECARS, {**sidecar_env, "INPUT_IMPORTS": "", "INPUT_COMPOSITION": "sbom/composition-exempt.json", "INPUT_SPDX_2_3": "false"})
     assert "unavailable: blueprint-core" in result.stdout and "incomplete: sbom:blueprint-core" in result.stdout
-    default_suffixes = [".cdx.json", ".sbom-manifest.json", ".spdx.json"]
-    if complete_manifest:
-        default_suffixes.insert(2, ".spdx-2.3.json")
-    assert values["assets"].splitlines() == [str(archive), *(f"{archive}{suffix}" for suffix in default_suffixes)]
+    assert values["assets"].splitlines() == expected
     # The package-to-platform chain on every system: the native executable's
     # composition imports the supplier's source bundle SBOM bound to the locked
     # bytes, with the bundle's own `source` target kept, and the executable's
@@ -227,7 +214,7 @@ def main():
     copied = [element for element in spdx["@graph"] if element.get("relationshipType") == "copiedTo"]
     assert copied and copied[0]["to"][0].endswith("#blueprint-core"), "no copiedTo binding in the native SBOM"
     assert "sbom:roc-stable" in json.dumps(spdx), "the reviewed compiler gap is missing"
-    assert len(values["assets"].splitlines()) == 1 + len(default_suffixes), values["assets"]
+    assert len(values["assets"].splitlines()) == len(expected), values["assets"]
     print("SBOM chain checks passed")
 
 

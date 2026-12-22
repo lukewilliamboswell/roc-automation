@@ -1,11 +1,20 @@
 name: Blueprint adoption
 on:
   pull_request:
-  push:
-    branches: [main]
+    paths:
+      - '.github/workflows/blueprint-adoption.yml'
+      - 'actions/setup-blueprint/**'
+      - 'actions/setup-roc/**'
+      - 'examples/pure-package/**'
+      - 'tests/check_blueprint_adoption.py'
+  schedule:
+    - cron: '5 4 * * 1'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   cold:
     name: Cold ${{ matrix.workload }} artifacts
@@ -85,8 +94,8 @@ jobs:
           WORKLOAD: ${{ matrix.workload }}
         run: python3 tests/check_blueprint_adoption.py --workload "$WORKLOAD" --warm
 
-  package-nightly:
-    name: Package checks use the floating nightly
+  package-compiler:
+    name: Package checks use the latest Roc release
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,6 +106,6 @@ jobs:
           cp examples/pure-package/Blueprint.roc Blueprint.roc
           cp examples/pure-package/Blueprint.lock Blueprint.lock
       - uses: ./actions/setup-blueprint
-      - uses: ./actions/setup-roc-nightly
+      - uses: ./actions/setup-roc
       - run: blueprint run check-package
         working-directory: examples/pure-package

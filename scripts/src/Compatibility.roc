@@ -6,11 +6,11 @@ import AppHeader
 Compatibility := [].{
 	Asset : { id : U64, name : Str, size : U64, digest : Str }
 	Release : { id : U64, tag_name : Str, draft : Bool, prerelease : Bool, published_at : Str, assets : List(Asset) }
-	Selection : { schema_version : U64, repository : Str, nightly : Str, release : Str, release_id : U64, asset : Asset, runners : List(Str) }
+	Selection : { schema_version : U64, repository : Str, compiler : Str, release : Str, release_id : U64, asset : Asset, runners : List(Str) }
 	Case : { name : Str, args : List(Str), stdin : Str, stdout : Str, stderr : Str, stderr_match : Try(Str, [Missing]), exit_code : I32, skip : Try({ reason : Str, issue : Str }, [Missing]) }
 	App : { path : Str, target : Try(Str, [Missing]), run : Try(List(Str), [Missing]), build_args : Try(List(Str), [Missing]), cases : List(Case) }
 	Suite : { schema_version : U64, release : Str, dependencies : List(Str), apps : List(App) }
-	Result : { schema_version : U64, repository : Str, nightly : Str, release : Str, asset_digest : Str, runner : Str, run_id : Str, run_attempt : Str, outcome : Str, tested : U64, failed : U64, skipped : U64, diagnostic_commands : U64, detail : Str }
+	Result : { schema_version : U64, repository : Str, compiler : Str, release : Str, asset_digest : Str, runner : Str, run_id : Str, run_attempt : Str, outcome : Str, tested : U64, failed : U64, skipped : U64, diagnostic_commands : U64, detail : Str }
 	Environment : { name : Str, value : Str }
 	valid_environment : List(Environment) -> Bool
 	valid_environment = |values| unique(values.map(|entry| upper(entry.name))).len() == values.len() and values.all(
@@ -33,6 +33,16 @@ Compatibility := [].{
 		[a, b, c] => [a, b, c].all(GitHub.is_digits)
 		_ => Bool.False
 	}
+
+	## A Roc nightly tag, or a versioned Roc release such as 0.1.0.
+	compiler : Str -> Bool
+	compiler = |value| tag(value) and (value.starts_with("nightly-") or (version(value) and !value.starts_with("v")))
+
+	## Whether `roc version` names the selected compiler. A release version is
+	## compared whole, because 0.1.0 is also part of 0.1.0-rc1 and 10.1.0.
+	reports_compiler : Str, Str -> Bool
+	reports_compiler = |output, selected| if (selected.starts_with("nightly-")) output.contains(selected) else output.trim() == "Roc compiler version ${selected}"
+
 	digest = |value| value.starts_with("sha256:") and Str.to_utf8(value).len() == 71 and Str.to_utf8(value.drop_prefix("sha256:")).all(|b| (b >= '0' and b <= '9') or (b >= 'a' and b <= 'f'))
 	path = |value| value != "" and !value.starts_with("/") and Str.split_on(value, "/").all(|part| part != "." and part != ".." and GitHub.is_plain(part, "-._"))
 	unique = |values| values.fold([], |seen, value| if (seen.contains(value)) seen else seen.append(value))
@@ -41,9 +51,9 @@ Compatibility := [].{
 	## releases are never mistaken for the package_name, even when newer. No fallback
 	## to an older product release when the newest one lacks its examples asset.
 	select : Str, Str, Str, Str, List(Str), List(Release) -> Try(Selection, Str)
-	select = |repository, nightly, requested, package_name, runner_names, releases| {
-		if !GitHub.valid_repository(repository) or !tag(nightly) or !nightly.starts_with("nightly-") or !GitHub.is_plain(package_name, "-_") or !valid_runners(runner_names) {
-			return Err("invalid repository, nightly, package_name name or runner list")
+	select = |repository, chosen, requested, package_name, runner_names, releases| {
+		if !GitHub.valid_repository(repository) or !compiler(chosen) or !GitHub.is_plain(package_name, "-_") or !valid_runners(runner_names) {
+			return Err("invalid repository, compiler, package_name name or runner list")
 		}
 		products = releases.keep_if(|release| !release.draft and !release.prerelease and version(release.tag_name) and (requested == "" or release.tag_name == requested))
 		ordered = products.sort_with(|a, b| if (a.published_at == b.published_at) Same else if (GitHub.sort([a.published_at, b.published_at]) == [a.published_at, b.published_at]) After else Before)
@@ -56,7 +66,7 @@ Compatibility := [].{
 			[found] if found.id > 0 and found.size > 0 and found.size <= 50_000_000 and digest(found.digest) => found
 			_ => return Err("latest product release must have one examples ZIP with a SHA-256 digest (at most 50 MB)")
 		}
-		Ok({ schema_version: 1, repository, nightly, release: selected.tag_name, release_id: selected.id, asset, runners: runner_names })
+		Ok({ schema_version: 1, repository, compiler: chosen, release: selected.tag_name, release_id: selected.id, asset, runners: runner_names })
 	}
 
 	## The suite archived with a published release, bound to that release's
@@ -163,7 +173,7 @@ Compatibility := [].{
 	## An infrastructure failure can never close a compatibility issue.
 	aggregate : Selection, Str, Str, List(Result) -> { outcome : Str, report : Str }
 	aggregate = |selection, run_id, attempt, results| {
-		matching = results.len() == selection.runners.len() and unique(results.map(|r| r.runner)).len() == results.len() and results.all(|r| r.schema_version == 1 and selection.runners.contains(r.runner) and r.repository == selection.repository and r.nightly == selection.nightly and r.release == selection.release and r.asset_digest == selection.asset.digest and r.run_id == run_id and r.run_attempt == attempt)
+		matching = results.len() == selection.runners.len() and unique(results.map(|r| r.runner)).len() == results.len() and results.all(|r| r.schema_version == 1 and selection.runners.contains(r.runner) and r.repository == selection.repository and r.compiler == selection.compiler and r.release == selection.release and r.asset_digest == selection.asset.digest and r.run_id == run_id and r.run_attempt == attempt)
 		if !matching {
 			return { outcome: "setup-failed", report: "none" }
 		}
@@ -217,15 +227,20 @@ asset = { id: 2, name: "pkg-examples-1.0.0.zip", size: 100, digest: "sha256:${St
 
 release = { id: 1, tag_name: "1.0.0", draft: Bool.False, prerelease: Bool.False, published_at: "2026-10-20T01:00:00Z", assets: [asset] }
 
-selection = { schema_version: 1, repository: "o/pkg", nightly: "nightly-2026-10-20-abc", release: "1.0.0", release_id: 1, asset, runners: ["ubuntu-24.04"] }
+selection = { schema_version: 1, repository: "o/pkg", compiler: "nightly-2026-10-20-abc", release: "1.0.0", release_id: 1, asset, runners: ["ubuntu-24.04"] }
 
-result = { schema_version: 1, repository: "o/pkg", nightly: selection.nightly, release: "1.0.0", asset_digest: asset.digest, runner: "ubuntu-24.04", run_id: "10", run_attempt: "1", outcome: "compatible", tested: 1, failed: 0, skipped: 0, diagnostic_commands: 2, detail: "" }
+result = { schema_version: 1, repository: "o/pkg", compiler: selection.compiler, release: "1.0.0", asset_digest: asset.digest, runner: "ubuntu-24.04", run_id: "10", run_attempt: "1", outcome: "compatible", tested: 1, failed: 0, skipped: 0, diagnostic_commands: 2, detail: "" }
 
-expect Compatibility.select("o/pkg", selection.nightly, "", "pkg", ["ubuntu-24.04"], [release]) == Ok(selection)
-expect Compatibility.select("o/pkg", selection.nightly, "", "pkg", ["ubuntu-24.04"], [{ ..release, tag_name: "runtime-v2.0.0" }, release]) == Ok(selection)
-expect Compatibility.select("o/pkg", selection.nightly, "", "pkg", ["ubuntu-24.04"], [{ ..release, tag_name: "2.0.0", published_at: "2026-10-21", assets: [] }, release]).is_err()
-expect Compatibility.select("o/pkg", selection.nightly, "", "pkg", ["ubuntu-24.04"], [{ ..release, prerelease: Bool.True }]).is_err()
-expect Compatibility.select("o/pkg", selection.nightly, "", "pkg", ["self-hosted"], [release]).is_err()
+expect Compatibility.select("o/pkg", selection.compiler, "", "pkg", ["ubuntu-24.04"], [release]) == Ok(selection)
+expect Compatibility.select("o/pkg", selection.compiler, "", "pkg", ["ubuntu-24.04"], [{ ..release, tag_name: "runtime-v2.0.0" }, release]) == Ok(selection)
+expect Compatibility.select("o/pkg", selection.compiler, "", "pkg", ["ubuntu-24.04"], [{ ..release, tag_name: "2.0.0", published_at: "2026-10-21", assets: [] }, release]).is_err()
+expect Compatibility.select("o/pkg", selection.compiler, "", "pkg", ["ubuntu-24.04"], [{ ..release, prerelease: Bool.True }]).is_err()
+expect Compatibility.select("o/pkg", "0.1.0", "", "pkg", ["ubuntu-24.04"], [release]) == Ok({ ..selection, compiler: "0.1.0" })
+expect ["", "latest", "latest-nightly", "v0.1.0", "0.1", "0.1.0-rc1", "main"].all(|name| Compatibility.select("o/pkg", name, "", "pkg", ["ubuntu-24.04"], [release]).is_err())
+expect Compatibility.reports_compiler("Roc compiler version 0.1.0\n", "0.1.0")
+expect ["Roc compiler version 0.1.0-rc1\n", "Roc compiler version 10.1.0\n", "Roc compiler version nightly-2026-10-20-abc\n", ""].all(|output| !Compatibility.reports_compiler(output, "0.1.0"))
+expect Compatibility.reports_compiler("Roc compiler version nightly-2026-10-20-abc\n", selection.compiler) and !Compatibility.reports_compiler("Roc compiler version 0.1.0\n", selection.compiler)
+expect Compatibility.select("o/pkg", selection.compiler, "", "pkg", ["self-hosted"], [release]).is_err()
 expect !Compatibility.valid_runners(["ubuntu-24.04", "ubuntu-24.04"])
 expect Compatibility.console("::error::bad\r\n\u(001b)[31mwarning") == ": :error: :bad\\r\n\\e[31mwarning"
 expect Compatibility.classify(0, 0, 0) == "not-tested" and Compatibility.classify(1, 0, 1) == "not-tested"

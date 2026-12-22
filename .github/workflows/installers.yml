@@ -1,0 +1,87 @@
+name: Installers
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/installers.yml'
+      - 'actions/setup-blueprint/**'
+      - 'actions/setup-kai/**'
+      - 'actions/setup-roc/**'
+      - 'tests/test_setup_blueprint.py'
+      - 'tests/fixtures/**'
+      - 'Blueprint.roc'
+      - 'Blueprint.lock'
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  setup-kai-action:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The runners Kai publishes a release archive for.
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: kai
+        uses: ./actions/setup-kai
+        with:
+          directory: tests/fixtures/kai
+          cache: 'false'
+      - name: Check that the installed kai is the release the Kaifile names
+        env:
+          VERSION: ${{ steps.kai.outputs.version }}
+          BINARY: ${{ steps.kai.outputs.binary }}
+        run: |
+          test "$VERSION" = 0.0.12
+          test "$(kai --version)" = "$VERSION"
+          test "$(command -v kai)" = "$BINARY"
+
+  setup-blueprint-action:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, nix: 'true' }
+          - { runner: ubuntu-24.04-arm, nix: 'true' }
+          - { runner: macos-15, nix: 'true' }
+          - { runner: macos-15-intel, nix: 'false' }
+          - { runner: windows-2025, nix: 'false' }
+    runs-on: ${{ matrix.runner }}
+    env:
+      PYTHON_COMMAND: ${{ startsWith(matrix.runner, 'windows-') && 'python' || 'python3' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exercise installer boundaries
+        run: '"$PYTHON_COMMAND" -m unittest discover -s tests -p test_setup_blueprint.py -v'
+      - id: blueprint
+        uses: ./actions/setup-blueprint
+        with:
+          install-nix: ${{ matrix.nix }}
+      - name: Check the installed command
+        env:
+          BLUEPRINT: ${{ steps.blueprint.outputs.blueprint-path }}
+          VERSION: ${{ steps.blueprint.outputs.version }}
+          NIX: ${{ matrix.nix }}
+        run: |
+          # The action took the release from Blueprint.roc; the binary must agree.
+          test -n "$VERSION"
+          test "$(blueprint --version)" = "$VERSION"
+          # Git Bash spells the Windows path differently; the file must still be the one installed.
+          if [ "$RUNNER_OS" = Windows ]; then test -f "$BLUEPRINT"; else test "$(command -v blueprint)" = "$BLUEPRINT"; fi
+          if [ "$NIX" = true ]; then
+            nix --version
+            blueprint --help
+          fi

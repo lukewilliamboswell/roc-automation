@@ -13,10 +13,10 @@ the fly can accidentally turn into a fallback when a reviewed hash fails. Keep
 trust admission separate from storage verification: check producer evidence once
 when adopting an input, commit its identity, and verify every subsequent
 download or cache hit locally before extracting or running anything. Test
-mismatched hashes and unsafe archive entries explicitly. A matching hash proves
-you have the exact admitted bytes—not that those bytes are benign—and network
-provenance services belong in admission and audits, never in the ordinary build
-path.
+mismatched hashes and unsafe archive entries explicitly. A matching hash
+confirms that you have the bytes you reviewed, so the review has to decide
+whether they are safe. Use network provenance services when adopting or auditing
+an input, and keep them out of ordinary builds.
 
 == Separate admission from routine use
 
@@ -32,8 +32,8 @@ you reviewed. Each check belongs at its own stage:
   in a reviewed change.
 . *Consume:* download or load the artifact, hash it locally and match it against
   the reviewed pin before extracting or running anything.
-. *Reuse:* re-verify cached bytes against the same pin—a cache is storage, never
-  a source of trust.
+. *Reuse:* re-verify cached bytes against the same pin, because a cache can return
+  damaged or altered files.
 . *Update:* repeat admission only when deliberately adopting new bytes.
 
 Once adopted, the committed hash authorizes the bytes used in routine builds.

@@ -9,7 +9,7 @@ one question, and none of them changes the repository.
 
 | `ci.yml`
 | Pull request; push to the default branch
-| Scripts pass on `roc-stable`. The working tree and its examples pass on the latest nightly. A platform's committed host bindings match that nightly. A Roc package has no `ci.yml`: its release dry run proves the same things.
+| Scripts pass on `roc-stable`. The working tree and its examples pass on the latest versioned Roc release. A platform's committed host bindings match that release. A Roc package has no `ci.yml`: its release dry run proves the same things.
 | `contents: read`
 
 | `release.yml`
@@ -17,9 +17,9 @@ one question, and none of them changes the repository.
 | The exact bundle, examples archive and documentation proposed for publication work. A Roc package's `release.yml` is a thin caller of the shared `release-package.yml`.
 | `contents: read`. The publish job alone has `contents: write`, behind a protected environment.
 
-| `nightly.yml`
+| `compatibility.yml`
 | Daily schedule; manual dispatch
-| The latest published release and its examples archive work with the latest nightly.
+| The latest published release and its examples archive work with the latest versioned Roc release.
 | Test jobs `contents: read`; the report job `issues: write`
 |===
 
@@ -30,8 +30,8 @@ Rules that hold in all three:
 * Checkout sets `persist-credentials: false`.
 * A job that runs repository code has no write access. A job with write access
   runs no repository code.
-* The nightly tag is resolved once, in the first job, and passed to every other
-  job as the `nightly-tag` input of `actions/setup-roc-nightly`. Matrix jobs never
+* The compiler version is resolved once, in the first job, and passed to every other
+  job as the `version` input of `actions/setup-roc`. Matrix jobs never
   each resolve "latest" for themselves, or one run could test several
   compilers.
 * Each job calls a `blueprint run <task>` and holds no logic of its own.
@@ -49,14 +49,14 @@ and artifact identity across the release. Build and test the selected commit,
 pass exact files through the run, and let a separately authorized publisher
 verify the inventory and downloaded asset hashes. Interrupted-publication rules
 refuse ambiguous replacement. Exercise dry runs and publisher failure transitions.
-These controls bind the delivered bytes to the selected evidence; they do not
-prove an independently reproducible build or the trustworthiness of a compiler.
+The published bytes are then the ones that were tested. This still relies on the
+compiler that built them, and the build is not independently reproduced.
 
 == Continuous integration
 
 `ci.yml` tests the working tree.
 
-. Set up Blueprint and install the latest nightly, as in
+. Set up Blueprint and install the latest versioned Roc release, as in
   xref:environment.adoc#use-the-environment-in-ci[Use the environment in CI].
 . Run `blueprint run check`.
 
@@ -82,8 +82,8 @@ check, so the ruleset does not need editing when the matrix changes.
 A platform adds the host-bindings check described in
 xref:platforms.adoc#host-bindings[Host bindings]. It runs here and nowhere else.
 
-A pull request can fail because a new nightly arrived, with no fault in the
-change itself. Compare with the latest `nightly.yml` run and with the default
+A pull request can fail because a new Roc release arrived, with no fault in the
+change itself. Compare with the latest `compatibility.yml` run and with the default
 branch before treating a failure as a regression in the pull request.
 
 == Release
@@ -117,7 +117,7 @@ Validate release plan:: Validates the runner allowlist (`builder-runner`,
 `test-runners`) and optional platform-bundle inputs (`platform-build-task`,
 `platform-bundle-dir`) before scheduling candidate work.
 Build and test the source:: Runs on `builder-runner` (default `ubuntu-24.04`),
-resolves the latest nightly once, runs `check-task`, checks version sufficiency
+resolves the latest versioned Roc release once, runs `check-task`, checks version sufficiency
 against the latest release, runs `platform-build-task` when set, runs the
 working-tree examples, and builds the bundle(s), examples archive, API
 documentation archive, optional manual PDF, SBOM sidecars, and notes.
@@ -139,7 +139,7 @@ a roc-automation tools release that the repository's Blueprint fetches by
 digest and names as the `release-package` task. The workflow checks out its
 own repository with `job.workflow_sha` for the shared actions it uses, so the
 caller's SHA fixes the workflow and the lock fixes the utility; the package
-compiler is the latest nightly, installed by the workflow. A maintainer runs
+compiler is the latest versioned Roc release, installed by the workflow. A maintainer runs
 the same task locally with that compiler on `PATH`:
 
 [source,sh]
@@ -150,7 +150,7 @@ blueprint run release-package -- build 0.0.1-dryrun       # the bundles, archive
 blueprint run release-test -- test-archive                # the archive in dist/ against the bundles in dist/
 ----
 
-Workflow inputs cover the release `version`, an optional `nightly-tag` for a
+Workflow inputs cover the release `version`, an optional `roc-version` for a
 diagnostic run, `build-timeout-minutes`, `check-task`, an optional
 `setup-command` argv for a missing runner prerequisite, SBOM inputs
 (`sbom-author`, `sbom-task`, `sbom-imports`), manual inputs (`manual`,
@@ -313,43 +313,47 @@ roc bump --old <previous release bundle URL> --expect 0.13.0 package/main.roc
   latest release within the same compatibility boundary, and stops when the
   requested version understates the change. A breaking change can then never
   go out as a patch.
-* A requested major greater than the latest final major already satisfies the
-  lower bound for every possible API change. Before 1.0, Roc uses the minor
-  component as that breaking boundary: `0.12.0` permits every API change from
-  `0.11.0`, while `0.11.1` still needs comparison. The `release-package` utility
-  validates every version component and accepts that proof before attempting
-  extraction. It does not compute an API diff in that case.
-* Within the same boundary, a pure package can instead prove that its API is
-  unchanged by reproducing the exact published bundle bytes. The utility
-  freshly bundles the current tracked files with the same member-inventory
-  checks as `build`, requires the resulting release filename to match the
-  uniquely selected latest-final bundle, then downloads that exact filename
-  from that repository and final tag and compares every byte. An unchanged
-  package still needs a later base version. A changed filename runs the normal
-  API comparison; a matching filename with different bytes or a failed download
-  stops validation. Platforms retain their normal API comparison because their
-  host outputs cannot be reconstructed by this package-only proof.
-* This version proof never proves that the candidate compiles or works.
-  The configured package checks, working-tree examples, exact candidate tests,
-  and SBOM checks remain separate release requirements. Malformed or unreadable
-  latest-release metadata cannot authorize the proof.
 * A repository with several packages runs it once per package root.
 * It compares only the modules the package header exposes. A change in behavior
   behind an unchanged signature is still the maintainer's call, and belongs in
   the notes.
 
-A compiler may fail to extract the old API even when no package code
-changed. Equality of freshly constructed and published bundle bytes establishes
-that there is no API difference without depending on that extraction. A matching
-name alone, stale `dist/` files and an extracted package cache cannot establish
-this evidence. The bounded download stays inert bytes and is never decoded,
-printed, extracted or executed by the comparison. Executable regressions cover
-identical packages with failing API extraction, changed tracked files beside
-stale outputs, tampered and oversized downloads, ambiguous identities, invalid
-versions and failing current candidates. The proof assumes the selected GitHub
-release and the package compiler's bundle operation behave as documented;
-it proves neither provenance nor candidate correctness. Different compression
-bytes conservatively prevent the proof even if package sources are equivalent.
+A compiler may fail to extract the old API even when no package code changed.
+The `release-package` utility therefore skips the API comparison in two cases:
+
+[cols="1,2,2",options="header"]
+|===
+| Case | When it applies | What the utility checks
+
+| Breaking version
+| The requested major is greater than the latest final major. Before 1.0, Roc uses the minor component as the breaking boundary: `0.12.0` permits every API change from `0.11.0`, while `0.11.1` still needs comparison.
+| Every version component is valid. No API diff is computed.
+
+| Unchanged pure package
+| The version stays within the same boundary, and a fresh bundle has the same filename as the uniquely selected latest final bundle.
+| The published bundle, downloaded from that repository and final tag, matches the fresh one byte for byte. The base version must still be later.
+|===
+
+For the unchanged-package case, the utility bundles the current tracked files
+with the same member-inventory checks as `build`. It never relies on a matching
+name alone, stale `dist/` files or an extracted package cache, and it never
+decodes, prints, extracts or executes the bounded download. The outcome depends
+on the result:
+
+* A changed filename runs the normal API comparison. This can happen with
+  equivalent sources if their compressed bytes differ.
+* A matching filename with different bytes, a failed download, or unreadable
+  latest-release metadata stops validation.
+* Platforms always use the normal API comparison within the same boundary,
+  because this check cannot rebuild their host outputs.
+
+The candidate must still pass the configured package checks, working-tree
+examples, exact candidate tests and SBOM checks. Skipping the comparison relies
+on the selected GitHub release and the package compiler's bundle operation
+behaving as documented. Executable regressions cover identical packages with
+failing API extraction, changed tracked files beside stale outputs, tampered and
+oversized downloads, ambiguous identities, invalid versions and failing current
+candidates.
 
 A package version is independent of any compiler version. A changed package is
 always a new version. Nothing is ever republished under an existing version.
@@ -443,7 +447,7 @@ flowchart TD
   Record the event commit and use that SHA in every
   later job.
 . *Check.* Run `blueprint run check` on that commit.
-. *Build.* Build the bundle with the latest nightly, then the examples archive
+. *Build.* Build the bundle with the latest versioned Roc release, then the examples archive
   with the real release URL, the documentation archive, and the manual.
   Generate and locally validate the SBOM sidecars from the resolved build and
   final artifacts. Render the release notes with the real bundle and SBOM URLs.
@@ -552,7 +556,7 @@ right?
   through the release workflow in full.
 
 Everything that speaks of "the latest release" means the latest release that is
-not a prerelease. `nightly.yml` tests that one, and the documentation site
+not a prerelease. `compatibility.yml` tests that one, and the documentation site
 links to that one. A candidate is found from the releases page and from its
 announcement.
 
@@ -578,34 +582,35 @@ delete the draft and dispatch the release again from the default branch. The
 version was never published, so it is still free, and the new run builds and
 tests its own files.
 
-== Nightly compatibility
+[#release-compatibility]
+== Daily compatibility
 
-`nightly.yml` answers one question each day: does the release users download
-today still work with today's compiler? A failure means the package or platform
-needs a patch release.
+`compatibility.yml` answers one question each day: does the release users download
+work with the latest versioned Roc release? A failure means the package or
+platform needs a patch release. To also look for bugs in unreleased compilers,
+add the
+xref:release-compatibility.adoc#check-the-latest-nightly[optional nightly check].
 
 Use the pinned shared workflow in
-xref:nightly-compatibility.adoc#shared-published-release-compatibility[Shared published-release compatibility]
+xref:release-compatibility.adoc#shared-published-release-compatibility[Shared published-release compatibility]
 instead of maintaining a local copy of selection, test execution, and reporting.
 Compiler-pin updates remain manual work during downstream pull requests and stay
-outside this workflow. Roc exits with status 2 on warning-only checks or builds,
-so a warning-only exit fails the published-examples gate. Diagnostic artifacts
-preserve compiler output and warnings, and a pass means every check and build
-command exited 0 (without claiming zero advisory text). Skipped or incomplete
-evidence never passes.
+outside this workflow. Compiler warnings fail the published-examples gate, and
+skipped or incomplete runs never pass; see
+xref:release-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
 
-.The inputs to one nightly run and its two outcomes
+.The inputs to one daily run and its two outcomes
 [mermaid]
 ....
 flowchart LR
-    N[Latest nightly] --> T[Test job]
+    N[Latest versioned Roc release] --> T[Test job]
     R[Latest release bundle] --> T
     A[That release's examples archive] --> T
     T -->|pass| G[Close the tracking issue]
     T -->|fail| I[Open or update one tracking issue]
 ....
 
-* Resolve the latest nightly tag and the latest release once. Accept both as
+* Resolve the latest Roc release and the latest product release once. Accept both as
   optional dispatch inputs, so a maintainer can re-run a past combination.
 * Skip prereleases when choosing the latest release.
 * Download that release's examples archive and run it unchanged, comparing with
@@ -627,7 +632,7 @@ is a patch release that works with the new compiler.
 === Reporting
 
 A separate job reports the result by calling
-xref:actions.adoc#nightly-report[`actions/nightly-report`], which keeps one
+xref:actions.adoc#compatibility-report[`actions/compatibility-report`], which keeps one
 tracking issue: opened on the first failure, commented on by each later
 failure, and closed by the next pass. The action defines which issue that is and
 what each outcome does. The workflow supplies the rest:
@@ -638,7 +643,7 @@ what each outcome does. The workflow supplies the rest:
 * It checks out nothing and runs no repository or archive code.
 * The shared read-only aggregator verifies matching evidence from every matrix
   target and the current run attempt. It supplies only a constrained outcome,
-  nightly tag and release tag to the report action, never example output.
+  compiler version and release tag to the report action, never example output.
 * A failed test job alone does not prove incompatibility. Setup errors,
   cancellation, missing evidence, skips, and timeouts are distinct outcomes and
   cannot close an issue. A complete pass requires every target's tests to pass.
@@ -646,6 +651,6 @@ what each outcome does. The workflow supplies the rest:
 
 A repository with no final release or no canonical examples archive has no
 compatibility result: selection fails with a diagnostic and does not call the
-issue action. A missing test is never displayed as a passing nightly.
+issue action. A missing test is never displayed as a pass.
 
 This workflow never opens a pull request, commits, merges, or publishes.

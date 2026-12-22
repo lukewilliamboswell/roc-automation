@@ -1,27 +1,25 @@
 = How a Roc repository is maintained
 
-This manual covers the shared tooling, workflow boundaries and evidence needed
-to build, test and distribute Roc packages and platforms reliably. It explains
-which concrete risks an opinionated practice addresses, how its controls work,
-and what the resulting evidence can establish.
+This manual shows how to build, test and distribute Roc packages and platforms
+with shared tools and workflows. For each practice, it explains what can go
+wrong, how the control works and how to check it.
 
-Product-specific security design and project governance remain with maintainers.
-The model supplies reusable automation and integration contracts; it does not
-establish that a product's algorithms, native host or dependencies are secure.
+Maintainers remain responsible for their product's security design, including
+its algorithms, native host and dependencies, and for how their project is
+governed.
 
 == Scope and design principles
 
 Shared tools own input validation, artifact identities, bounded execution and
 diagnostics. Workflows own when those tools run, which source and artifacts
-they receive, and the authority each job holds. Evidence connects the selected
-inputs, actual execution and published bytes so a maintainer can investigate
-failures and decide what to do next.
+they receive, and the permissions each job holds. Each run records its inputs, what it
+executed and the bytes it published, so a maintainer can investigate a failure
+and decide what to do next.
 
-Each chapter covers its failure or attack scenario, guiding principle, specific
-controls, verification, and remaining assumptions. The
+Most chapters have a "Risks and controls" section describing what can go wrong
+and how to prevent it. The
 xref:risks-and-controls.adoc#risk-and-control-reference[risk and control reference]
-indexes those explanations; it is a navigation aid and does not claim every
-consumer has deployed every control.
+links to all of them.
 
 Experience and primary technical research drive these choices. A standard can
 surface a missed risk, while satisfying a checklist is never reason enough to add
@@ -44,11 +42,13 @@ that work across these repositories and why they exist, so a lesson learned in
 one place applies everywhere. The baseline is opinionated and changes here first
 when experience shows a better approach.
 
-One decision shapes most of the rest. The package or platform always meets the
-newest compiler, because that is what its users will install. The repository's
-own tooling stays on a compiler the maintainer chose and moves only when the
-maintainer moves it, so that scripts, checks and release steps keep working on
-the day a new compiler breaks something.
+One decision shapes most of the rest. Packages and platforms support the latest
+versioned Roc release, such as `0.1.0`, because that is what their users
+install. Testing on the latest nightly is optional: it finds compiler bugs early
+so they can be reported to Roc, and never blocks a pull request or a release.
+The repository's own tooling stays on a compiler the maintainer chose, so that
+scripts, checks and release steps keep working when a new Roc release breaks
+something.
 
 == The model in one page
 
@@ -57,10 +57,10 @@ the day a new compiler breaks something.
 | Concern | Practice
 
 | Package compiler
-| The latest published Roc nightly. The package, platform and examples carry no pin.
+| The latest versioned Roc release. The package, platform and examples carry no pin.
 
 | Tooling compiler
-| `roc-stable`: one release or nightly named in `Blueprint.roc` (`Recipes.roc_release("0.1.0")` on Blueprint 0.15.0+ or `Recipes.roc_nightly(...)`) and repeated in each script's `roc` header field, changed by a reviewed pull request.
+| `roc-stable`: one release or nightly named in `Blueprint.roc` (`Recipes.roc_release("0.1.0")` or `Recipes.roc_nightly(...)`) and repeated in each script's `roc` header field, changed by a reviewed pull request.
 
 | Tools and toolchains
 | Declared in `Blueprint.roc`, pinned by `Blueprint.lock`, identical for contributors and CI.
@@ -72,13 +72,16 @@ the day a new compiler breaks something.
 | Depend on the working tree by relative path.
 
 | Pull requests
-| Scripts pass on `roc-stable`; the working tree passes on the latest nightly; a platform's committed host bindings match what that nightly generates.
+| Scripts pass on `roc-stable`; the working tree passes on the latest versioned Roc release; a platform's committed host bindings match what that release generates.
 
 | A release
 | One immutable release holding the bundle, an examples archive pinned to that bundle, a documentation archive, and the manual where there is one. Every asset is tested as the exact bytes that are published.
 
-| Nightly
-| Runs the latest release's examples archive on one selected nightly. Example failures require compatibility investigation; incomplete execution requires setup repair or rerun.
+| Daily check
+| Runs the latest release's examples archive on the latest versioned Roc release. Example failures require compatibility investigation; incomplete execution requires setup repair or rerun.
+
+| Latest nightly (optional)
+| Runs the same archive on the latest Roc nightly. Failures are leads for bug reports to Roc.
 
 | Upkeep
 | Blueprint, the lock, the tooling compiler, the scripts and a platform's host bindings are each changed by hand, in a pull request.
@@ -102,8 +105,8 @@ explicitly. Each role has one job, and they are never interchangeable.
 | The release or nightly named in `Blueprint.roc`
 | Running the repository's automation scripts
 
-| `roc`, the latest nightly
-| Nothing: it is whatever https://github.com/roc-lang/nightlies[`roc-lang/nightlies`] published most recently
+| `roc`, the latest versioned release
+| Nothing: it is the latest release of https://github.com/roc-lang/roc/releases[`roc-lang/roc`]
 | Checking, testing, bundling and running the package, the platform and their examples
 |===
 
@@ -116,25 +119,18 @@ must evaluate `Blueprint.roc` before any environment exists, so it cannot take
 its compiler from the environment that file declares. Each `blueprint` release
 therefore pins the compiler it was built with.
 
-With Roc 0.1.0 released, Blueprint 0.15.0 provides `Recipes.roc_release("0.1.0")`
-alongside `Recipes.roc_nightly(...)`. Repository tooling can pin `roc-stable` to
-Roc 0.1.0 without duplicating archive URLs, while packages still test against
-the latest nightly. That leaves two compilers for a maintainer to think about in
-day-to-day work: the pinned release that runs tooling, and the floating nightly
-that tests packages.
+Blueprint provides `Recipes.roc_release("0.1.0")` for versioned Roc releases and
+`Recipes.roc_nightly(...)` for nightlies, so `roc-stable` can name either
+without duplicating archive URLs. "Stable" means the repository moves that pin
+only through a reviewed pull request; repositories do not have to share one
+version.
 
-`roc-stable` keeps repository tooling running when a nightly breaks something.
-The package floats on purpose because a maintainer needs to know whether it works
-with the compiler users install today. "Stable" here means the repository moves
-that pin only through a reviewed pull request; repositories do not have to share
-one version.
-
-"Latest nightly" means the most recent release published by `roc-lang/nightlies`.
-This model treats that as the last good build and does not check upstream CI
-separately.
+`roc-stable` and `roc` are often the same version. They are selected separately
+because `roc` moves as soon as Roc publishes a release, while `roc-stable` waits
+until the scripts have been tested with it.
 
 CI installs that compiler as `roc` with
-xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`],
+xref:actions.adoc#install-the-roc-compiler[`actions/setup-roc`],
 which is also how it is named on a contributor's machine. The Blueprint environment
 provides `roc-stable` and no `roc`, so the two names never collide.
 
@@ -145,17 +141,17 @@ provides `roc-stable` and no `roc`, so the two names never collide.
 ....
 flowchart LR
     PR[Pull request] --> CI[ci.yml]
-    CI --> Q1[Does this change work with today's compiler?]
+    CI --> Q1[Does this change work with the latest Roc release?]
     D[Maintainer dispatch] --> REL[release.yml]
     REL --> Q2[Do these exact bytes work? Then publish them once.]
-    S[Daily schedule] --> N[nightly.yml]
-    N --> Q3[Does the latest release still work with today's compiler?]
+    S[Daily schedule] --> N[compatibility.yml]
+    N --> Q3[Does the published package work with the latest Roc release?]
 ....
 
 `ci.yml` tests the working tree. `release.yml` tests and publishes artifacts.
-`nightly.yml` tests what users already have. Each can fail without the others
-being wrong: a new nightly can break `ci.yml` on an untouched pull request, and
-`nightly.yml` can fail while the default branch is green because the fix has not
+`compatibility.yml` tests what users already have. Each can fail without the others
+being wrong: a new Roc release can break `ci.yml` on an untouched pull request, and
+`compatibility.yml` can fail while the default branch is green because the fix has not
 been released. xref:workflows.adoc#the-three-workflows[The three workflows]
 describes each in full.
 
@@ -181,7 +177,7 @@ own CI is there to find. It therefore tests on one runner.
 | Concern | A Roc package
 
 | Runners
-| One. `ci.yml`, the test job of `release.yml` and `nightly.yml` each run on `ubuntu-latest` only.
+| One. `ci.yml`, the test job of `release.yml` and `compatibility.yml` each run on `ubuntu-latest` only.
 
 | Required status checks
 | The job names themselves. With no matrix there is no aggregate job.
@@ -218,8 +214,8 @@ by full commit SHA. A repository keeps only what knows its own package.
 | `actions/setup-blueprint`: install the verified `blueprint` binary, with optional Nix
 | `Blueprint.roc` and `Blueprint.lock`
 
-| `actions/nightly-report`: keep the nightly tracking issue
-| The test job of `nightly.yml`, its matrix and its schedule
+| `actions/compatibility-report`: keep the compatibility tracking issue
+| The test job of `compatibility.yml`, its matrix and its schedule
 
 | `actions/build-docs`: render an AsciiDoc manual as a site and PDF
 | `docs/*.adoc`
@@ -242,12 +238,13 @@ action.
 
 == What the model does not do
 
-* It does not make package builds reproducible. The package compiler floats by
-  design; only the tooling environment is pinned.
-* It does not verify upstream compiler quality beyond using a published nightly.
+* It does not make package builds reproducible. The package compiler moves to
+  each new Roc release; only the tooling environment is pinned.
+* It does not verify the quality of the Roc compiler beyond using a published
+  release.
 * It does not support holding a package on an older compiler line. There are no
   compiler-compatibility branches: a release works with the compilers named in
   its notes, and a patch release follows when a newer compiler breaks it.
 * It does not describe application repositories that publish no package. They
   can use the environment and script conventions, and have no release or
-  nightly workflow.
+  daily compatibility workflow.

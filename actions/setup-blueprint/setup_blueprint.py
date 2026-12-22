@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import importlib.util
 import json
 import os
 import re
@@ -41,11 +40,6 @@ KNOWN_RELEASES = Path(__file__).with_name("releases.json")
 
 Fetch = Callable[[str, Path], None]
 
-# Load only the sibling helper from this pinned action, never an ambient module.
-_core_spec = importlib.util.spec_from_file_location("_setup_blueprint_core_sources", Path(__file__).with_name("core_sources.py"))
-core_sources = importlib.util.module_from_spec(_core_spec)
-_core_spec.loader.exec_module(core_sources)
-
 
 def system_for(runner_os: str, runner_arch: str) -> str:
     system = SYSTEMS.get((runner_os, runner_arch))
@@ -68,19 +62,10 @@ def executable_name(system: str) -> str:
     return "blueprint.exe" if windows(system) else "blueprint"
 
 
-def versioned_assets(version: str) -> bool:
-    """roc-blueprint 0.15.0+ appends -<version> to native binary asset names."""
-    match = VERSION.fullmatch(checked_version(version))
-    assert match is not None
-    triple = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
-    return triple > (0, 15, 0) or (triple == (0, 15, 0) and match.group(4) is None)
-
-
 def asset_url(version: str, system: str) -> str:
     version = checked_version(version)
-    suffix = f"-{version}" if versioned_assets(version) else ""
     extension = ".exe" if windows(system) else ""
-    return f"{RELEASES}/{version}/blueprint-{system}{suffix}{extension}"
+    return f"{RELEASES}/{version}/blueprint-{system}-{version}{extension}"
 
 
 def version_in(config: str) -> str:
@@ -292,17 +277,6 @@ def main(prepare: bool = False) -> None:
     installed = install(version, system, expected, directory,
                         cache_directory=Path(binary_directory) if binary_directory else None,
                         cache_status=cache_status)
-    # Only the built-in reviewed 0.12 native binary record authorizes this Core
-    # record, after verified downloads AND executable-cache hits. Custom binary
-    # digests retain their existing behavior. Never select an ambient compiler.
-    core_admission = None
-    if version == core_sources.VERSION and hmac.compare_digest(expected, reviewed.get(version, {}).get(system, "")):
-        try:
-            core_admission = core_sources.admit(version, env, compiler=None)
-        except OSError as error:
-            raise ValueError("Core admission failed: unavailable or unsafe local data") from error
-    if core_admission is not None:
-        print(json.dumps(core_admission, sort_keys=True))
     duration = time.perf_counter() - started
     size = installed.stat().st_size
     with open(env["GITHUB_PATH"], "a", encoding="utf-8") as path_file:

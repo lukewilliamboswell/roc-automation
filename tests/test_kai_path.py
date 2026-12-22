@@ -33,7 +33,7 @@ verifier = load("verify_transferred_kai_under_test", "actions/sbom-sidecars/veri
 KAI = "0.0.12"
 PLATFORM = f"https://github.com/thebrandonlucas/kai/releases/download/v{KAI}/G3CQ6Ed3h7vyvV4eDvwH1J8UqBv2wEtkb9jLJhFkU5ny.tar.zst"
 PLUGIN = f"https://github.com/thebrandonlucas/kai/releases/download/v{KAI}/sbom-HzyZunZdK6VM3Ve3WK2cVtnFtRcTH6qUU6T65ZNG17TF.tar.zst"
-RECORD = {"plugin": PLUGIN, "generator": f"Tool: kai-sbom-{KAI}", "features": ["members", "manifest"], "profile": "blueprint-spdx-3.0-v2"}
+RECORD = {"plugin": PLUGIN, "generator": f"Tool: kai-sbom-{KAI}"}
 
 
 def kaifile(platform=PLATFORM, plugin=PLUGIN):
@@ -122,15 +122,13 @@ class KaiToolRecordTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             tools = tools_file(Path(temporary))
             entry = sidecars.kai_sbom_tool(KAI, tools)
-            self.assertEqual((entry["url"], entry["generator"], entry["compiler"], entry["profile"]), (PLUGIN, f"Tool: kai-sbom-{KAI}", "", "blueprint-spdx-3.0-v2"))
+            self.assertEqual((entry["url"], entry["generator"], entry["compiler"], entry["complete_manifest"]), (PLUGIN, f"Tool: kai-sbom-{KAI}", "", False))
             with self.assertRaisesRegex(ValueError, "records no sbom plugin for Kai 0.0.14"):
                 sidecars.kai_sbom_tool("0.0.14", tools)
             for field, value, reason in (
                 ("plugin", PLUGIN.replace("v0.0.12", "v0.0.11"), "not an immutable Kai release bundle"),
                 ("plugin", PLUGIN.replace("sbom-", "std-"), "not an immutable Kai release bundle"),
                 ("generator", "Tool: blueprint-sbom-0.11.0", "must be Tool: kai-sbom-0.0.12"),
-                ("features", ["members"], "must be members, manifest"),
-                ("profile", "other", "unsupported"),
             ):
                 with self.subTest(field=field):
                     bad = tools_file(Path(temporary), **{KAI: {**RECORD, field: value}})
@@ -413,7 +411,7 @@ class KaiGeneratorTests(unittest.TestCase):
         self.generator = {"tool": PLUGIN, "tool_sha256": "", "generator": f"Tool: kai-sbom-{KAI}", "kai": KAI, "created": "2026-10-21T01:02:03Z"}
 
     def test_the_reviewed_plugin_is_accepted_and_changes_are_refused(self):
-        self.assertEqual(verifier.check_generator(self.generator)["profile"], "blueprint-spdx-3.0-v2")
+        self.assertEqual(verifier.check_generator(self.generator)["url"], self.generator["tool"])
         for change, reason in (
             ({"tool": PLUGIN.replace("HzyZ", "JzyZ")}, "differs from the reviewed identity"),
             ({"tool_sha256": "a" * 64}, "differs from the reviewed identity"),
@@ -485,8 +483,8 @@ class WiringTests(unittest.TestCase):
         self.assertRegex(action, r"uses: thebrandonlucas/kai/\.github/actions/setup-kai@[0-9a-f]{40}\n")
         self.assertIn("version: ${{ steps.version.outputs.version }}", action)
 
-    def test_nightly_compatibility_isolates_kai_action_resolution(self):
-        workflow = (ROOT / ".github/workflows/nightly-compatibility.yml").read_text()
+    def test_release_compatibility_isolates_kai_action_resolution(self):
+        workflow = (ROOT / ".github/workflows/release-compatibility.yml").read_text()
         before, after = workflow.split("\n  test-kai:\n", 1)
         kai_job, after = after.split("\n  aggregate:\n", 1)
         self.assertNotIn("uses: $/actions/setup-kai", before + after)
@@ -497,7 +495,7 @@ class WiringTests(unittest.TestCase):
 
         # An action referenced by the shared composite would still be fetched
         # during setup even if the composite step condition always skips it.
-        pending = ["actions/release-compatibility", "actions/nightly-report"]
+        pending = ["actions/release-compatibility", "actions/compatibility-report"]
         visited = set()
         while pending:
             component = pending.pop()

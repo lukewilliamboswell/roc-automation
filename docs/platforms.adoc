@@ -11,17 +11,17 @@ every pull request.
 
 A cross-compiled host can link cleanly yet fail on its advertised OS, and stale
 glue can drift from the compiler's ABI. Treat native execution and interface
-identity as separate checks: regenerate bindings against the selected nightly,
+identity as separate checks: regenerate bindings with the selected compiler,
 bind native inputs to their source and target, and run the exact bundles on
-every supported runner with a consumer link/run test. Passing the target matrix
-proves those exercised combinations work; it does not prove native host or FFI
-code is memory-safe or that every downstream application is compatible.
+every supported runner with a consumer link/run test. Test the memory
+safety of native host and FFI code separately; the target matrix does not cover
+it.
 
 == Host bindings
 
 Hosts compile against bindings that `roc glue` generates from
 `platform/main.roc`: a Zig, Rust or C description of the types and entry points
-Roc expects. Because the compiler generates them, a new nightly can change them
+Roc expects. Because the compiler generates them, a new Roc release can change them
 even when repository source has not moved.
 
 Commit the generated bindings. The host build reads the committed file and never
@@ -30,21 +30,21 @@ see every ABI change as a normal diff.
 
 === Check the bindings in pull-request CI
 
-`ci.yml` includes a job that regenerates bindings with the latest nightly and
-requires the committed file to match:
+`ci.yml` includes a job that regenerates bindings with the latest versioned Roc
+release and requires the committed file to match:
 
-. Fetch the glue specification for the resolved nightly from that nightly's
+. Fetch the glue specification for the resolved compiler from its release
   archive and verify its digest.
-. Run `roc glue <spec> <output directory> platform/main.roc` with the latest
-  nightly.
+. Run `roc glue <spec> <output directory> platform/main.roc` with that
+  compiler.
 . Run `git diff --exit-code` on the committed bindings.
 
 This check runs on pull requests and pushes to the default branch, never in
-`nightly.yml`, because a released host is immutable and
-xref:workflows.adoc#nightly-compatibility[nightly compatibility] asks only
+`compatibility.yml`, because a released host is immutable and
+xref:workflows.adoc#release-compatibility[daily compatibility] asks only
 whether applications still build and run against it.
 
-Include this job in the required aggregate check. When a nightly changes
+Include this job in the required aggregate check. When a Roc release changes
 generated bindings, open pull requests fail until the bindings are updated,
 preventing `main` from accepting code against an out-of-date ABI.
 
@@ -53,12 +53,12 @@ preventing `main` from accepting code against an out-of-date ABI.
 Regenerating bindings is manual because interface changes usually require host
 edits too:
 
-. Run the bindings script with its update flag using the latest nightly.
+. Run the bindings script with its update flag using the latest versioned Roc release.
 . Review the diff and update host code for any changed layout or signature.
 . Build the host for every target and run the examples.
 . Open a pull request with the bindings and host changes and merge once `ci.yml`
   passes.
-. If the released platform broke on the new nightly, `nightly.yml` has already
+. If the released platform broke on the new Roc release, `compatibility.yml` has already
   flagged it; publish a new platform release.
 
 == Cross-compile once, run on every target
@@ -112,7 +112,7 @@ flowchart LR
   with an empty package cache, matching a first-time user. Blueprint and
   `release-package` run natively on Windows as well, so Windows runners execute
   the same task.
-* An aggregate job requires every runner job to pass and acts as the required
+* An aggregate job requires every runner job to pass and is the required
   status check.
 * Every target listed under `targets` in `platform/main.roc` needs an executing
   runner: `macos-15-intel` for `x64mac`, `macos-15` for `arm64mac`,
@@ -120,9 +120,9 @@ flowchart LR
   for `x64win`. Mark any target without a runner as cross-compiled only right
   beside the supported-targets list in the platform's README.
 
-The matrix proves one narrow thing: that the host and linker inputs actually
-link, launch and talk to the operating system on each target. Cross-compilation
-alone only proves the host compiled.
+The matrix checks that the host and linker inputs link, launch and talk to the
+operating system on each target. Cross-compilation alone checks only that the
+host compiles.
 
 === What the runners run
 
@@ -302,7 +302,7 @@ triggers. Name each category explicitly in scripts, locks and docs.
 
 A host edit often needs fresh host archives while keeping existing linker
 inputs untouched. Rebuild an engine archive only when its own inputs change,
-and document the grouping if a producer bundles several outputs. A new nightly
+and document the grouping if a producer bundles several outputs. A new Roc release
 invalidates host outputs only when the compiler enters their build identity;
 binding changes follow xref:platforms.adoc#host-bindings[Host bindings].
 
@@ -331,7 +331,8 @@ missing project symbols, mismatched archives and ABI errors look similar. Never
 auto-expand the catalog just to make CI green. Producer checks catch mistakes
 early, but only linking a real Roc application proves the final link succeeds.
 
-== Make content identity the ordinary consumer contract
+[#make-content-identity-the-ordinary-consumer-contract]
+== Pin native inputs by digest
 
 Commit reviewed lock data for every dependency selection: artifact name, target,
 exact release location, SHA-256 digest, byte size and extraction boundaries.
@@ -368,14 +369,14 @@ xref:artifact-verification.adoc#separate-admission-from-routine-use[artifact adm
 when adopting new inputs. Routine local hash checks run on cache hits too and
 need no attestation API.
 
-== Publish provenance without confusing it with integrity
+[#publish-provenance-without-confusing-it-with-integrity]
+== Publish provenance for each artifact
 
 Publish provenance binding each artifact digest to its producer, workflow and
 source commit, and verify those identities at adoption following
 xref:artifact-verification.adoc#appropriate-attestation-use[the attestation policy].
 A packaging workflow attests to assembly, not to how an upstream dependency was
-compiled, so keep original producer evidence intact. Neither hashes nor
-provenance prove reproducible builds or bug-free code.
+compiled, so keep the original producer's provenance as well.
 
 Publish dependency releases under unique immutable tags with validated archives,
 lock data, licenses, SBOM sidecars and provenance. Enable hosting-service
@@ -384,7 +385,8 @@ the tag before publishing. Interrupted drafts can resume with identical bytes;
 changed candidates or incomplete published releases require a new tag.
 Revalidate starter templates whenever final URLs change.
 
-=== Publish a pull-request candidate without granting it release authority
+[#publish-a-pull-request-candidate-without-granting-it-release-authority]
+=== Publish linker inputs before merge
 
 When a linker-input release must exist before merge, an unprivileged
 same-repository PR workflow builds, tests and attests it (including schema
@@ -413,10 +415,10 @@ Pick the smallest lifecycle matching what changed:
 | Roc source, examples, tests, docs or an unrelated workflow
 | Ordinary pull-request CI using committed host caches and linker-input locks. No native dependency release.
 
-| A new nightly breaks the released platform
-| `nightly.yml` reports it. Fix the source and release a new platform version; rebuild native inputs only if the compiler enters their fingerprint.
+| A new Roc release breaks the released platform
+| `compatibility.yml` reports it. Fix the source and release a new platform version; rebuild native inputs only if the compiler enters their fingerprint.
 
-| A new nightly changes generated host bindings
+| A new Roc release changes generated host bindings
 | xref:platforms.adoc#upgrade-the-bindings[Upgrade the bindings] alongside any host changes in one pull request.
 
 | Host implementation, host dependency, host toolchain, host ABI or exported project symbol
@@ -451,7 +453,8 @@ fail routine CI with instructions to run the producer/publisher cycle. Never
 auto-rebuild on a cache miss, which would silently swap in unreviewed bytes
 and make CI depend on cache state.
 
-== Keep routine pull requests ignorant of production
+[#keep-routine-pull-requests-ignorant-of-production]
+== Consume native inputs without building them
 
 Routine consumers need only the lock file,
 xref:actions.adoc#fetch-build-inputs[`actions/fetch-build-inputs`] (or an
@@ -471,7 +474,8 @@ so identical reviewed bytes reuse safely across PRs and unrelated revisions
 never collide. Still rehash every cache hit, because cache keys locate storage
 without authenticating bytes.
 
-== Preserve reviewed history and authority
+[#preserve-reviewed-history-and-authority]
+== Keep attested commits and separate permissions
 
 Use merge commits for pull requests whose evidence binds exact commit SHAs so
 both the attested producer commit and the publisher's signed lock commit stay
@@ -527,7 +531,7 @@ proves the final application links.
 == Keep final release preparation small
 
 Once linker inputs are locked and the host job has built or restored the host,
-final release preparation needs only the latest nightly to bundle and link
+final release preparation needs only the latest versioned Roc release to bundle and link
 applications, artifact verification and test runtime dependencies. Fetch and
 verify locked linker inputs directly; keep SDK generators in the linker-input
 producer so a stale lock sends maintainers back to that cycle.

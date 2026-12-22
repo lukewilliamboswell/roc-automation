@@ -33,7 +33,7 @@ main! = |_args| {
 }
 
 tools = [
-	{ name: "nightly-report", script: "nightly_report" },
+	{ name: "compatibility-report", script: "compatibility_report" },
 	{ name: "publish-release", script: "publish_release" },
 	{ name: "release-compatibility", script: "release_compatibility" },
 	{ name: "release-package", script: "release_package" },

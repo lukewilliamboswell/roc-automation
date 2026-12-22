@@ -24,9 +24,8 @@ campaigns in routine CI slow down feedback until contributors bypass them. Build
 once, run recorded success and failure cases, and keep fuzz and benchmark smoke
 modes small. Require exact expected outputs and exits, print skips explicitly,
 preserve command diagnostics and terminate hung child trees. Test these failure
-states in the driver itself. A smoke pass shows that the selected workload runs;
-it says nothing about search depth, steady-state performance or complete
-coverage.
+states in the driver itself. A smoke pass shows only that the selected workload
+runs; use scheduled campaigns for search depth and performance.
 
 == What runs on every pull request
 
@@ -90,10 +89,9 @@ input cap so normal execution finishes inside the one-second smoke budget, and
 give the driver a separate hard timeout to stop hangs and tear down child
 processes. Any crash, wrong result or timeout fails the check; hitting the
 deadline never counts as a pass. Preserve compiler and workload diagnostics even
-on passing commands. Current Roc exits with status 2 on a warning-only check or
-build, which fails the published-examples gate; a passing run means every check
-and build exited 0 without claiming zero advisory output. Print every skip with
-its reason, because skipped work never establishes compatibility.
+on passing commands. Compiler warnings fail the published-examples gate; see
+xref:release-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
+Print every skip with its reason, because a skipped case is untested.
 
 Keep long-running tasks out of `blueprint run check` and every PR dry-run path.
 Moving a campaign into a sibling job is not enough if that job still triggers on
@@ -147,7 +145,7 @@ Cases are data:: Each entry declares its arguments, stdin, input files, expected
 output and exit code. Adding a test case means adding a data entry, not another
 program.
 Cover failure as well as success:: Run the same binary on error paths such as bad input,
-missing files, invalid arguments. A case expecting a specific error message and
+missing files or invalid arguments. A case expecting a specific error message and
 non-zero exit code is just as routine as a happy-path case.
 The driver owns the environment:: Sitting outside the program under test, the
 driver gives each case its own process and working directory, runs cases in
@@ -471,7 +469,7 @@ compiler, and `roc-stable fmt --check` over scripts (so another compiler's
 formatter does not rewrite their `roc` field). Failing the pull request catches
 formatting drift when it is trivial to fix.
 
-Leave formatting out of `nightly.yml`. A new nightly can change formatter
+Leave formatting out of `compatibility.yml`. A new Roc release can change formatter
 output without breaking any published release, creating noise no patch release
 can answer. The next pull request picks up formatter changes cleanly as a small
 formatting diff.

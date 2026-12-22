@@ -7,7 +7,7 @@ that environment identically on a contributor's machine and on CI runners.
 
 The environment holds the tooling compiler, the tools the scripts call, and the
 native toolchains a platform host or test host needs. It never holds the package
-compiler, which stays floating.
+compiler, which moves to each new Roc release.
 
 Roc packages can use `Programs`, `Fetch`, and `Expect` with no Nix source;
 follow xref:pure-package.adoc#adopt-a-pure-package-without-nix[the Roc package adoption guide].
@@ -20,9 +20,9 @@ A contributor and CI can run different tool versions, or a new compiler can
 break the scripts needed to diagnose the product. Keep tooling identity explicit
 and separate from the compiler under test: Blueprint recipes and locks select
 the tooling bytes, and local source scripts declare the matching compiler. Run
-the same named tasks locally and in CI after verifying configuration. Treat a
-lock change as an admission decision; the lock binds selected identities without
-proving that upstream code is defect-free.
+the same named tasks locally and in CI after verifying configuration. Review a
+lock change as you would any new dependency: the lock fixes which bytes run, and
+the review decides whether to trust them.
 
 == Declare the environment
 
@@ -59,9 +59,9 @@ config = [
 In this example, `Packages` declares the Nix package source, and source-qualified
 names such as `nix#gh` select tools from it.
 
-`Fetch("roc-stable", Recipes.roc_release("0.1.0"))`:: Blueprint 0.15.0 provides
-`Recipes.roc_release("0.1.0")` alongside `Recipes.roc_nightly(...)` so tooling
-can pin Roc 0.1.0 (or a specific nightly) without duplicating archive URLs.
+`Fetch("roc-stable", Recipes.roc_release("0.1.0"))`:: Pins the numbered
+Roc release that runs repository tooling, without duplicating archive URLs. Use
+`Recipes.roc_nightly(...)` instead when tooling needs a specific nightly.
 Blueprint verifies the selected archive against the system's entry in
 `Blueprint.lock` and exposes its compiler as `roc-stable`. Bare `roc` still
 comes from the caller's environment.
@@ -119,8 +119,8 @@ not supported.
 
 === As a release binary
 
-Each roc-blueprint release attaches prebuilt `blueprint-<system>` binaries and a
-`blueprint.sha256` file. Starting with Blueprint 0.10.0, prebuilt binaries and
+Each roc-blueprint release attaches prebuilt `blueprint-<system>-<version>`
+binaries (plus `.exe` on Windows) and a `blueprint.sha256` file. The binaries and
 the shared xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`]
 installer support five systems: `x86_64-linux`, `aarch64-linux`,
 `aarch64-darwin`, `x86_64-darwin`, and `x86_64-windows`. Download the binary for
@@ -142,7 +142,7 @@ xref:platforms.adoc#the-runner-jobs[Maintain a platform].
 === What the command needs
 
 The binary needs neither Python nor Roc installed. It embeds its fixed
-configuration compiler, the nightly its release notes record. On first use it
+configuration compiler, the Roc version its release notes record. On first use it
 installs the embedded archive into its content-addressed store and verifies the
 recorded hash before extraction. It reuses verified bytes on later runs and
 repairs a damaged archive from its embedded copy. Bootstrapping this compiler
@@ -163,8 +163,8 @@ xref:overview.adoc#three-compilers-three-jobs[Three compilers, three jobs].
 == Work locally
 
 A contributor needs `blueprint`, Nix when their selected tools/builds use it,
-and a current nightly installed
-as `roc`, the way Roc is normally installed. Nothing else has to be set up.
+and the latest versioned Roc release
+installed as `roc`, the way Roc is normally installed. Nothing else has to be set up.
 
 [source,sh]
 ----
@@ -182,12 +182,12 @@ contributor's own `roc` remains visible for package work.
 == Use the environment in CI
 
 Every job that runs repository scripts sets up Blueprint first, then installs
-the latest nightly, then calls a task:
+the latest versioned Roc release, then calls a task:
 
 . Set up the verified `blueprint` binary, requesting Nix when needed, with
   xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`].
-. Install the latest nightly as `roc` with
-  xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`].
+. Install the latest versioned Roc release as `roc` with
+  xref:actions.adoc#install-the-roc-compiler[`actions/setup-roc`].
 . Run `blueprint run <task>`.
 
 Choose runners for which the selected release has reviewed binaries in

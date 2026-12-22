@@ -474,7 +474,7 @@ bundles! = |suite| {
 compiler_version! = |compiler| Ok(capture!([compiler, "version"], Path.utf8("."), "cannot run the package compiler")?.trim().drop_prefix("Roc compiler version "))
 
 ## Fail unless the suite ran completely and every case passed. Skips are
-## declared in the suite and never pass silently, exactly as in the nightly.
+## declared in the suite and never pass silently, exactly as in the daily check.
 verdict! : Examples.Outcome, Str => Try({}, Str)
 verdict! = |ran, what| {
 	for failure in ran.failures {

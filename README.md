@@ -7,7 +7,7 @@ actions that implement it.
 [PDF](https://lukewilliamboswell.github.io/roc-automation/roc-automation.pdf)
 
 The manual covers the tooling environment, repository layout, examples, testing,
-the pull-request, release and nightly workflows, platforms and their native
+the pull-request, release and compatibility workflows, platforms and their native
 build inputs, and the trust model behind the shared actions.
 
 ## Shared actions
@@ -15,12 +15,17 @@ build inputs, and the trust model behind the shared actions.
 | Action | Purpose |
 | --- | --- |
 | `actions/setup-blueprint` | Install verified Blueprint, with optional Nix and artifact caching |
-| `actions/release-compatibility` | Check immutable published examples on one nightly, preserving diagnostics |
-| `actions/nightly-report` | Keep the one tracking issue of a nightly compatibility workflow |
+| `actions/setup-roc` | Install the latest versioned Roc release, or a chosen version or nightly |
+| `actions/setup-kai` | Install the Kai release named in `Kaifile.roc` |
+| `actions/release-compatibility` | Check immutable published examples on one Roc compiler, preserving diagnostics |
+| `actions/compatibility-report` | Keep the one tracking issue of a release compatibility workflow |
 | `actions/blueprint-tool` | Hand off a persistent Blueprint utility path with optional process diagnostics |
+| `actions/kai-tool` | Hand off a persistent utility path from a Kai task |
 | `actions/build-docs` | Render AsciiDoc or Markdown as an HTML site and PDF using a supplied Roc binary |
 | `actions/publish-release` | Stage a draft release, verify every asset against the tested file, then publish |
 | `actions/publish-build-inputs` | Publish linker inputs built on a pull request, and commit only their lock |
+| `actions/fetch-build-inputs` | Fetch, verify and stage the native inputs named in a committed lock |
+| `actions/restore-release-docs` | Restore verified documentation archives from earlier releases |
 | `actions/sbom-sidecars` | Bind checked SPDX and CycloneDX sidecars to each release file with the pinned Blueprint tool |
 | `actions/fetch-dependency-sboms` | Fetch suppliers' SBOMs beside locked files and record them for Blueprint to verify |
 
@@ -53,7 +58,7 @@ Published-release compatibility and automation revisions for the supported
 downstream repositories we maintain. Each badge states the result and next action;
 click it for evidence, exact versions and diagnostic links.
 
-| Repository | Published release × latest Roc nightly / action | roc-automation revision / action |
+| Repository | Published release × latest Roc release / action | roc-automation revision / action |
 | --- | --- | --- |
 | [basic-ssg](https://github.com/lukewilliamboswell/basic-ssg) | [![basic-ssg published-release compatibility and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Fbasic-ssg-compatibility.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) | [![basic-ssg automation revision and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Fbasic-ssg.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) |
 | [plume](https://github.com/lukewilliamboswell/plume) | [![plume published-release compatibility and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Fplume-compatibility.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) | [![plume automation revision and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Fplume.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) |
@@ -73,21 +78,18 @@ click it for evidence, exact versions and diagnostic links.
 | [roc-ray](https://github.com/lukewilliamboswell/roc-ray) | [![roc-ray published-release compatibility and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Froc-ray-compatibility.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) | [![roc-ray automation revision and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Froc-ray.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) |
 | [roc-signals](https://github.com/lukewilliamboswell/roc-signals) | [![roc-signals published-release compatibility and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Froc-signals-compatibility.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) | [![roc-signals automation revision and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Froc-signals.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) |
 | [roc-time](https://github.com/lukewilliamboswell/roc-time) | [![roc-time published-release compatibility and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Froc-time-compatibility.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) | [![roc-time automation revision and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Froc-time.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) |
-| [roc-wasm4](https://github.com/lukewilliamboswell/roc-wasm4) | [![roc-wasm4 published-release compatibility and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Froc-wasm4-compatibility.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) | [![roc-wasm4 automation revision and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Froc-wasm4.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) |
 | [weaver](https://github.com/lukewilliamboswell/weaver) | [![weaver published-release compatibility and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Fweaver-compatibility.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) | [![weaver automation revision and action](https://img.shields.io/endpoint?url=https%3A%2F%2Flukewilliamboswell.github.io%2Froc-automation%2Fdownstream-status%2Fweaver.json)](https://lukewilliamboswell.github.io/roc-automation/downstream-status/) |
 
-**Compatibility:** green means every release target passed the shared nightly
-runner. Red means published examples failed: inspect diagnostics and prepare a
+**Compatibility:** green means every release target passed the shared
+runner on the latest versioned Roc release. Red means published examples failed: inspect diagnostics and prepare a
 compatible patch release if needed. “Fix setup / rerun” covers incomplete evidence,
 skipped cases, and infrastructure failures; a pass older than 48 hours requires a
-rerun. “Adopt shared nightly” means the repository does not yet report through
-[the shared contract](https://lukewilliamboswell.github.io/roc-automation/nightly-compatibility.html).
+rerun. “Adopt shared check” means the repository does not yet report through
+[the shared contract](https://lukewilliamboswell.github.io/roc-automation/release-compatibility.html).
 Scheduled runs and verified default-selector manual runs qualify; historical
-manual probes, pin-updater runs, development CI, and weekly floating-input checks
-are excluded. Roc exits with status 2 on warning-only checks or builds, so a
-warning-only exit fails the published-examples gate. Diagnostic artifacts preserve
-compiler output and warnings, and a passing badge means every check and build
-command exited 0 (without claiming zero advisory text).
+manual probes, pin-updater runs, optional nightly checks, development CI, and weekly floating-input checks
+are excluded. Compiler warnings also fail the gate; see
+[how exit codes and diagnostics are handled](https://lukewilliamboswell.github.io/roc-automation/release-compatibility.html#preserve-diagnostics-on-happy-and-unhappy-paths).
 
 **Automation:** this badge checks direct pinned roc-automation SHAs. “Matches main”
 means every reference equals the observed upstream `main` SHA. “Review upgrade”
@@ -102,7 +104,7 @@ records check time, run dates, and the comparison SHA. The 48-hour staleness che
 runs when the snapshot refreshes. If its check date is over 48 hours old,
 investigate the Documentation deployment before relying on green, because static
 badges keep their last color when publication stops. Compiler-pin updates stay a
-manual downstream PR task; the shared nightly only tests published releases and
+manual downstream PR task; the shared workflow only tests published releases and
 reports results.
 
 ## Contributing

@@ -1,0 +1,178 @@
+name: Utilities
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/utilities.yml'
+      - 'actions/build-docs/**'
+      - 'actions/build-roc-docs-tool/**'
+      - 'actions/setup-roc/**'
+      - 'examples/pure-package/**'
+      - 'scripts/**'
+      - 'tests/test_build_docs.py'
+      - 'tests/test_downstream_re*'
+      - 'tests/test_downstream_runner.py'
+      - 'tests/fixtures/**'
+      - 'tools/**'
+  schedule:
+    - cron: '35 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  documentation-action:
+    name: Documentation action (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: renderer
+        uses: ./actions/build-roc-docs-tool
+      - id: docs
+        uses: ./actions/build-docs
+        with:
+          renderer-binary: ${{ steps.renderer.outputs.renderer-binary }}
+          docs-directory: tests/fixtures/docs-manual/docs
+          output-directory: .docs-test
+          pdf-filename: fixture.pdf
+          docs-version: test
+      - name: Check generated publication
+        env:
+          SITE: ${{ steps.docs.outputs.site-directory }}
+          PDF: ${{ steps.docs.outputs.pdf-path }}
+        run: |
+          test -s "$SITE/index.html"
+          test -s "$SITE/usage.html"
+          test -s "$SITE/example.json"
+          test -s "$SITE/fixture.pdf"
+          test -s "$PDF"
+          grep -q 'data-lang="roc"' "$SITE/usage.html"
+          grep -q 'images/diagram-' "$SITE/index.html"
+
+  build-runner:
+    name: Check the native Roc build runner (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      ROC_BUILD_RUNNER_BINARY: ${{ github.workspace }}/roc-build-runner-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./actions/setup-roc
+        with:
+          version: 0.1.0
+      - name: Check the versioned source contract
+        run: roc fmt --check tools/roc-build-runner
+      - name: Run portable contract tests
+        run: roc test tools/roc-build-runner/main.roc
+      - name: Compile the standalone native executable
+        run: roc build tools/roc-build-runner/main.roc --output="$ROC_BUILD_RUNNER_BINARY"
+      - name: Check native refusals without a sandbox
+        run: python3 tools/roc-build-runner/tests/test_cli.py -v
+
+  # The shared release utility against the Roc package starter: the working
+  # tree's examples, then the bundle, archives and notes it would publish, then
+  # the archived examples against that exact bundle over a loopback address.
+  # The package compiler is fixed here because this tests the utility, not the
+  # starter's compatibility with the latest Roc release.
+  release-package:
+    name: Build and test a package release with the shared utility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The utility is built here from source, as a tools release builds it;
+      # consumers fetch that release through Blueprint. The starter is tested
+      # with the same Roc version.
+      - uses: ./actions/setup-roc
+        with:
+          version: 0.1.0
+      - id: tool
+        name: Build the release utility with the tooling compiler
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tools"
+          roc build scripts/release_package.roc --output="$RUNNER_TEMP/tools/release-package"
+          echo "binary=$RUNNER_TEMP/tools/release-package" >> "$GITHUB_OUTPUT"
+      - name: Build and test the starter's release
+        working-directory: examples/pure-package
+        env:
+          TOOL: ${{ steps.tool.outputs.binary }}
+          RP_REPOSITORY: lukewilliamboswell/roc-package-example
+          RP_DIRECTORY: ${{ runner.temp }}/release-package
+        run: |
+          "$TOOL" test-examples
+          "$TOOL" build 0.0.1-dryrun
+          "$TOOL" test-archive
+          test -s dist/release-notes.md
+          # Two bundles: the package and the data package the directory example depends on.
+          bundles=(dist/roc-package-example-*.tar.zst)
+          test "${#bundles[@]}" = 2
+          compgen -G 'dist/roc-package-example-data-*.tar.zst' > /dev/null
+          grep -c 'releases/download/0.0.1-dryrun/roc-package-example-' dist/release-notes.md | grep -qx 2
+          unzip -Z1 dist/roc-package-example-examples-0.0.1-dryrun.zip | grep -qx 'roc-package-example-examples-0.0.1-dryrun/examples/hello.roc'
+          unzip -Z1 dist/roc-package-example-examples-0.0.1-dryrun.zip | grep -qx 'roc-package-example-examples-0.0.1-dryrun/examples/greet/Format.roc'
+          unzip -Z1 dist/roc-package-example-docs-0.0.1-dryrun.zip | grep -qx '0.0.1-dryrun/index.html'
+      - name: Refuse an archive whose examples were edited after testing
+        working-directory: examples/pure-package
+        env:
+          TOOL: ${{ steps.tool.outputs.binary }}
+          RP_REPOSITORY: lukewilliamboswell/roc-package-example
+          RP_DIRECTORY: ${{ runner.temp }}/release-package-tampered
+        run: |
+          mkdir -p "$RUNNER_TEMP/tampered/roc-package-example-examples-0.0.1-dryrun/examples"
+          cd "$RUNNER_TEMP/tampered"
+          unzip -q "$GITHUB_WORKSPACE/examples/pure-package/dist/roc-package-example-examples-0.0.1-dryrun.zip"
+          sed -i 's/Hello from a Roc package/edited/' roc-package-example-examples-0.0.1-dryrun/spec.json
+          rm "$GITHUB_WORKSPACE/examples/pure-package/dist/roc-package-example-examples-0.0.1-dryrun.zip"
+          zip -q -X -D -r "$GITHUB_WORKSPACE/examples/pure-package/dist/roc-package-example-examples-0.0.1-dryrun.zip" roc-package-example-examples-0.0.1-dryrun
+          cd "$GITHUB_WORKSPACE/examples/pure-package"
+          if "$TOOL" test-archive; then
+            echo '::error::an archive with changed expectations passed'
+            exit 1
+          fi
+          compgen -G "$RP_DIRECTORY/*-expected.json" > /dev/null
+
+  downstream-runner:
+    name: Native downstream sweep regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./actions/setup-roc
+        with:
+          version: 0.1.0
+      - name: Check and build the downstream runner
+        run: |
+          roc fmt --check tools/downstream-regressions/main.roc
+          roc check tools/downstream-regressions/main.roc
+          roc build --opt=dev tools/downstream-regressions/main.roc --output="$RUNNER_TEMP/downstream-runner"
+      - name: Exercise the native engine with offline fixtures
+        env:
+          DOWNSTREAM_RUNNER: ${{ runner.temp }}/downstream-runner
+        run: |
+          python3 -m unittest discover -s tests -p test_downstream_regressions.py -v
+          python3 -m unittest discover -s tests -p test_downstream_runner.py -v

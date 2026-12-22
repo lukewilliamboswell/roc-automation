@@ -15,8 +15,7 @@ which bundle was fetched. Test the consumer-facing archive as an artifact.
 Stage the declared files, verify that intended dependency substitutions are the
 only changes, and run the archive against candidate bundles with an empty
 package cache. Inspect and reject unsafe archive members before extraction.
-These checks establish the tested archive's behavior for its recorded cases;
-they do not make the cases representative of every product feature.
+Only the recorded cases are checked, so add one for each behavior users rely on.
 
 == What an example is for
 
@@ -75,7 +74,7 @@ integration tests; see
 xref:testing.adoc#integration-tests[Integration tests].
 
 * Keep expected output in `tests/spec.json`, in the same suite format the
-  examples archive and the nightly runner use, with the release `working-tree`
+  examples archive and the compatibility runner use, with the release `working-tree`
   and no dependencies: the arguments each example runs with, its standard
   input, and the exact standard output, standard error and exit code expected.
 * `release-package test-examples` runs every example and fails on a difference;
@@ -86,10 +85,8 @@ xref:testing.adoc#integration-tests[Integration tests].
 * An example that cannot run in CI, such as one needing a display or a console
   runtime, is still checked and built, and the specification says so
   explicitly. It is never silently skipped.
-* Roc exits with status 2 on warning-only checks or builds, so a warning-only
-  exit fails the gate. Diagnostic artifacts preserve compiler output and
-  warnings, and a pass means every check and build command exited 0 (without
-  claiming zero advisory text).
+* Compiler warnings fail the check; see
+  xref:release-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
 
 == The examples archive
 
@@ -116,8 +113,8 @@ Git-tracked file under `examples/` goes into the archive, keeping untracked
 build outputs out of releases.
 
 Publish the versioned `spec.json` and ZIP layout in
-xref:nightly-compatibility.adoc#publish-the-suite-contract[Publish the suite contract]
-so that the same immutable archive is executable by the central nightly runner.
+xref:release-compatibility.adoc#publish-the-suite-contract[Publish the suite contract]
+so that the same immutable archive is executable by the central compatibility runner.
 
 Nothing else in an example changes. The archived examples differ from the
 repository's at the tested commit only in the package dependency, and the check
@@ -135,7 +132,7 @@ script verifies that.
 
 A user who wants a starter downloads the archive for the release they are
 installing. The archive is also the fixed input to
-xref:workflows.adoc#nightly-compatibility[nightly compatibility], which is why
+xref:workflows.adoc#release-compatibility[daily compatibility], which is why
 it carries its own expected output: the default branch's specification describes
 the default branch, not the release.
 
@@ -177,5 +174,5 @@ nothing. Roc rejects `0.0.0` in a package URL, so the placeholder is
 == An archive is never reformatted
 
 An archive is immutable, so it is checked, tested, built and run, and never
-passed to `roc fmt`. A later formatter change would fail the nightly check for a
+passed to `roc fmt`. A later formatter change would fail the daily check for a
 reason that no patch release can fix.

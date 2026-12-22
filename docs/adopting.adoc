@@ -21,9 +21,8 @@ product cases inside configuration that looks valid at a glance. Verify adoption
 through observable behavior: run the documented local tasks, a release dry run,
 and the published suite; inspect the generated files; and trigger both the
 required-check and issue-reporting failure paths. Keep product-specific fixes in
-the adopting repository and shared fixes in the shared tool. Passing these checks
-verifies the exercised integration, while leaving untested product features and
-future utility versions outside that proof.
+the adopting repository and shared fixes in the shared tool. Repeat them
+when you upgrade a shared utility.
 
 == Steps
 
@@ -62,7 +61,7 @@ future utility versions outside that proof.
   downstream distribution and authenticated evidence without granting write
   permissions to jobs executing repository code.
 . *Workflows.* Replace the repository's workflows with `ci.yml`, `release.yml`,
-  and `nightly.yml`, plus any
+  and `compatibility.yml`, plus any
   xref:optional-workflows.adoc#optional-workflows[optional workflows] it needs.
   Call `actions/setup-blueprint` after checkout; it installs the release named
   in `Blueprint.roc` without Nix by default (set `install-nix: 'true'` only when
@@ -81,7 +80,7 @@ future utility versions outside that proof.
 Record a link for each item in the final pull request.
 
 * `blueprint run check` passes locally, using the released `blueprint` binary
-  and a current nightly `roc` on `PATH`.
+  and the latest versioned Roc release as `roc` on `PATH`.
 * A search finds no `.roc-version`, no `roc: "` header field outside `scripts/`, no committed flake
   files, no rendered documentation, and no Python, bash or PowerShell
   automation.
@@ -93,8 +92,8 @@ Record a link for each item in the final pull request.
   relationships, and a query identifies a known transitive component and its
   source. Documented coverage gaps are reviewed; the release process makes the
   documents and signature evidence available downstream.
-* A manual `nightly.yml` run passes against the latest release.
-* A deliberately failing nightly run opens exactly one tracking issue, a second
+* A manual `compatibility.yml` run passes against the latest release.
+* A deliberately failing `compatibility.yml` run opens exactly one tracking issue, a second
   failure comments on it, and a passing run closes it.
 * `blueprint run check-settings -- <owner>/<name>`, run from roc-automation,
   passes every line for the repository.

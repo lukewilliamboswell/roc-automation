@@ -5,7 +5,7 @@ change goes through a pull request opened and reviewed by a maintainer.
 
 No scheduled workflow performs these updates. A PR opened by `GITHUB_TOKEN`
 never triggers CI anyway, and more importantly, changing tooling pins changes
-what executes in CI—a decision to review manually.
+what executes in CI, so a maintainer should review it.
 
 [cols="2,2,3",options="header"]
 |===
@@ -29,7 +29,7 @@ what executes in CI—a decision to review manually.
 
 | Regenerate host bindings
 | A platform's committed bindings
-| When `ci.yml` reports that the latest nightly generates different bindings
+| When `ci.yml` reports that a new Roc release generates different bindings
 |===
 
 [#risk-input-upgrades]
@@ -39,9 +39,8 @@ An upgrade can alter executable bytes through a URL, digest, transitive input
 or compiler pin without changing product code. Review every new identity:
 update the recipe and lock, inspect the resolved artifacts and run the affected
 tasks before merging. Compiler and binding upgrades stay explicit maintainer
-work. Passing checks confirm only the tested combinations; matching an upstream
-revision or passing compatibility tests never guarantees freedom from known
-vulnerabilities, which requires separate component advisory analysis.
+work. Compatibility tests do not look for known vulnerabilities, so check the
+component advisories separately.
 
 == Update the lock
 
@@ -70,7 +69,7 @@ xref:platforms.adoc#choose-the-correct-maintainer-path[Choose the correct mainta
 . Run `blueprint update`, compare the new compiler entries in `Blueprint.lock`
   against the official release's archive URLs, sizes and SHA-256 digests, and
   commit the lock in the same PR. When a workflow installs the same numbered
-  release directly (for example in tool builds), `actions/setup-roc-nightly`
+  release directly (for example in tool builds), `actions/setup-roc`
   also accepts numbered `roc-lang/roc` versions such as `0.1.0`. If a project
   pulls its compiler from a Nix overlay, advance the overlay input when its
   locked revision predates the chosen release.
@@ -87,23 +86,19 @@ A release's `blueprint` binary must match the platform URL in `Blueprint.roc`.
 `actions/setup-blueprint` reads the release version directly from that URL,
 keeping version selection in one place:
 
-. Pick a `roc-blueprint` release (for example `0.15.0`). Starting with `0.15.0`,
-  Blueprint release assets carry a version suffix (`blueprint-<system>-<version>`,
-  plus `.exe` on Windows); `actions/setup-blueprint` selects the right filename
-  automatically from the version in `Blueprint.roc`.
+. Pick the latest `roc-blueprint` release (for example `0.16.0`).
 . Update the workflow reference to `actions/setup-blueprint` to a reviewed full
   SHA whose `actions/setup-blueprint/releases.json` records that release
-  (including `0.15.0` and its five target binaries). Dependabot proposes these
+  (including `0.16.0` and its five target binaries). Dependabot proposes these
   SHA updates; see xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`].
 . Update the platform URL in the `Blueprint.roc` header.
 . If the repository generates SBOMs with `actions/sbom-sidecars`, also make
   sure the pinned revision records that release's SBOM tool in
   `actions/setup-blueprint/sbom-tools.json`—the app bundle and compiler, the
-  reviewed SHA-256 of each `blueprint-sbom-<system>` binary and its declared
-  `features` (`members`, `manifest`). Recorded native binaries need no compiler;
+  reviewed SHA-256 of each `blueprint-sbom-<system>-<version>` binary. Recorded native binaries need no compiler;
   otherwise update the fixed `blueprint compiler-version` recipe alongside it.
 . Migrate `Blueprint.roc` to the release's supported Spec (for example,
-  `Recipes.roc_release("0.1.0")` on Blueprint `0.15.0`) and run
+  `Recipes.roc_release("0.1.0")` on Blueprint `0.16.0`) and run
   `blueprint check`.
 . Run a full `blueprint update` if the release changes the lock format, review
   changed identities against the old lock and commit the new lock.
@@ -136,7 +131,7 @@ See xref:platforms.adoc#upgrade-the-bindings[Upgrade the bindings].
 Pure Roc packages use `Programs` and `Fetch` to lock released utilities and
 fixed tooling without Nix. Update the recipe in `Blueprint.roc`, run
 `blueprint update`, check every per-system URL, SHA-256, byte length and host,
-and commit the lock while keeping the package compiler floating independently.
+and commit the lock while the package compiler moves independently.
 Native platforms can keep Nix sources and sandboxed builds for their host
 toolchains.
 

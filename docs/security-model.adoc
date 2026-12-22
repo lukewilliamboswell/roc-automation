@@ -14,7 +14,7 @@ Two rules carry most of the weight:
 Read-only permissions limit repository authority, though they cannot sandbox
 same-job processes or prove that build outputs are benign. Code running in a
 job can still read its workspace, reach the network and influence its outputs.
-Run floating compilers and consumer code on disposable hosted runners without
+Run unpinned compilers and consumer code on disposable hosted runners without
 sensitive data or publication credentials. Clearing child token variables limits
 accidental leakage without isolating processes in the same job. Reviewed
 inputs, exact source-to-artifact binding and consumer tests remain separate
@@ -72,17 +72,17 @@ identities and rejected transitions.
 | `pages: write`, `id-token: write`
 | No: deploys a Pages artifact built by a read-only job
 
-| `nightly.yml` test
+| `compatibility.yml` test
 | `contents: read`
 | Yes: published examples and optional default-branch native prerequisites
 
-| `nightly.yml` selection and aggregation
+| `compatibility.yml` selection and aggregation
 | `contents: read`
 | No: pinned shared runner and inert release/result metadata
 
-| `nightly.yml` report
+| `compatibility.yml` report
 | `issues: write`
-| No: runs `actions/nightly-report`
+| No: runs `actions/compatibility-report`
 |===
 
 Every publish job accepts only a manual dispatch on the default branch, stays
@@ -90,13 +90,13 @@ on the event commit throughout, and consumes artifacts from its own run. None
 of them checks out the calling repository, so a script changed in the tested
 commit never runs with release credentials.
 
-The nightly compatibility workflow holds no contents, pull-request, actions or
+The compatibility workflow holds no contents, pull-request, actions or
 status write access in any job, so it cannot commit, merge, dispatch or publish.
-Its report job runs `actions/nightly-report` from the same immutable commit as
+Its report job runs `actions/compatibility-report` from the same immutable commit as
 the consumer-pinned reusable workflow through a `$/` self-repository reference
 and checks out nothing. Both controller and nested installer come from that
 same revision; no workspace action can replace them. The report job receives
-only the outcome of the examples step, the nightly tag and the release tag,
+only the outcome of the examples step, the compiler version and the release tag,
 never text emitted by the tested examples. It edits a single tracking issue
 matched by exact title and a bot author. Because every workflow in a repository
 shares the GitHub Actions bot identity, that check excludes issues opened by
@@ -111,7 +111,7 @@ repository's branch rules.
 
 The publish and report jobs hold the tokens that can modify releases and
 issues. Each runs one shared action (`actions/publish-release` or
-`actions/nightly-report`), backed by a Roc script from roc-automation at the
+`actions/compatibility-report`), backed by a Roc script from roc-automation at the
 full commit SHA the workflow names. Those two jobs execute only:
 
 * Nix, installed by an install action referenced by full commit SHA, which
@@ -178,8 +178,8 @@ package cache and run no candidate code, relying on the disposable runner's
 clean local cache. That assumption does not cover pre-existing caches on a
 maintainer's workstation.
 
-The package compiler is the latest published nightly and stays unpinned. It is
-installed by xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`],
+The package compiler is the latest versioned Roc release and stays unpinned. It is
+installed by xref:actions.adoc#install-the-roc-compiler[`actions/setup-roc`],
 which roc-automation's own workflows also use for fixed tooling compilers,
 including official numbered Roc releases such as `0.1.0` from `roc-lang/roc`
 alongside nightlies from `roc-lang/nightlies`. Without admission checks, a
@@ -214,7 +214,7 @@ compilers on every hosted system.
 Because the digest comes from the same GitHub release metadata that selects
 the asset, it binds delivery to that release selection; GitHub's metadata and
 release hosting remain trusted, and upstream build provenance is separate.
-Nightly compilers run only in read-only jobs. A workflow resolves the moving
+Package compilers run only in read-only jobs. A workflow resolves the moving
 release once, passes that exact tag to every job, and records the version in
 release notes. Shared workflow tests verify that the resolved tag reaches the
 installer before consumer code runs.
@@ -244,9 +244,7 @@ no caller-supplied hash fails the step.
 
 The action accepts only a valid release version (from `version` or
 `Blueprint.roc`) and constructs the download URL itself under
-`roc-blueprint` releases, using versioned binary asset names
-(`blueprint-<system>-<version>`) for `0.15.0` and later and unversioned names
-for earlier releases. Neither input can redirect the download. The binary lands
+`roc-blueprint` releases. Neither input can redirect the download. The binary lands
 in a private temporary file and becomes executable on `PATH` only after its
 SHA-256 matches. Any hash mismatch, unrecorded release or unsupported runner
 fails the step and installs nothing.
@@ -257,49 +255,8 @@ recorded SHA-256 before extraction, or an exact matching host compiler) without
 downloading a compiler from GitHub. The executable digest therefore pins that
 embedded compiler too, though it says nothing about compiler bugs. This
 bootstrap compiler stays separate from fixed repository tooling and the
-floating package compiler. `Programs`/`Fetch`/`Expect` environments need no
+package compiler. `Programs`/`Fetch`/`Expect` environments need no
 Nix; environments using Nix-sourced tools or sandboxed builds do.
-
-[#blueprint-core-bootstrap]
-=== Core bootstrap admission
-
-The recorded `0.12.0` executable also requires its Core package to evaluate
-configuration before any provider or repository task runs. For those exact
-executable digests, the installer prepares only the known Core blob recorded in
-`actions/setup-blueprint/core_sources.py`. That record fixes the official
-release asset ID, compressed and tar sizes, SHA-256 digests and all 25 regular
-files. Review compared that inventory against official Roc BLAKE3 unbundle
-output on Linux and Windows. Checking those bytes admits the witnessed archive
-only; a new Core blob needs a new reviewed record and an independent unbundle
-witness.
-
-The bootstrap downloads the public archive anonymously with a bounded,
-token-free child environment over HTTPS only. Transient network errors,
-timeouts, HTTP 429 and HTTP 5xx trigger bounded retries (up to 3 attempts with
-1 s and 3 s backoff); HTTP 4xx refusals, TLS certificate errors, oversize
-responses and digest mismatches fail immediately. An isolated Python
-standard-library zstd decoder or trusted host `zstd` decompresses the archive
-under memory, output and time limits. The helper validates the complete tar
-stream before writing the 25 regular files into a private staging directory,
-then publishes them with a native atomic no-replace rename. This path runs no
-downloaded source, compiler or candidate configuration, and privileged
-controllers load the helper strictly from their pinned action source.
-
-Existing Core trees are fully reverified file by file; a `main.roc` file or
-receipt alone never suffices. Only a verified tree allows removing its adjacent
-regular `.deps` sidecar. Symlinks, partial trees, extra files, modified bytes
-and unsafe cache entries fail closed. Unix checks UID ownership and private
-permissions; Windows checks regular files, link counts and reparse points,
-relying on a caller-private cache without asserting SID ownership. The helper
-cannot defend against another hostile process sharing the same cache authority,
-and it never copies IR, creates dependency sidecars or touches provider or
-artifact stores.
-
-The read-only compatibility runner can invoke this same pinned helper with its
-explicitly selected Roc compiler inside a fresh managed cache. That mode runs
-official `roc unbundle` followed by the same full-file checks, separate from
-the compiler-free bootstrap used by privileged controllers; controller setup
-never picks an ambient `roc` or floating compiler.
 
 === Blueprint caches and task execution
 
@@ -393,9 +350,9 @@ to this repository or modifies a consumer, and unknown API responses or
 incomplete trees never mark a consumer current.
 
 Compatibility evidence requires an eligible latest-pair run of the pinned
-shared nightly workflow. The dashboard verifies the immutable caller revision,
+shared compatibility workflow. The dashboard verifies the immutable caller revision,
 aggregate-job origin, complete current-attempt inventory and pass freshness.
-The xref:nightly-compatibility.adoc#read-the-downstream-dashboard[dashboard contract]
+The xref:release-compatibility.adoc#read-the-downstream-dashboard[dashboard contract]
 defines eligible scheduled/manual runs and stale results.
 
 == Shared release-compatibility runner
@@ -422,7 +379,7 @@ The runner bounds child execution and output, terminates descendant process
 trees, keeps both passing and failing diagnostics, and escapes workflow
 commands in console logs. Tests cover archive admission, interruptions and real
 native targets. Allowed compiler switches and suite fields live in the
-xref:nightly-compatibility.adoc#publish-the-suite-contract[suite contract].
+xref:release-compatibility.adoc#publish-the-suite-contract[suite contract].
 
 Aggregation checks every declared target's source/compiler identity, counts and
 run attempt as inert JSON; a single matrix job never counts as a complete pass.

@@ -9,17 +9,21 @@ DownstreamStatus := [].{
 	Run : { id : U64, run_attempt : U64, path : Str, referenced_workflows : List({ path : Str, sha : Str }), head_sha : Str, head_branch : Str, event : Str, status : Str, conclusion : Str, updated_at : Str }
 	Jobs : { total_count : U64, jobs : List({ id : U64, run_id : U64, run_attempt : U64, head_sha : Str, name : Str, status : Str, conclusion : Str, steps : List({ name : Str, conclusion : Str }) }) }
 	Entry : { automation : Snapshot, compatibility : CompatibilityResult }
-	compatibility_workflow = "${upstream}/.github/workflows/nightly-compatibility.yml"
+	compatibility_workflow = "${upstream}/.github/workflows/release-compatibility.yml"
+
+	## Where a repository may also call the shared workflow with latest-nightly,
+	## to find compiler bugs. Its runs never decide the compatibility badge.
+	upstream_check = ".github/workflows/roc-nightly.yml"
 
 	caller : Snapshot -> Try(Reference, Str)
 	caller = |snapshot| {
 		if snapshot.problem != "" {
 			return Err("incomplete source inventory")
 		}
-		match snapshot.references.keep_if(|ref| lower(ref.target) == compatibility_workflow) {
+		match snapshot.references.keep_if(|ref| lower(ref.target) == compatibility_workflow and ref.file != upstream_check) {
 			[ref] if sha(ref.revision) => Ok(ref)
-			[] => Err("adopt shared nightly")
-			_ => Err("review nightly configuration")
+			[] => Err("adopt shared check")
+			_ => Err("review check configuration")
 		}
 	}
 
@@ -247,7 +251,7 @@ DownstreamStatus := [].{
 		}
 		resolved = [{ path: "${ref.target}@${ref.revision}", sha: ref.revision }]
 		if ran.path != ref.file or ran.referenced_workflows != resolved or ran.run_attempt == 0 or (ran.event != "schedule" and !default_dispatch(snapshot, ran, jobs, caller_source)) or !sha(ran.head_sha) {
-			return { ..base, message: "new configuration · rerun nightly" }
+			return { ..base, message: "new configuration · rerun check" }
 		}
 		if ran.status != "completed" {
 			return { ..base, message: "running · wait for result", color: "blue" }
@@ -271,7 +275,7 @@ DownstreamStatus := [].{
 			return base
 		}
 		if cutoff == "" or ran.updated_at == "" or GitHub.sort([ran.updated_at, cutoff]) == [ran.updated_at, cutoff] {
-			return { ..base, message: "stale pass · rerun nightly", detail: "The last pass is at least 48 hours old. Refresh validation before relying on it." }
+			return { ..base, message: "stale pass · rerun check", detail: "The last pass is at least 48 hours old. Refresh validation before relying on it." }
 		}
 		detail = if reporting_failed {
 			"Every release target passed the shared compatibility gate: each check and build command exited successfully, while the separate Track release compatibility issue-reporting job failed; inspect the run. A warning-only compiler exit fails the gate; diagnostic artifacts preserve compiler output without claiming absence of advisory text."
@@ -285,7 +289,7 @@ DownstreamStatus := [].{
 	compatibility_badge : CompatibilityResult, Str -> Str
 	compatibility_badge = |result, checked| Json.to_str({ schemaVersion: 1, label: if (result.date == "") "checked ${short_date(checked)}" else "run ${result.date}", message: result.message, color: result.color, cacheSeconds: 3600 })
 
-	repositories = ["basic-ssg", "plume", "roc-ansi", "roc-blueprint", "roc-docx", "roc-font", "roc-fuzz", "roc-graph-layout", "roc-gui", "roc-pandoc", "roc-parser", "roc-pdf", "roc-platform-template-go", "roc-platform-template-rust", "roc-platform-template-zig", "roc-ray", "roc-signals", "roc-time", "roc-wasm4", "weaver"]
+	repositories = ["basic-ssg", "plume", "roc-ansi", "roc-blueprint", "roc-docx", "roc-font", "roc-fuzz", "roc-graph-layout", "roc-gui", "roc-pandoc", "roc-parser", "roc-pdf", "roc-platform-template-go", "roc-platform-template-rust", "roc-platform-template-zig", "roc-ray", "roc-signals", "roc-time", "weaver"]
 	owner = "lukewilliamboswell"
 	upstream = "${owner}/roc-automation"
 
@@ -423,7 +427,7 @@ DownstreamStatus := [].{
 			),
 			"\n",
 		)
-		"<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Supported downstream status</title><h1>Supported downstream status</h1><p>Checked ${html(checked)} UTC against roc-automation main: <a href=\"https://github.com/${upstream}/commit/${html(latest)}\"><code>${html(latest)}</code></a>.</p><p>Compatibility means the latest eligible scheduled or default-selector manual run passed the central published-release gate on every target. Historical manual probes are excluded. This snapshot marks passes over 48 hours old stale. If the check date is over 48 hours old, investigate Documentation publication before relying on green: static badges retain their last colour when publication stops. Legacy updater results are excluded. Open the run for the exact release/nightly pair, per-target raw diagnostics and summary.json. A warning-only compiler exit fails the published-examples gate; a passing result means every check and build command exited successfully, and diagnostic artifacts preserve compiler output and warnings without claiming absence of advisory text. Missing evidence requires investigation, not an assumption of compatibility.</p><p>Automation revisions are direct references in default-branch workflows and composite actions. All SHAs must match the observed main commit, including documentation-only changes. Review upgrades manually; matching main is not a security-compliance claim. Nested dependencies inside pinned shared code are outside this inventory. A newer check timestamp requires a successful Documentation deployment.</p><table><thead><tr><th>Repository</th><th>Published-release compatibility / action</th><th>Automation revision / action</th></tr></thead><tbody>${rows}</tbody></table></html>"
+		"<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Supported downstream status</title><h1>Supported downstream status</h1><p>Checked ${html(checked)} UTC against roc-automation main: <a href=\"https://github.com/${upstream}/commit/${html(latest)}\"><code>${html(latest)}</code></a>.</p><p>Compatibility means the latest eligible scheduled or default-selector manual run passed the central published-release gate on every target. Historical manual probes are excluded. This snapshot marks passes over 48 hours old stale. If the check date is over 48 hours old, investigate Documentation publication before relying on green: static badges retain their last color when publication stops. Legacy updater results are excluded. Open the run for the exact release/compiler pair, per-target raw diagnostics and summary.json. A warning-only compiler exit fails the published-examples gate; a passing result means every check and build command exited successfully, and diagnostic artifacts preserve compiler output and warnings without claiming absence of advisory text. Missing evidence requires investigation, not an assumption of compatibility.</p><p>Automation revisions are direct references in default-branch workflows and composite actions. All SHAs must match the observed main commit, including documentation-only changes. Review upgrades manually; matching main is not a security-compliance claim. Nested dependencies inside pinned shared code are outside this inventory. A newer check timestamp requires a successful Documentation deployment.</p><table><thead><tr><th>Repository</th><th>Published-release compatibility / action</th><th>Automation revision / action</th></tr></thead><tbody>${rows}</tbody></table></html>"
 	}
 }
 
@@ -458,22 +462,28 @@ expect DownstreamStatus.references("f", "uses: LukeWilliamBoswell/roc-automation
 expect DownstreamStatus.get_args("repos/o/r", "application/json", "") == ["api", "--method", "GET", "-H", "Accept: application/json", "repos/o/r"]
 expect DownstreamStatus.get_args("repos/o/r", "application/json", ".sha") == ["api", "--method", "GET", "-H", "Accept: application/json", "repos/o/r", "--jq", ".sha"]
 
-nightly_ref = { file: ".github/workflows/nightly.yml", target: DownstreamStatus.compatibility_workflow, revision: current }
+release_ref = { file: ".github/workflows/compatibility.yml", target: DownstreamStatus.compatibility_workflow, revision: current }
 
-monitored = { ..sample, references: [nightly_ref] }
+monitored = { ..sample, references: [release_ref] }
 
-ran = { id: 1, run_attempt: 1, path: nightly_ref.file, referenced_workflows: [{ path: "${nightly_ref.target}@${current}", sha: current }], head_sha: older, head_branch: "main", event: "schedule", status: "completed", conclusion: "success", updated_at: "2026-10-21T09:00:00Z" }
+ran = { id: 1, run_attempt: 1, path: release_ref.file, referenced_workflows: [{ path: "${release_ref.target}@${current}", sha: current }], head_sha: older, head_branch: "main", event: "schedule", status: "completed", conclusion: "success", updated_at: "2026-10-21T09:00:00Z" }
 
-verdict = { id: 10, run_id: 1, run_attempt: 1, head_sha: older, name: "nightly / Compatibility verdict", status: "completed", conclusion: "success", steps: [{ name: "Classify target evidence", conclusion: "success" }, { name: "All published examples passed", conclusion: "success" }] }
+verdict = { id: 10, run_id: 1, run_attempt: 1, head_sha: older, name: "compatibility / Compatibility verdict", status: "completed", conclusion: "success", steps: [{ name: "Classify target evidence", conclusion: "success" }, { name: "All published examples passed", conclusion: "success" }] }
 
 jobs = { total_count: 1, jobs: [verdict] }
 
-caller_source = "name: Nightly compatibility\non:\n  schedule:\n    - cron: '0 0 * * *'\npermissions: {}\njobs:\n  nightly:\n    permissions:\n      contents: read\n      issues: write\n    uses: ${DownstreamStatus.compatibility_workflow}@${current}\n    with:\n      runners: '[\"ubuntu-24.04\"]'"
+upstream_ref = { ..release_ref, file: DownstreamStatus.upstream_check }
+
+expect DownstreamStatus.caller({ ..monitored, references: [release_ref, upstream_ref] }) == Ok(release_ref)
+expect DownstreamStatus.caller({ ..monitored, references: [upstream_ref] }) == Err("adopt shared check")
+expect DownstreamStatus.caller({ ..monitored, references: [release_ref, { ..release_ref, file: ".github/workflows/other.yml" }] }) == Err("review check configuration")
+
+caller_source = "name: Release compatibility\non:\n  schedule:\n    - cron: '0 0 * * *'\npermissions: {}\njobs:\n  compatibility:\n    permissions:\n      contents: read\n      issues: write\n    uses: ${DownstreamStatus.compatibility_workflow}@${current}\n    with:\n      runners: '[\"ubuntu-24.04\"]'"
 
 cutoff = "2026-10-19T09:00:00Z"
 
 expect DownstreamStatus.compatibility(monitored, ran, jobs, caller_source, cutoff).color == "brightgreen"
-expect DownstreamStatus.compatibility(monitored, { ..ran, updated_at: "2026-10-18T09:00:00Z" }, jobs, caller_source, cutoff).message == "stale pass · rerun nightly"
+expect DownstreamStatus.compatibility(monitored, { ..ran, updated_at: "2026-10-18T09:00:00Z" }, jobs, caller_source, cutoff).message == "stale pass · rerun check"
 expect DownstreamStatus.compatibility(monitored, ran, jobs, caller_source, "").color != "brightgreen"
 expect DownstreamStatus.compatibility(monitored, ran, jobs, caller_source.replace_each(current, older), cutoff).color != "brightgreen"
 expect DownstreamStatus.compatibility(monitored, ran, { ..jobs, total_count: 2 }, caller_source, cutoff).color != "brightgreen"
@@ -484,7 +494,7 @@ expect DownstreamStatus.compatibility(monitored, { ..ran, event: "workflow_dispa
 
 manual = { ..ran, event: "workflow_dispatch" }
 
-tracking = { ..verdict, id: 11, name: "nightly / Track release compatibility", steps: [] }
+tracking = { ..verdict, id: 11, name: "compatibility / Track release compatibility", steps: [] }
 
 manual_jobs = { total_count: 2, jobs: [verdict, tracking] }
 
@@ -510,35 +520,35 @@ expect DownstreamStatus.compatibility(monitored, ran, { ..jobs, jobs: [{ ..verdi
 expect DownstreamStatus.caller(sample).is_err()
 
 ## Origin regressions: local display names and source text are not execution.
-expect DownstreamStatus.caller_job(caller_source, nightly_ref) == Ok("nightly")
-expect DownstreamStatus.caller_job(caller_source.replace_each("@${current}\n", "@${current} # reviewed pin\n"), nightly_ref) == Ok("nightly")
-expect DownstreamStatus.caller_job(caller_source.replace_each("@${current}\n", "@${current}   # reviewed pin\n"), nightly_ref) == Ok("nightly")
-expect DownstreamStatus.caller_job(caller_source.replace_each("${nightly_ref.target}@${current}", "'${nightly_ref.target}@${current}' # reviewed pin"), nightly_ref) == Ok("nightly")
-expect DownstreamStatus.caller_job(caller_source.replace_each("${nightly_ref.target}@${current}", "\"${nightly_ref.target}@${current}\" # reviewed pin"), nightly_ref) == Ok("nightly")
-expect DownstreamStatus.caller_job(caller_source.replace_each("@${current}\n", "@${current}#suffix\n"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.replace_each("${nightly_ref.target}@${current}", "\"${nightly_ref.target}@${current} # inside literal\""), nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.replace_each("    uses:", "    if: false\n    uses:"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.replace_each("    uses:", "    name: forged\n    uses:"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.replace_each("    uses:", "    runs-on: ubuntu-24.04\n    uses:"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job("uses: ${nightly_ref.target}@${current}", nightly_ref).is_err()
-expect DownstreamStatus.caller_job("# uses: ${nightly_ref.target}@${current}", nightly_ref).is_err()
-expect DownstreamStatus.caller_job("examples:\n  uses: ${nightly_ref.target}@${current}", nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.replace_each("jobs:", "jobs: &jobs"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.replace_each("  nightly:", "  nightly: &nightly"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.replace_each("  nightly:", "  nightly:\n    <<: *spoof"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.concat("\n  local:\n    name: nightly / Compatibility verdict\n    runs-on: ubuntu-24.04"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.concat("\njobs:\n  local:\n    uses: ${nightly_ref.target}@${current}"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.replace_each("    uses:", "    uses: ${nightly_ref.target}@${current}\n    uses:"), nightly_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source, release_ref) == Ok("compatibility")
+expect DownstreamStatus.caller_job(caller_source.replace_each("@${current}\n", "@${current} # reviewed pin\n"), release_ref) == Ok("compatibility")
+expect DownstreamStatus.caller_job(caller_source.replace_each("@${current}\n", "@${current}   # reviewed pin\n"), release_ref) == Ok("compatibility")
+expect DownstreamStatus.caller_job(caller_source.replace_each("${release_ref.target}@${current}", "'${release_ref.target}@${current}' # reviewed pin"), release_ref) == Ok("compatibility")
+expect DownstreamStatus.caller_job(caller_source.replace_each("${release_ref.target}@${current}", "\"${release_ref.target}@${current}\" # reviewed pin"), release_ref) == Ok("compatibility")
+expect DownstreamStatus.caller_job(caller_source.replace_each("@${current}\n", "@${current}#suffix\n"), release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("${release_ref.target}@${current}", "\"${release_ref.target}@${current} # inside literal\""), release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("    uses:", "    if: false\n    uses:"), release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("    uses:", "    name: forged\n    uses:"), release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("    uses:", "    runs-on: ubuntu-24.04\n    uses:"), release_ref).is_err()
+expect DownstreamStatus.caller_job("uses: ${release_ref.target}@${current}", release_ref).is_err()
+expect DownstreamStatus.caller_job("# uses: ${release_ref.target}@${current}", release_ref).is_err()
+expect DownstreamStatus.caller_job("examples:\n  uses: ${release_ref.target}@${current}", release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("jobs:", "jobs: &jobs"), release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("  compatibility:", "  compatibility: &compatibility"), release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("  compatibility:", "  compatibility:\n    <<: *spoof"), release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.concat("\n  local:\n    name: compatibility / Compatibility verdict\n    runs-on: ubuntu-24.04"), release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.concat("\njobs:\n  local:\n    uses: ${release_ref.target}@${current}"), release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("    uses:", "    uses: ${release_ref.target}@${current}\n    uses:"), release_ref).is_err()
 
-heredoc = "name: Local workflow\non:\n  schedule:\n    - cron: '0 0 * * *'\njobs:\n  local:\n    name: Compatibility verdict\n    runs-on: ubuntu-24.04\n    steps:\n      - name: Classify target evidence\n        run: |\n          cat <<'NOTE'\n          uses: ${nightly_ref.target}@${current}\n          NOTE\n      - name: All published examples passed\n        run: echo ok"
+heredoc = "name: Local workflow\non:\n  schedule:\n    - cron: '0 0 * * *'\njobs:\n  local:\n    name: Compatibility verdict\n    runs-on: ubuntu-24.04\n    steps:\n      - name: Classify target evidence\n        run: |\n          cat <<'NOTE'\n          uses: ${release_ref.target}@${current}\n          NOTE\n      - name: All published examples passed\n        run: echo ok"
 
-expect DownstreamStatus.references(nightly_ref.file, heredoc) == Ok([])
-expect DownstreamStatus.caller_job(heredoc, nightly_ref).is_err()
+expect DownstreamStatus.references(release_ref.file, heredoc) == Ok([])
+expect DownstreamStatus.caller_job(heredoc, release_ref).is_err()
 expect DownstreamStatus.compatibility(monitored, ran, jobs, heredoc, cutoff).color != "brightgreen"
-expect DownstreamStatus.references("action.yml", "runs:\n  steps:\n    - run: >-\n        uses: ${nightly_ref.target}@${current}\n    - uses: ${nightly_ref.target}@${current}") == Ok([{ ..nightly_ref, file: "action.yml" }])
+expect DownstreamStatus.references("action.yml", "runs:\n  steps:\n    - run: >-\n        uses: ${release_ref.target}@${current}\n    - uses: ${release_ref.target}@${current}") == Ok([{ ..release_ref, file: "action.yml" }])
 expect DownstreamStatus.compatibility(monitored, { ..ran, referenced_workflows: [] }, jobs, caller_source, cutoff).color != "brightgreen"
-expect DownstreamStatus.compatibility(monitored, { ..ran, referenced_workflows: [{ path: "${nightly_ref.target}@${current}", sha: older }] }, jobs, caller_source, cutoff).color != "brightgreen"
-expect DownstreamStatus.compatibility(monitored, { ..ran, referenced_workflows: [{ path: "${nightly_ref.target}@main", sha: current }] }, jobs, caller_source, cutoff).color != "brightgreen"
+expect DownstreamStatus.compatibility(monitored, { ..ran, referenced_workflows: [{ path: "${release_ref.target}@${current}", sha: older }] }, jobs, caller_source, cutoff).color != "brightgreen"
+expect DownstreamStatus.compatibility(monitored, { ..ran, referenced_workflows: [{ path: "${release_ref.target}@main", sha: current }] }, jobs, caller_source, cutoff).color != "brightgreen"
 expect DownstreamStatus.compatibility(monitored, { ..ran, referenced_workflows: ran.referenced_workflows.concat(ran.referenced_workflows) }, jobs, caller_source, cutoff).color != "brightgreen"
 expect DownstreamStatus.compatibility(monitored, { ..ran, path: ".github/workflows/other.yml" }, jobs, caller_source, cutoff).color != "brightgreen"
 expect DownstreamStatus.compatibility(monitored, { ..ran, run_attempt: 2 }, jobs, caller_source, cutoff).color != "brightgreen"
@@ -550,13 +560,13 @@ expect DownstreamStatus.compatibility(monitored, ran, { total_count: 2, jobs: [v
 expect DownstreamStatus.compatibility(monitored, ran, { total_count: 2, jobs: [verdict, { ..verdict, id: 11 }] }, caller_source, cutoff).color != "brightgreen"
 expect DownstreamStatus.compatibility(monitored, ran, { ..jobs, jobs: [{ ..verdict, status: "completed", conclusion: "skipped", steps: [] }] }, caller_source, cutoff).color != "brightgreen"
 
-expect DownstreamStatus.caller_job("run-name: |\n  jobs:\n    forged:\n      uses: ${nightly_ref.target}@${current}\n${caller_source}", nightly_ref).is_err()
-expect DownstreamStatus.caller_job("run-name: >-\n  jobs:\n    forged:\n      uses: ${nightly_ref.target}@${current}\n${caller_source}", nightly_ref).is_err()
-expect DownstreamStatus.caller_job("run-name: \"multiline\njobs:\n  forged:\n    uses: ${nightly_ref.target}@${current}\npermissions: \"\n${caller_source}", nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.replace_each("permissions: {}", "permissions: *aliased"), nightly_ref).is_err()
-expect DownstreamStatus.references("f", "run-name: |\n  uses: ${nightly_ref.target}@${current}") == Ok([])
-expect DownstreamStatus.references("f", "run: &command |-\n  uses: ${nightly_ref.target}@${current}") == Ok([])
-expect DownstreamStatus.references("f", "run: |2- # literal example\n  uses: ${nightly_ref.target}@${current}") == Ok([])
+expect DownstreamStatus.caller_job("run-name: |\n  jobs:\n    forged:\n      uses: ${release_ref.target}@${current}\n${caller_source}", release_ref).is_err()
+expect DownstreamStatus.caller_job("run-name: >-\n  jobs:\n    forged:\n      uses: ${release_ref.target}@${current}\n${caller_source}", release_ref).is_err()
+expect DownstreamStatus.caller_job("run-name: \"multiline\njobs:\n  forged:\n    uses: ${release_ref.target}@${current}\npermissions: \"\n${caller_source}", release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("permissions: {}", "permissions: *aliased"), release_ref).is_err()
+expect DownstreamStatus.references("f", "run-name: |\n  uses: ${release_ref.target}@${current}") == Ok([])
+expect DownstreamStatus.references("f", "run: &command |-\n  uses: ${release_ref.target}@${current}") == Ok([])
+expect DownstreamStatus.references("f", "run: |2- # literal example\n  uses: ${release_ref.target}@${current}") == Ok([])
 
 expect DownstreamStatus.compatibility({ ..monitored, problem: "incomplete tree" }, ran, jobs, caller_source, cutoff).color != "brightgreen"
 
@@ -571,20 +581,20 @@ expect !DownstreamStatus.single_line_scalar("\"escaped final quote\\\"")
 expect !DownstreamStatus.single_line_scalar("'doubled final quote''")
 expect !DownstreamStatus.single_line_scalar("[ 'flow continuation'")
 expect !DownstreamStatus.single_line_scalar("{ key: 'flow continuation'")
-expect DownstreamStatus.caller_job(caller_source.replace_each("      runners:", "      setup-command: \"[]\nrun-name: hidden\n      end: value\"\n    if: false\n      runners:"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.replace_each("      runners:", "      setup-command: \"[]\\\"\nrun-name: hidden\n      end: value\"\n    if: false\n      runners:"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.replace_each("      runners:", "      setup-command: '[]''\nrun-name: hidden\n      end: value'\n    if: false\n      runners:"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job(caller_source.replace_each("      runners:", "      setup-command: [\nrun-name: hidden\n      end: value]\n    if: false\n      runners:"), nightly_ref).is_err()
-expect DownstreamStatus.caller_job("on:\n  workflow_dispatch:\n    inputs:\n      ref:\n        default: \"continued\n${caller_source}", nightly_ref).is_err()
-expect DownstreamStatus.caller_job("concurrency:\n  group: \"continued\n${caller_source}", nightly_ref).is_err()
-expect DownstreamStatus.caller_job("permissions:\n  contents: \"continued\n${caller_source}", nightly_ref).is_err()
-expect DownstreamStatus.caller_job("on:\n  workflow_dispatch:\n    inputs:\n      ref:\n        options:\n          - 'https://continued\n${caller_source}", nightly_ref).is_err()
-expect DownstreamStatus.caller_job("on:\n  workflow_dispatch:\n    inputs:\n      ref:\n        \"quoted:key\": \"continued\n${caller_source}", nightly_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("      runners:", "      setup-command: \"[]\nrun-name: hidden\n      end: value\"\n    if: false\n      runners:"), release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("      runners:", "      setup-command: \"[]\\\"\nrun-name: hidden\n      end: value\"\n    if: false\n      runners:"), release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("      runners:", "      setup-command: '[]''\nrun-name: hidden\n      end: value'\n    if: false\n      runners:"), release_ref).is_err()
+expect DownstreamStatus.caller_job(caller_source.replace_each("      runners:", "      setup-command: [\nrun-name: hidden\n      end: value]\n    if: false\n      runners:"), release_ref).is_err()
+expect DownstreamStatus.caller_job("on:\n  workflow_dispatch:\n    inputs:\n      ref:\n        default: \"continued\n${caller_source}", release_ref).is_err()
+expect DownstreamStatus.caller_job("concurrency:\n  group: \"continued\n${caller_source}", release_ref).is_err()
+expect DownstreamStatus.caller_job("permissions:\n  contents: \"continued\n${caller_source}", release_ref).is_err()
+expect DownstreamStatus.caller_job("on:\n  workflow_dispatch:\n    inputs:\n      ref:\n        options:\n          - 'https://continued\n${caller_source}", release_ref).is_err()
+expect DownstreamStatus.caller_job("on:\n  workflow_dispatch:\n    inputs:\n      ref:\n        \"quoted:key\": \"continued\n${caller_source}", release_ref).is_err()
 
 ## Scheduled reporting-only failures preserve verified compatibility verdicts (#164).
-select_job = { ..verdict, id: 8, name: "nightly / Select one release and compiler", steps: [] }
+select_job = { ..verdict, id: 8, name: "compatibility / Select one release and compiler", steps: [] }
 
-target_job = { ..verdict, id: 9, name: "nightly / Published examples (ubuntu-24.04)", steps: [] }
+target_job = { ..verdict, id: 9, name: "compatibility / Published examples (ubuntu-24.04)", steps: [] }
 
 failed_tracking = { ..tracking, conclusion: "failure" }
 
@@ -604,11 +614,11 @@ expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, {
 expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, { ..target_job, conclusion: "skipped" }, verdict, failed_tracking] }, caller_source, cutoff).message == "not verified · inspect run"
 expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [{ ..select_job, conclusion: "skipped" }, target_job, verdict, failed_tracking] }, caller_source, cutoff).message == "not verified · inspect run"
 
-skipped_kai_sibling = { ..target_job, id: 13, name: Str.concat("nightly / Published examples with Kai ($", "{{ matrix.runner }})"), conclusion: "skipped" }
+skipped_kai_sibling = { ..target_job, id: 13, name: Str.concat("compatibility / Published examples with Kai ($", "{{ matrix.runner }})"), conclusion: "skipped" }
 
-skipped_non_kai_sibling = { ..target_job, id: 14, name: Str.concat("nightly / Published examples ($", "{{ matrix.runner }})"), conclusion: "skipped" }
+skipped_non_kai_sibling = { ..target_job, id: 14, name: Str.concat("compatibility / Published examples ($", "{{ matrix.runner }})"), conclusion: "skipped" }
 
-kai_target_job = { ..target_job, id: 15, name: "nightly / Published examples with Kai (ubuntu-24.04)" }
+kai_target_job = { ..target_job, id: 15, name: "compatibility / Published examples with Kai (ubuntu-24.04)" }
 
 expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 5, jobs: [select_job, target_job, skipped_kai_sibling, verdict, failed_tracking] }, caller_source, cutoff).color == "brightgreen"
 expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 5, jobs: [select_job, kai_target_job, skipped_non_kai_sibling, verdict, failed_tracking] }, caller_source, cutoff).color == "brightgreen"
@@ -627,8 +637,8 @@ expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, {
 expect DownstreamStatus.compatibility(monitored, { ..ran, conclusion: "cancelled" }, scheduled_report_failure_jobs, caller_source, cutoff).message == "not verified · inspect run"
 expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 3, jobs: [select_job, target_job, verdict] }, caller_source, cutoff).message == "not verified · inspect run"
 expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, scheduled_report_failure_jobs, caller_source.replace_each(current, older), cutoff).color != "brightgreen"
-expect DownstreamStatus.compatibility(monitored, { ..scheduled_report_failure_run, referenced_workflows: [] }, scheduled_report_failure_jobs, caller_source, cutoff).message == "new configuration · rerun nightly"
-expect DownstreamStatus.compatibility(monitored, { ..scheduled_report_failure_run, updated_at: "2026-10-18T09:00:00Z" }, scheduled_report_failure_jobs, caller_source, cutoff).message == "stale pass · rerun nightly"
+expect DownstreamStatus.compatibility(monitored, { ..scheduled_report_failure_run, referenced_workflows: [] }, scheduled_report_failure_jobs, caller_source, cutoff).message == "new configuration · rerun check"
+expect DownstreamStatus.compatibility(monitored, { ..scheduled_report_failure_run, updated_at: "2026-10-18T09:00:00Z" }, scheduled_report_failure_jobs, caller_source, cutoff).message == "stale pass · rerun check"
 expect DownstreamStatus.compatibility(monitored, scheduled_report_failure_run, { total_count: 4, jobs: [select_job, target_job, { ..verdict, conclusion: "failure", steps: [{ name: "Published examples failed", conclusion: "failure" }] }, failed_tracking] }, caller_source, cutoff).color == "red"
 expect DownstreamStatus.compatibility(monitored, { ..manual, conclusion: "failure" }, scheduled_report_failure_jobs, caller_source, cutoff).color != "brightgreen"
 

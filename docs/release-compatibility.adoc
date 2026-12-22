@@ -1,14 +1,14 @@
 = Shared published-release compatibility
 
-The shared nightly answers one question: does the latest published product
-release work with the latest Roc nightly on every supported release target?
-Consumers call `.github/workflows/nightly-compatibility.yml` at a reviewed full
+The shared workflow answers one question: does the latest published product
+release work with the latest versioned Roc release on every supported target?
+Consumers call `.github/workflows/release-compatibility.yml` at a reviewed full
 SHA. The caller supplies the schedule and native prerequisites; the shared
 runner handles selection, archive validation, compilation, execution,
 diagnostics and reporting.
 
 Maintainers update compiler pins during downstream pull-request work. This
-nightly leaves pins untouched and never opens upgrade pull requests, merges
+workflow leaves pins untouched and never opens upgrade pull requests, merges
 changes, publishes releases or runs unreleased development examples.
 
 [#risk-compatibility-verdicts]
@@ -25,7 +25,7 @@ matches an ordinary exit expectation. Header admission inspects actual
 dependency fields, ignores comments, and rejects compiler constraints or
 ambiguous syntax. Regression fixtures cover these states, and hosted tests
 exercise native execution. The dashboard is a dated snapshot whose badge retains
-its last colour if publication stops. A pass covers only the declared examples
+its last color if publication stops. A pass covers only the declared examples
 and targets.
 
 Build metadata may select one admitted switch: `--fuzz` for fuzz
@@ -47,13 +47,13 @@ can cover several bundles through its declared release dependencies.
 
 [source,yaml]
 ----
-name: Nightly compatibility
+name: Release compatibility
 on:
   schedule:
     - cron: '17 13 * * *'
   workflow_dispatch:
     inputs:
-      nightly-tag:
+      roc-version:
         type: string
         default: ''
       release-tag:
@@ -65,18 +65,21 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: lukewilliamboswell/roc-automation/.github/workflows/nightly-compatibility.yml@REVIEWED_FULL_SHA
+    uses: lukewilliamboswell/roc-automation/.github/workflows/release-compatibility.yml@REVIEWED_FULL_SHA
     with:
-      nightly-tag: ${{ inputs.nightly-tag || '' }}
+      roc-version: ${{ inputs.roc-version || '' }}
       release-tag: ${{ inputs.release-tag || '' }}
       runners: '["ubuntu-24.04"]'
 ----
+
+Leave `roc-version` empty for the latest versioned Roc release. A manual run can
+name another version, an exact nightly tag or `latest-nightly`.
 
 The job-level ceiling allows the separate reporting job to manage the tracking
 issue. Selection, target tests and aggregation restrict themselves to
 `contents: read`; only reporting requests `issues: write`, and no secrets are
 inherited. The caller runs only on schedule or manual dispatch from the default
-branch. A shared concurrency group serializes runs so an older failure cannot
+branch. A shared concurrency group serializes these runs so an older failure cannot
 overwrite a newer passing report.
 
 `runners` accepts a unique, non-empty JSON array drawn from `ubuntu-22.04`,
@@ -99,31 +102,28 @@ self-repository references are unavailable on GitHub Enterprise Server, this
 workflow targets GitHub.com.
 
 For native prerequisites, `setup-command` takes a JSON argv array such as
-`["blueprint", "run", "nightly-prerequisites"]`. It runs from the event commit's
+`["blueprint", "run", "compatibility-prerequisites"]`. It runs from the event commit's
 checkout inside the read-only test job and should only provision dependencies;
-it must never rebuild the package or replace archived examples. Set at most one
-of `install-blueprint: true` (to install the repository's verified Blueprint) or
-`install-kai: true` (to install the Kai release named in `Kaifile.roc`, for a
-command such as `["kai", "run", "nightly-prerequisites"]`). Set
-`install-nix: true` only when the environment needs Nix; leave all three false
-otherwise. Repositories with a selected-actions policy need to allow the nested
-pinned Kai action only when enabling `install-kai`. Toolchain installation runs
-before `setup-command`. Windows jobs must provision native prerequisites through
+it must never rebuild the package or replace archived examples. Any prerequisite
+error counts as a setup failure.
+
+These inputs install a toolchain before `setup-command` runs. Leave them all
+false when the command needs none of them:
+
+[cols="1,3",options="header"]
+|===
+| Input | When to set it to `true`
+
+| `install-blueprint` | The command needs the repository's verified Blueprint. Cannot be combined with `install-kai`.
+| `install-kai` | The command needs the Kai release named in `Kaifile.roc`, such as `["kai", "run", "compatibility-prerequisites"]`. A repository with a selected-actions policy must also allow the nested pinned Kai action.
+| `install-nix` | The environment needs Nix.
+|===
+
+Windows jobs must provision native prerequisites through
 `setup-command` (for instance, a checked-in Python script) because Nix does not
 run on Windows and requesting either shared installer on Windows fails. For a
 mixed matrix, keep both installers off and let a portable setup script pick the
-right steps per OS. Any prerequisite error counts as a setup failure.
-
-`blueprint-core-version: '0.12.0'` is a narrow option for published Blueprint
-applications that need that release's Core package. It requires an empty
-`setup-command` and runs only in the read-only test phase. The wrapper builds an
-argv array pointing to the pinned Core helper with the selected compiler's
-absolute path, and the runner executes it without tokens inside its managed
-empty cache before compiling archived examples. The helper admits the fixed
-public Core asset with official `roc unbundle` and full-file verification, so no
-caller script or receipt can swap in another source. This works on native
-Windows without enabling either shared installer. See
-xref:security-model.adoc#blueprint-core-bootstrap[Core bootstrap admission].
+right steps per OS.
 
 `test-environment` accepts a JSON array of public name/value records, such as
 `[{"name":"DISPLAY","value":":99"}]`, for headless native test setups. Reserved
@@ -134,11 +134,20 @@ Setup scripts must manage any display server's lifetime and output redirection
 explicitly, since exporting variables inside a child setup process does not
 alter the runner's environment.
 
-The action enforces a 300-second compiler deadline, a 600-second prerequisite
-deadline and a default 10-second deadline per example case (`case-timeout-ms`
-accepts 1–300000 milliseconds). Each matrix job has a 60-minute overall limit.
-Every command has a 10 MB output capture budget; timeouts and output-limit
-interruptions preserve partial bytes captured before cancellation and terminate
+The action enforces these limits:
+
+[cols="2,3",options="header"]
+|===
+| Scope | Limit
+
+| Compiler command | 300 seconds
+| Prerequisite command | 600 seconds
+| Example case | 10 seconds by default; `case-timeout-ms` accepts 1–300000 milliseconds
+| Matrix job | 60 minutes
+| Output captured per command | 10 MB
+|===
+
+Timeouts and output-limit interruptions preserve partial bytes captured before cancellation and terminate
 the child tree (a Windows Job Object on Windows, a process group on Unix). CI
 verifies that timed-out examples leave no stray descendants behind alongside
 real-compiler execution on both Windows images. The compiler and all examples
@@ -153,7 +162,7 @@ The runner's 10-second default case deadline guards against hangs in ordinary
 examples; it is never a budget for a search campaign, and an interrupted case
 counts as incomplete evidence even if it ran its full wall time.
 
-Routine PR CI verifies working-tree builds and smoke runs, while this nightly
+Routine PR CI verifies working-tree builds and smoke runs, while this daily
 verifies the published release on the selected compiler. Longer fuzz searches
 and measured benchmarks belong in separate scheduled or manual jobs, as
 xref:optional-workflows.adoc#fuzzing[Fuzzing] and
@@ -163,15 +172,15 @@ verdict.
 
 == Select one immutable pair
 
-The selection job resolves the latest Roc nightly and the newest published final
+The selection job resolves the Roc version and the newest published final
 numeric product release, such as `0.13.2` or `v1.2.3`. Drafts, prereleases and
 auxiliary tags (`tools-*`, `runtime-*`, `linker-inputs-*`) are excluded, and
 release lists are paginated so an incomplete listing fails explicitly. Every
 target receives the same `selection.json` instead of making independent lookups,
-and compiler execution confirms that the installed binary reports that nightly.
+and compiler execution confirms that the installed binary reports that version.
 
 The compiler is installed with
-xref:actions.adoc#install-the-nightly-compiler[`actions/setup-roc-nightly`],
+xref:actions.adoc#install-the-roc-compiler[`actions/setup-roc`],
 which admits the platform archive only when its size and SHA-256 match the
 selected tag's published release metadata and re-verifies restored cache entries
 the same way. A failed download, missing digest or modified byte stream can
@@ -192,7 +201,7 @@ digest. Targets download by asset ID and check both length and digest before
 extracting or running anything, binding the tested bytes to the selection. Roc
 checks the content hashes in archived dependency URLs when fetching bundles.
 
-Pass `nightly-tag` or `release-tag` manually to reproduce a historical pair. Any
+Pass `roc-version` or `release-tag` manually to reproduce a historical pair. Any
 run with either override never opens or closes the latest-pair tracking issue.
 Set `report-issue: false` for a diagnostic-only caller.
 
@@ -297,13 +306,51 @@ skip blocks a complete pass and prevents closing the tracking issue. Use a
 runnable headless test wherever possible; a suite with zero executed cases is
 never compatible.
 
+[#check-the-latest-nightly]
+== Check the latest nightly
+
+This check is optional. It runs the same published examples on the latest Roc
+nightly to find compiler bugs before they reach a versioned release. Add it as a
+second caller named `.github/workflows/roc-nightly.yml`:
+
+[source,yaml]
+----
+name: Roc nightly
+on:
+  schedule:
+    - cron: '47 13 * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  compatibility:
+    permissions:
+      contents: read
+      issues: write
+    uses: lukewilliamboswell/roc-automation/.github/workflows/release-compatibility.yml@REVIEWED_FULL_SHA
+    with:
+      roc-version: latest-nightly
+      runners: '["ubuntu-24.04"]'
+----
+
+A failure turns this run red and leaves the tracking issue alone. GitHub still
+requires `issues: write` on the caller because the shared workflow declares it;
+the reporting job is skipped. The dashboard ignores this file name, so a nightly
+failure does not change the compatibility badge. Do not make it a required
+check.
+
+When it fails, read the diagnostics, then run the same examples on the latest
+versioned release. If only the nightly fails, reduce the example and report it to
+https://github.com/roc-lang/roc/issues[`roc-lang/roc`] with the nightly tag. If
+the nightly made an intended breaking change, plan a package release for when
+that change reaches a versioned Roc release.
+
 == Preserve diagnostics on happy and unhappy paths
 
 Compiler stdout and stderr are always saved and printed, even when a command
-exits 0. Current Roc exits with status 2 on a warning-only check or build, which
-fails the published-examples gate. Diagnostic artifacts preserve compiler output
-and warnings on both passing and failing runs; a passing run means every check
-and build exited 0, without claiming zero advisory output. Because the runner
+exits 0. Warnings fail the published-examples gate, because Roc exits with
+status 2 when a check or build produces only warnings. A passing run means every
+check and build exited 0; its saved output can still contain advisory text.
+Because the runner
 invokes the compiler directly, no wrapper can swallow output from successful
 commands.
 
@@ -315,7 +362,7 @@ inventory. Console output escapes workflow-command markers, carriage returns and
 terminal escapes while raw files keep the exact bytes. Compiler diagnostics stay
 separate from example stderr, which is compared against the case spec.
 
-When `roc check` or `roc build` fails with a package download error, the nightly
+When `roc check` or `roc build` fails with a package download error, the
 runner retries that command after 1 second and again after 3 seconds (three
 attempts total), keeping separate logs for each attempt. The action's bootstrap
 step applies the same bounded retry policy (up to three attempts with 1-second
@@ -323,7 +370,7 @@ and 3-second backoff on explicit download failure diagnostics) when building the
 compatibility runner with the tooling compiler. Example cases run only after
 both `roc check` and `roc build` exit 0.
 
-The `nightly-compatibility-summary-<attempt>` artifact stores `summary.json`
+The `release-compatibility-summary-<attempt>` artifact stores `summary.json`
 with the selected identities, per-target results, counts and aggregate verdict.
 Artifacts are kept for 14 days; download anything needed for long-term
 investigation before expiry, or reproduce the pair manually with the recorded
@@ -389,7 +436,7 @@ verdict job must share the same run, attempt and source SHA; job and step names
 alone prove nothing about origin.
 
 Each snapshot marks passes older than 48 hours stale at publication time. If the
-Documentation workflow stops deploying, static badges keep their last colour, so
+Documentation workflow stops deploying, static badges keep their last color, so
 check the snapshot date whenever it is over 48 hours old before trusting green.
 Development CI, pin-updater runs and weekly floating-input checks sit outside
 this contract. Any adoption or infrastructure message means compatibility is
@@ -407,7 +454,7 @@ xref:artifact-verification.adoc#verify-released-artifacts[Verify released artifa
 The three phases are `select`, `test` and `aggregate`, using the same `RA_*`
 environment contract as `actions/release-compatibility/action.yml`:
 
-`select`:: Requires `GH_TOKEN`, `GITHUB_REPOSITORY`, `RA_NIGHTLY`, `RA_RELEASE`,
+`select`:: Requires `GH_TOKEN`, `GITHUB_REPOSITORY`, `RA_ROC_VERSION`, `RA_RELEASE`,
 `RA_PACKAGE` and `RA_RUNNERS`.
 `test`:: Requires `RA_SELECTION`, `RA_RUNNER`, the actual `RA_COMPILER`
 executable, `RA_SETUP`, `RA_ENVIRONMENT`, `RA_CASE_TIMEOUT_MS`, `RA_PYTHON`,
@@ -429,5 +476,5 @@ names, alternate data streams, trailing dots and case-insensitive file or
 directory collisions on every OS, and the helper never imports archived code.
 The action bootstraps the utility with its fixed tooling compiler (retrying
 transient package download failures up to three times with 1-second and 3-second
-backoff) before installing the selected floating package compiler; consumer
+backoff) before installing the selected package compiler; consumer
 Blueprint evaluation stays optional and limited to native prerequisite setup.

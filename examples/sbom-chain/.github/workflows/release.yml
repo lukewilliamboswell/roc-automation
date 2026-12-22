@@ -24,9 +24,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
-  # The Roc release the Blueprint 0.7.0 SBOM tool was built for. It also
+  # The Roc release the Blueprint 0.16.0 SBOM tool was built for. It also
   # builds the native executables, so the composition names one compiler.
-  SBOM_COMPILER: nightly-2026-10-21-5349569
+  SBOM_COMPILER: 0.1.0
 
 jobs:
   validate:
@@ -67,11 +67,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@8afd7ea035f2c04bbe91892cf98c04f62a43540a
-      - uses: roc-lang/setup-roc@f5a74bf90aa694b43ab4a7cbfdb19273bc6aa697
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@b92da67d2e3722d2dff133073d9a0657aa25325b
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
-          version: nightly-new-compiler
-          nightly-tag: ${{ env.SBOM_COMPILER }}
+          version: ${{ env.SBOM_COMPILER }}
       - id: build
         name: Build the exact bundle that will be published
         run: |
@@ -79,11 +78,11 @@ jobs:
           roc bundle package/main.roc --output-dir dist
           echo "file=$(ls dist/*.tar.zst)" >> "$GITHUB_OUTPUT"
       # The supplier's SBOM beside the locked file, recorded for inspect to verify.
-      - uses: lukewilliamboswell/roc-automation/actions/fetch-dependency-sboms@8afd7ea035f2c04bbe91892cf98c04f62a43540a
+      - uses: lukewilliamboswell/roc-automation/actions/fetch-dependency-sboms@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
           target: source
       - id: sidecars
-        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@8afd7ea035f2c04bbe91892cf98c04f62a43540a
+        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
           files: ${{ steps.build.outputs.file }}
           version: ${{ needs.validate.outputs.version }}
@@ -101,7 +100,7 @@ jobs:
             echo "# sbom-chain-example $VERSION"
             echo
             cat <<'TEXT'
-          Every asset has `<asset>.spdx.json` (SPDX 3.0.1), `<asset>.cdx.json` (CycloneDX 1.7) and `<asset>.sbom-manifest.json` beside it, bound to its SHA-256 and covered by the release attestation.
+          Every asset has `<asset>.spdx.json` (SPDX 3.0.1), `<asset>.spdx-2.3.json`, `<asset>.cdx.json` (CycloneDX 1.7) and `<asset>.sbom-manifest.json` beside it, bound to its SHA-256 and covered by the release attestation.
 
           TEXT
             echo "Bundle: \`$(basename "$FILE")\`. SBOM tool: $TOOL on Roc \`$COMPILER\`."
@@ -131,24 +130,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@8afd7ea035f2c04bbe91892cf98c04f62a43540a
-      - uses: roc-lang/setup-roc@f5a74bf90aa694b43ab4a7cbfdb19273bc6aa697
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@b92da67d2e3722d2dff133073d9a0657aa25325b
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
-          version: nightly-new-compiler
-          nightly-tag: ${{ env.SBOM_COMPILER }}
+          version: ${{ env.SBOM_COMPILER }}
       - name: Build the exact executable that will be published
         run: |
           mkdir dist
           roc build app/main.roc --output=dist/hello-${{ matrix.system }}
       # The fetched compiler's publisher ships no SBOM; the composition's
       # reviewed unavailable_sboms entry becomes a visible coverage gap.
-      - uses: lukewilliamboswell/roc-automation/actions/fetch-dependency-sboms@8afd7ea035f2c04bbe91892cf98c04f62a43540a
+      - uses: lukewilliamboswell/roc-automation/actions/fetch-dependency-sboms@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
           target: ${{ matrix.system }}
           composition: sbom/composition-${{ matrix.system }}.json
           output: sbom/imports-${{ matrix.system }}.json
       - id: sidecars
-        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@8afd7ea035f2c04bbe91892cf98c04f62a43540a
+        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
           files: dist/hello-${{ matrix.system }}
           version: ${{ needs.validate.outputs.version }}
@@ -210,11 +208,11 @@ jobs:
       - name: Gather the complete asset set
         run: |
           mkdir release
-          mv candidate/bundle/dist/*.tar.zst candidate/bundle/dist/*.tar.zst.spdx.json candidate/bundle/dist/*.tar.zst.cdx.json candidate/bundle/dist/*.tar.zst.sbom-manifest.json release/
+          mv candidate/bundle/dist/*.tar.zst candidate/bundle/dist/*.tar.zst.spdx.json candidate/bundle/dist/*.tar.zst.spdx-2.3.json candidate/bundle/dist/*.tar.zst.cdx.json candidate/bundle/dist/*.tar.zst.sbom-manifest.json release/
           for system in x86_64-linux aarch64-linux aarch64-darwin; do
-            mv "candidate/native-$system/dist/hello-$system" "candidate/native-$system/dist/hello-$system.spdx.json" "candidate/native-$system/dist/hello-$system.cdx.json" "candidate/native-$system/dist/hello-$system.sbom-manifest.json" release/
+            mv "candidate/native-$system/dist/hello-$system" "candidate/native-$system/dist/hello-$system.spdx.json" "candidate/native-$system/dist/hello-$system.spdx-2.3.json" "candidate/native-$system/dist/hello-$system.cdx.json" "candidate/native-$system/dist/hello-$system.sbom-manifest.json" release/
           done
-          test "$(find release -type f | wc -l)" = 16
+          test "$(find release -type f | wc -l)" = 20
       # The subjects are the exact files built and tested in this run; the
       # sidecars are subjects too, as Blueprint's own release attests them.
       - id: provenance
@@ -233,7 +231,7 @@ jobs:
             case "$file" in release/provenance.sigstore.json) continue ;; esac
             gh attestation verify "$file" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-digest "$GITHUB_SHA" --bundle "$BUNDLE"
           done
-      - uses: lukewilliamboswell/roc-automation/actions/publish-release@8afd7ea035f2c04bbe91892cf98c04f62a43540a
+      - uses: lukewilliamboswell/roc-automation/actions/publish-release@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
           version: ${{ needs.validate.outputs.version }}
           prerelease: ${{ needs.validate.outputs.prerelease }}
@@ -241,18 +239,22 @@ jobs:
           assets: |
             release/*.tar.zst
             release/*.tar.zst.spdx.json
+            release/*.tar.zst.spdx-2.3.json
             release/*.tar.zst.cdx.json
             release/*.tar.zst.sbom-manifest.json
             release/hello-x86_64-linux
             release/hello-x86_64-linux.spdx.json
+            release/hello-x86_64-linux.spdx-2.3.json
             release/hello-x86_64-linux.cdx.json
             release/hello-x86_64-linux.sbom-manifest.json
             release/hello-aarch64-linux
             release/hello-aarch64-linux.spdx.json
+            release/hello-aarch64-linux.spdx-2.3.json
             release/hello-aarch64-linux.cdx.json
             release/hello-aarch64-linux.sbom-manifest.json
             release/hello-aarch64-darwin
             release/hello-aarch64-darwin.spdx.json
+            release/hello-aarch64-darwin.spdx-2.3.json
             release/hello-aarch64-darwin.cdx.json
             release/hello-aarch64-darwin.sbom-manifest.json
             release/provenance.sigstore.json

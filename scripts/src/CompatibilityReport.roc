@@ -1,18 +1,18 @@
 import GitHub
 
-## Keep the one tracking issue of a nightly compatibility workflow.
+## Keep the one tracking issue of a published-release compatibility workflow.
 ##
 ## Nothing here has an effect. `plan` checks every input, and `start` and
 ## `advance` then decide each request from the answers so far, so the order of
 ## the requests and what a failure leaves untouched are covered by the `expect`
 ## tests below. The script only carries requests to `gh` and answers back.
-NightlyReport := [].{
+CompatibilityReport := [].{
 
 	## The inputs of the action and the runner's environment, as text. A
 	## variable that is not set is the empty string.
 	Inputs : {
 		outcome : Str,
-		nightly_tag : Str,
+		roc_version : Str,
 		release_tag : Str,
 		title : Str,
 		server : Str,
@@ -26,7 +26,7 @@ NightlyReport := [].{
 	Plan : {
 		verdict : [Success, Failure],
 		outcome : Str,
-		nightly : Str,
+		roc_version : Str,
 		release : Str,
 		title : Str,
 		repository : Str,
@@ -57,7 +57,7 @@ NightlyReport := [].{
 
 	## The title of the tracking issue when the caller names none.
 	default_title : Str
-	default_title = "The latest release fails on the latest Roc nightly"
+	default_title = "The latest release fails on the latest Roc version"
 
 	## Check every input. The verdict is settled first, so a setup failure is
 	## reported as one whatever else is wrong, and it reaches no request: only
@@ -65,12 +65,12 @@ NightlyReport := [].{
 	plan : Inputs -> Try(Plan, Str)
 	plan = |inputs| {
 		verdict = classify(inputs.outcome)?
-		nightly = checked_tag("nightly-tag", inputs.nightly_tag)?
+		roc_version = checked_tag("roc-version", inputs.roc_version)?
 		release = checked_tag("release-tag", inputs.release_tag)?
 		title = checked_title(inputs.title)?
 		url = run_url(inputs.server, inputs.repository, inputs.run_id)?
 		if GitHub.valid_token(inputs.token) {
-			Ok({ verdict, outcome: inputs.outcome, nightly, release, title, repository: inputs.repository, url, per_page: 100, max_pages: 100 })
+			Ok({ verdict, outcome: inputs.outcome, roc_version, release, title, repository: inputs.repository, url, per_page: 100, max_pages: 100 })
 		} else {
 			Err("token must not be empty or contain whitespace")
 		}
@@ -126,7 +126,7 @@ NightlyReport := [].{
 		listed = Json.parse(output.stdout)
 		created : Try({ number : U64 }, _)
 		created = Json.parse(output.stdout)
-		match (GitHub.answer(NightlyReport.call(made, request), output), request) {
+		match (GitHub.answer(CompatibilityReport.call(made, request), output), request) {
 			(Failed(reason), _) => Failed(reason)
 			(Missing(reason), _) => Failed(reason)
 			(Body(_), ListOpen(_)) =>
@@ -149,19 +149,19 @@ NightlyReport := [].{
 
 	## One line for the job log.
 	summary : Plan, Report -> Str
-	summary = |made, report| "Release ${made.release} on nightly ${made.nightly}: ${made.outcome}; tracking issue ${number_text(report.issue, "#")}; action ${report.action}"
+	summary = |made, report| "Release ${made.release} on Roc ${made.roc_version}: ${made.outcome}; tracking issue ${number_text(report.issue, "#")}; action ${report.action}"
 
 	## The text of a new tracking issue.
 	issue_body : Plan -> Str
-	issue_body = |made| "The examples of release `${made.release}` fail on Roc nightly `${made.nightly}`.\n\nWorkflow run: ${made.url}\n\nThe nightly compatibility workflow maintains this issue. Each later failure adds a comment, and the next passing run closes it. The fix is a patch release that works with the new compiler.\n"
+	issue_body = |made| "The examples of release `${made.release}` fail on Roc `${made.roc_version}`.\n\nWorkflow run: ${made.url}\n\nThe compatibility workflow maintains this issue. Each later failure adds a comment, and the next passing run closes it. The fix is a patch release that works with the new compiler.\n"
 
 	## The comment a later failure adds.
 	failure_comment : Plan -> Str
-	failure_comment = |made| "Still failing: release `${made.release}` on Roc nightly `${made.nightly}`.\n\nWorkflow run: ${made.url}\n"
+	failure_comment = |made| "Still failing: release `${made.release}` on Roc `${made.roc_version}`.\n\nWorkflow run: ${made.url}\n"
 
 	## The comment a pass adds before the issue is closed.
 	success_comment : Plan -> Str
-	success_comment = |made| "Release `${made.release}` passes on Roc nightly `${made.nightly}`. Closing.\n\nWorkflow run: ${made.url}\n"
+	success_comment = |made| "Release `${made.release}` passes on Roc `${made.roc_version}`. Closing.\n\nWorkflow run: ${made.url}\n"
 }
 
 # Every request is JSON, under the API version the action was written for.
@@ -173,20 +173,20 @@ rest = { method: "GET", path: "", version: "2022-11-28", accept: "application/vn
 # no longer exists has none, and is then not a bot.
 issue_fields = "[.[] | {number, title, state, author: (.user.type? // \"\"), pull: has(\"pull_request\")}]"
 
-list : U64, List(U64) -> NightlyReport.Next
+list : U64, List(U64) -> CompatibilityReport.Next
 list = |page, found| Do(ListOpen(page), Listing({ page, found }))
 
-done : Str, U64 -> NightlyReport.Next
+done : Str, U64 -> CompatibilityReport.Next
 done = |action, number| Finished(Ok({ action, issue: Number(number) }))
 
 # With every open issue read, apply the verdict to the oldest tracking issue.
-decide : NightlyReport.Plan, List(U64) -> NightlyReport.Next
+decide : CompatibilityReport.Plan, List(U64) -> CompatibilityReport.Next
 decide = |made, tracking|
 	match (made.verdict, oldest(tracking)) {
 		(Success, Absent) => Finished(Ok({ action: "none", issue: Absent }))
-		(Success, Number(number)) => Do(Comment(number, NightlyReport.success_comment(made)), Commenting(number))
-		(Failure, Number(number)) => Do(Comment(number, NightlyReport.failure_comment(made)), Commenting(number))
-		(Failure, Absent) => Do(Open(made.title, NightlyReport.issue_body(made)), Opening)
+		(Success, Number(number)) => Do(Comment(number, CompatibilityReport.success_comment(made)), Commenting(number))
+		(Failure, Number(number)) => Do(Comment(number, CompatibilityReport.failure_comment(made)), Commenting(number))
+		(Failure, Absent) => Do(Open(made.title, CompatibilityReport.issue_body(made)), Opening)
 	}
 
 oldest : List(U64) -> [Absent, Number(U64)]
@@ -210,7 +210,7 @@ number_text = |issue, prefix|
 # and for every GitHub App, and no person can open an issue as one. The login
 # is not compared, because the token may belong to an App and the action must
 # still recognise the issue that token opened.
-is_tracking_issue : NightlyReport.Issue, Str -> Bool
+is_tracking_issue : CompatibilityReport.Issue, Str -> Bool
 is_tracking_issue = |issue, title| !issue.pull and issue.state == "open" and issue.title == title and issue.author == "Bot"
 
 # Only an examples step that ran to a verdict is evidence about compatibility.
@@ -351,48 +351,48 @@ without_trailing_slashes = |text| if (text.ends_with("/")) without_trailing_slas
 
 repo = "octo/package"
 
-nightly_tag = "nightly-2026-10-12-0a1b2c3"
+roc_version = "nightly-2026-10-12-0a1b2c3"
 
 release_tag = "0.4.1"
 
 run_link = "https://github.com/octo/package/actions/runs/987654321"
 
-title = NightlyReport.default_title
+title = CompatibilityReport.default_title
 
-environment : NightlyReport.Inputs
-environment = { outcome: "failure", nightly_tag, release_tag, title, server: "https://github.com", repository: repo, run_id: "987654321", token: "ghs_secret" }
+environment : CompatibilityReport.Inputs
+environment = { outcome: "failure", roc_version, release_tag, title, server: "https://github.com", repository: repo, run_id: "987654321", token: "ghs_secret" }
 
-unplanned : NightlyReport.Plan
-unplanned = { verdict: Failure, outcome: "", nightly: "", release: "", title: "", repository: "", url: "", per_page: 0, max_pages: 0 }
+unplanned : CompatibilityReport.Plan
+unplanned = { verdict: Failure, outcome: "", roc_version: "", release: "", title: "", repository: "", url: "", per_page: 0, max_pages: 0 }
 
-planned : NightlyReport.Inputs -> NightlyReport.Plan
-planned = |inputs| NightlyReport.plan(inputs) ?? unplanned
+planned : CompatibilityReport.Inputs -> CompatibilityReport.Plan
+planned = |inputs| CompatibilityReport.plan(inputs) ?? unplanned
 
-failing : NightlyReport.Plan
+failing : CompatibilityReport.Plan
 failing = planned(environment)
 
-passing : NightlyReport.Plan
+passing : CompatibilityReport.Plan
 passing = planned({ ..environment, outcome: "success" })
 
-refusal : NightlyReport.Inputs -> Str
+refusal : CompatibilityReport.Inputs -> Str
 refusal = |inputs|
-	match NightlyReport.plan(inputs) {
+	match CompatibilityReport.plan(inputs) {
 		Err(reason) => reason
 		Ok(_) => "accepted"
 	}
 
-World : { issues : List(NightlyReport.Issue), comments : List((U64, Str)), asked : List(NightlyReport.Request) }
+World : { issues : List(CompatibilityReport.Issue), comments : List((U64, Str)), asked : List(CompatibilityReport.Request) }
 
-issue : U64 -> NightlyReport.Issue
+issue : U64 -> CompatibilityReport.Issue
 issue = |number| { number, title, state: "open", author: "Bot", pull: Bool.False }
 
-by_person : U64 -> NightlyReport.Issue
+by_person : U64 -> CompatibilityReport.Issue
 by_person = |number| { ..issue(number), author: "User" }
 
-world : List(NightlyReport.Issue) -> World
+world : List(CompatibilityReport.Issue) -> World
 world = |issues| { issues, comments: [], asked: [] }
 
-respond : NightlyReport.Plan, World, NightlyReport.Request -> (World, NightlyReport.Reply)
+respond : CompatibilityReport.Plan, World, CompatibilityReport.Request -> (World, CompatibilityReport.Reply)
 respond = |made, before, request| {
 	now = { ..before, asked: before.asked.append(request) }
 	match request {
@@ -406,20 +406,20 @@ respond = |made, before, request| {
 	}
 }
 
-drive : NightlyReport.Plan, World, NightlyReport.Next -> { after : World, result : Try(NightlyReport.Report, Str) }
+drive : CompatibilityReport.Plan, World, CompatibilityReport.Next -> { after : World, result : Try(CompatibilityReport.Report, Str) }
 drive = |made, before, next|
 	match next {
 		Finished(result) => { after: before, result }
 		Do(request, stage) => {
 			(now, answer) = respond(made, before, request)
-			drive(made, now, NightlyReport.advance(made, stage, answer))
+			drive(made, now, CompatibilityReport.advance(made, stage, answer))
 		}
 	}
 
-run : NightlyReport.Plan, World -> { after : World, result : Try(NightlyReport.Report, Str) }
-run = |made, before| drive(made, { ..before, asked: [] }, NightlyReport.start(made))
+run : CompatibilityReport.Plan, World -> { after : World, result : Try(CompatibilityReport.Report, Str) }
+run = |made, before| drive(made, { ..before, asked: [] }, CompatibilityReport.start(made))
 
-writes : World -> List(NightlyReport.Request)
+writes : World -> List(CompatibilityReport.Request)
 writes = |now|
 	now.asked.keep_if(
 		|request|
@@ -429,13 +429,13 @@ writes = |now|
 			},
 	)
 
-did : Str, U64 -> Try(NightlyReport.Report, Str)
+did : Str, U64 -> Try(CompatibilityReport.Report, Str)
 did = |action, number| Ok({ action, issue: Number(number) })
 
-nothing : Try(NightlyReport.Report, Str)
+nothing : Try(CompatibilityReport.Report, Str)
 nothing = Ok({ action: "none", issue: Absent })
 
-unrelated : NightlyReport.Issue
+unrelated : CompatibilityReport.Issue
 unrelated = { ..by_person(1), title: "Unrelated bug" }
 
 # Verdicts
@@ -449,7 +449,7 @@ expect {
 	[
 		ran.result == did("closed", 7),
 		ran.after.issues == [{ ..issue(7), state: "closed" }],
-		writes(ran.after) == [Comment(7, "Release `0.4.1` passes on Roc nightly `nightly-2026-10-12-0a1b2c3`. Closing.\n\nWorkflow run: ${run_link}\n"), Close(7)],
+		writes(ran.after) == [Comment(7, "Release `0.4.1` passes on Roc `nightly-2026-10-12-0a1b2c3`. Closing.\n\nWorkflow run: ${run_link}\n"), Close(7)],
 		ran.after.comments.map(|comment| comment.0) == [7],
 	].all(|held| held)
 }
@@ -459,21 +459,21 @@ expect {
 	ran = run(failing, world([unrelated]))
 	[
 		ran.result == did("opened", 2),
-		writes(ran.after) == [Open(title, NightlyReport.issue_body(failing))],
+		writes(ran.after) == [Open(title, CompatibilityReport.issue_body(failing))],
 		ran.after.issues.map(|item| item.title) == ["Unrelated bug", title],
 		ran.after.comments == [],
 	].all(|held| held)
 }
-expect NightlyReport.issue_body(failing).starts_with("The examples of release `0.4.1` fail on Roc nightly `nightly-2026-10-12-0a1b2c3`.\n\nWorkflow run: ${run_link}\n\n")
+expect CompatibilityReport.issue_body(failing).starts_with("The examples of release `0.4.1` fail on Roc `nightly-2026-10-12-0a1b2c3`.\n\nWorkflow run: ${run_link}\n\n")
 
 # A later failure comments instead of opening another.
 expect {
-	later = planned({ ..environment, nightly_tag: "nightly-2026-10-13-fff" })
+	later = planned({ ..environment, roc_version: "nightly-2026-10-13-fff" })
 	ran = run(later, world([issue(7)]))
 	[
 		ran.result == did("commented", 7),
 		ran.after.issues == [issue(7)],
-		ran.after.comments == [(7, "Still failing: release `0.4.1` on Roc nightly `nightly-2026-10-13-fff`.\n\nWorkflow run: ${run_link}\n")],
+		ran.after.comments == [(7, "Still failing: release `0.4.1` on Roc `nightly-2026-10-13-fff`.\n\nWorkflow run: ${run_link}\n")],
 	].all(|held| held)
 }
 
@@ -506,7 +506,7 @@ not_verdicts = ["", "skipped", "cancelled", "neutral", "timed_out", "Success", "
 # Any other outcome is an error, and no plan exists to make a request from.
 expect not_verdicts.all(|outcome| refusal({ ..environment, outcome }).starts_with("setup failure: "))
 # The tags are typically empty too when setup failed; the outcome is still what is reported.
-expect not_verdicts.all(|outcome| refusal({ ..environment, outcome, nightly_tag: "", release_tag: "", token: "" }).starts_with("setup failure: "))
+expect not_verdicts.all(|outcome| refusal({ ..environment, outcome, roc_version: "", release_tag: "", token: "" }).starts_with("setup failure: "))
 expect refusal({ ..environment, outcome: "skipped" }) == "setup failure: the examples step reported outcome 'skipped', not success or failure; the examples did not run to a verdict, so the tracking issue is left alone"
 # The error text cannot carry a long or a multi-line outcome.
 expect {
@@ -565,7 +565,7 @@ expect {
 
 # The title must match exactly.
 expect {
-	near = ["the latest release fails on the latest roc nightly", "${title} ", " ${title}", "${title} (macOS)", "latest release fails on the latest Roc nightly", "The latest release fails on the latest roc nightly", ""]
+	near = ["the latest release fails on the latest roc version", "${title} ", " ${title}", "${title} (macOS)", "latest release fails on the latest Roc version", "The latest release fails on the latest roc version", ""]
 	before = world(near.map_with_index(|text, index| { ..issue(index + 1), title: text }))
 	passed = run(passing, before)
 	failed = run(failing, before)
@@ -578,10 +578,10 @@ expect oldest([]) == Absent and oldest([4]) == Number(4) and oldest([12, 9, 30])
 
 # Listing
 
-filler : U64 -> List(NightlyReport.Issue)
+filler : U64 -> List(CompatibilityReport.Issue)
 filler = |total| List.repeat(unrelated, total).map_with_index(|item, index| { ..item, number: index + 1 })
 
-paged : NightlyReport.Plan -> NightlyReport.Plan
+paged : CompatibilityReport.Plan -> CompatibilityReport.Plan
 paged = |made| { ..made, per_page: 2 }
 
 # A tracking issue beyond the first page is found.
@@ -603,9 +603,9 @@ expect {
 }
 
 # A failed request ends the run with nothing after it.
-expect NightlyReport.advance(failing, Listing({ page: 1, found: [] }), Failed("GitHub answered GET repos/octo/package/issues with HTTP 403: Forbidden")) == Finished(Err("GitHub answered GET repos/octo/package/issues with HTTP 403: Forbidden"))
-expect NightlyReport.advance(passing, Commenting(7), Failed("x")) == Finished(Err("x")) and NightlyReport.advance(failing, Opening, Failed("x")) == Finished(Err("x"))
-expect NightlyReport.advance(failing, Opening, Accepted) == Finished(Err("GitHub answered a request the action did not make"))
+expect CompatibilityReport.advance(failing, Listing({ page: 1, found: [] }), Failed("GitHub answered GET repos/octo/package/issues with HTTP 403: Forbidden")) == Finished(Err("GitHub answered GET repos/octo/package/issues with HTTP 403: Forbidden"))
+expect CompatibilityReport.advance(passing, Commenting(7), Failed("x")) == Finished(Err("x")) and CompatibilityReport.advance(failing, Opening, Failed("x")) == Finished(Err("x"))
+expect CompatibilityReport.advance(failing, Opening, Accepted) == Finished(Err("GitHub answered a request the action did not make"))
 
 # Inputs
 
@@ -615,7 +615,7 @@ expect ["0.4.1", "v1.2.3", "1.0.0-rc.1", "1.0.0+build.5", "nightly-2026-10-12-0a
 bad_tags = ["", " ", "0.4.1 ", "a b", "0.4.1\n0.4.0", "`0.4.1`", "@octocat", "#12", "[x](https://evil.example)", "<b>", "-rf", ".hidden", Str.repeat("a", 101), "0.4.1\u(0000)", "0.4.1\u(202e)"]
 
 # Malformed tags are rejected before any request.
-expect bad_tags.all(|tag| refusal({ ..environment, nightly_tag: tag }).starts_with("nightly-tag must be a tag"))
+expect bad_tags.all(|tag| refusal({ ..environment, roc_version: tag }).starts_with("roc-version must be a tag"))
 expect bad_tags.all(|tag| refusal({ ..environment, release_tag: tag }).starts_with("release-tag must be a tag"))
 
 # Titles within the limits are accepted.
@@ -642,28 +642,28 @@ expect !Str.inspect(failing).contains("ghs_secret")
 
 # Outputs
 
-expect NightlyReport.outputs({ action: "opened", issue: Number(1) }) == "action=opened\nissue-number=1\n"
-expect NightlyReport.outputs({ action: "commented", issue: Number(7) }) == "action=commented\nissue-number=7\n" and NightlyReport.outputs({ action: "closed", issue: Number(7) }) == "action=closed\nissue-number=7\n"
-expect NightlyReport.outputs({ action: "none", issue: Absent }) == "action=none\nissue-number=\n"
-expect NightlyReport.summary(passing, { action: "none", issue: Absent }) == "Release 0.4.1 on nightly nightly-2026-10-12-0a1b2c3: success; tracking issue absent; action none"
-expect NightlyReport.summary(failing, { action: "opened", issue: Number(3) }) == "Release 0.4.1 on nightly nightly-2026-10-12-0a1b2c3: failure; tracking issue #3; action opened"
+expect CompatibilityReport.outputs({ action: "opened", issue: Number(1) }) == "action=opened\nissue-number=1\n"
+expect CompatibilityReport.outputs({ action: "commented", issue: Number(7) }) == "action=commented\nissue-number=7\n" and CompatibilityReport.outputs({ action: "closed", issue: Number(7) }) == "action=closed\nissue-number=7\n"
+expect CompatibilityReport.outputs({ action: "none", issue: Absent }) == "action=none\nissue-number=\n"
+expect CompatibilityReport.summary(passing, { action: "none", issue: Absent }) == "Release 0.4.1 on Roc nightly-2026-10-12-0a1b2c3: success; tracking issue absent; action none"
+expect CompatibilityReport.summary(failing, { action: "opened", issue: Number(3) }) == "Release 0.4.1 on Roc nightly-2026-10-12-0a1b2c3: failure; tracking issue #3; action opened"
 
 # Requests
 
 json = "application/vnd.github+json"
 
 # The listing asks only for open issues, oldest first, one page at a time, and sends no body.
-expect NightlyReport.call(failing, ListOpen(3)) == { method: "GET", path: "repos/octo/package/issues?state=open&sort=created&direction=asc&per_page=100&page=3", version: "2022-11-28", accept: json, jq: issue_fields, send: Nothing }
-expect GitHub.stdin(NightlyReport.call(failing, ListOpen(1))) == [] and !GitHub.args(NightlyReport.call(failing, ListOpen(1))).contains("--input")
+expect CompatibilityReport.call(failing, ListOpen(3)) == { method: "GET", path: "repos/octo/package/issues?state=open&sort=created&direction=asc&per_page=100&page=3", version: "2022-11-28", accept: json, jq: issue_fields, send: Nothing }
+expect GitHub.stdin(CompatibilityReport.call(failing, ListOpen(1))) == [] and !GitHub.args(CompatibilityReport.call(failing, ListOpen(1))).contains("--input")
 expect issue_fields == "[.[] | {number, title, state, author: (.user.type? // \"\"), pull: has(\"pull_request\")}]"
 
 # Each write names its method and its one resource, and carries its text as a JSON body.
-expect NightlyReport.call(failing, Comment(7, "a \"b\"\nc")) == { method: "POST", path: "repos/octo/package/issues/7/comments", version: "2022-11-28", accept: json, jq: "{id}", send: Json("{\"body\":\"a \\\"b\\\"\\nc\"}") }
-expect NightlyReport.call(passing, Close(7)) == { method: "PATCH", path: "repos/octo/package/issues/7", version: "2022-11-28", accept: json, jq: "{number}", send: Json("{\"state\":\"closed\",\"state_reason\":\"completed\"}") }
-expect NightlyReport.call(failing, Open(title, "text")) == { method: "POST", path: "repos/octo/package/issues", version: "2022-11-28", accept: json, jq: "{number}", send: Json("{\"body\":\"text\",\"title\":\"The latest release fails on the latest Roc nightly\"}") }
+expect CompatibilityReport.call(failing, Comment(7, "a \"b\"\nc")) == { method: "POST", path: "repos/octo/package/issues/7/comments", version: "2022-11-28", accept: json, jq: "{id}", send: Json("{\"body\":\"a \\\"b\\\"\\nc\"}") }
+expect CompatibilityReport.call(passing, Close(7)) == { method: "PATCH", path: "repos/octo/package/issues/7", version: "2022-11-28", accept: json, jq: "{number}", send: Json("{\"state\":\"closed\",\"state_reason\":\"completed\"}") }
+expect CompatibilityReport.call(failing, Open(title, "text")) == { method: "POST", path: "repos/octo/package/issues", version: "2022-11-28", accept: json, jq: "{number}", send: Json("{\"body\":\"text\",\"title\":\"The latest release fails on the latest Roc version\"}") }
 
 # The token is in no argument and no body of any request.
-expect [ListOpen(1), Comment(7, "x"), Close(7), Open(title, "x")].all(|request| !Str.inspect(GitHub.args(NightlyReport.call(failing, request))).contains("ghs_secret") and !Str.inspect(GitHub.stdin(NightlyReport.call(failing, request))).contains("ghs_secret"))
+expect [ListOpen(1), Comment(7, "x"), Close(7), Open(title, "x")].all(|request| !Str.inspect(GitHub.args(CompatibilityReport.call(failing, request))).contains("ghs_secret") and !Str.inspect(GitHub.stdin(CompatibilityReport.call(failing, request))).contains("ghs_secret"))
 
 # Answers
 
@@ -673,16 +673,16 @@ printed = |stdout| { succeeded: Bool.True, stdout, stderr: "" }
 refused : GitHub.Output
 refused = { succeeded: Bool.False, stdout: "{\"message\":\"Resource not accessible by integration\",\"status\":\"403\"}", stderr: "gh: Resource not accessible by integration (HTTP 403)" }
 
-expect NightlyReport.reply(failing, ListOpen(1), printed("[]")) == Issues([])
-expect NightlyReport.reply(failing, ListOpen(1), printed("[{\"author\":\"Bot\",\"number\":7,\"pull\":false,\"state\":\"open\",\"title\":\"A \\\"quoted\\\" title\"},{\"author\":\"\",\"number\":8,\"pull\":true,\"state\":\"open\",\"title\":\"\"}]")) == Issues([{ number: 7, title: "A \"quoted\" title", state: "open", author: "Bot", pull: Bool.False }, { number: 8, title: "", state: "open", author: "", pull: Bool.True }])
+expect CompatibilityReport.reply(failing, ListOpen(1), printed("[]")) == Issues([])
+expect CompatibilityReport.reply(failing, ListOpen(1), printed("[{\"author\":\"Bot\",\"number\":7,\"pull\":false,\"state\":\"open\",\"title\":\"A \\\"quoted\\\" title\"},{\"author\":\"\",\"number\":8,\"pull\":true,\"state\":\"open\",\"title\":\"\"}]")) == Issues([{ number: 7, title: "A \"quoted\" title", state: "open", author: "Bot", pull: Bool.False }, { number: 8, title: "", state: "open", author: "", pull: Bool.True }])
 # Anything other than a list of issue records is an error, including one record that is malformed.
-expect ["{\"message\":\"Not Found\"}", "", "<html>", "[null]", "[\"issue\"]", "[{\"title\":\"t\",\"state\":\"open\",\"author\":\"Bot\",\"pull\":false}]", "[{\"number\":\"7\",\"title\":\"t\",\"state\":\"open\",\"author\":\"Bot\",\"pull\":false}]", "[{\"number\":true,\"title\":\"t\",\"state\":\"open\",\"author\":\"Bot\",\"pull\":false}]"].all(|stdout| NightlyReport.reply(failing, ListOpen(1), printed(stdout)) == Failed("GitHub returned something other than a list of issues"))
-expect NightlyReport.reply(failing, Open(title, "x"), printed("{\"number\":5}")) == Opened(5)
+expect ["{\"message\":\"Not Found\"}", "", "<html>", "[null]", "[\"issue\"]", "[{\"title\":\"t\",\"state\":\"open\",\"author\":\"Bot\",\"pull\":false}]", "[{\"number\":\"7\",\"title\":\"t\",\"state\":\"open\",\"author\":\"Bot\",\"pull\":false}]", "[{\"number\":true,\"title\":\"t\",\"state\":\"open\",\"author\":\"Bot\",\"pull\":false}]"].all(|stdout| CompatibilityReport.reply(failing, ListOpen(1), printed(stdout)) == Failed("GitHub returned something other than a list of issues"))
+expect CompatibilityReport.reply(failing, Open(title, "x"), printed("{\"number\":5}")) == Opened(5)
 # A creation that returns no number is an error.
-expect ["{\"message\":\"created?\"}", "{\"number\":null}", ""].all(|stdout| NightlyReport.reply(failing, Open(title, "x"), printed(stdout)) == Failed("GitHub did not return the number of the issue it created"))
-expect NightlyReport.reply(failing, Comment(7, "x"), printed("{\"id\":1}")) == Accepted and NightlyReport.reply(passing, Close(7), printed("{\"number\":7}")) == Accepted
+expect ["{\"message\":\"created?\"}", "{\"number\":null}", ""].all(|stdout| CompatibilityReport.reply(failing, Open(title, "x"), printed(stdout)) == Failed("GitHub did not return the number of the issue it created"))
+expect CompatibilityReport.reply(failing, Comment(7, "x"), printed("{\"id\":1}")) == Accepted and CompatibilityReport.reply(passing, Close(7), printed("{\"number\":7}")) == Accepted
 # An HTTP error names the call and the status, without the query.
-expect NightlyReport.reply(failing, Comment(7, "x"), refused) == Failed("GitHub answered POST repos/octo/package/issues/7/comments with HTTP 403: Resource not accessible by integration")
-expect NightlyReport.reply(failing, ListOpen(2), refused) == Failed("GitHub answered GET repos/octo/package/issues with HTTP 403: Resource not accessible by integration")
-expect NightlyReport.reply(failing, ListOpen(1), { succeeded: Bool.False, stdout: "{\"message\":\"Not Found\",\"status\":\"404\"}", stderr: "gh: Not Found (HTTP 404)" }) == Failed("GitHub answered GET repos/octo/package/issues with HTTP 404")
-expect NightlyReport.reply(failing, ListOpen(1), { succeeded: Bool.False, stdout: "", stderr: "error connecting to api.github.com" }) == Failed("GET repos/octo/package/issues failed: error connecting to api.github.com")
+expect CompatibilityReport.reply(failing, Comment(7, "x"), refused) == Failed("GitHub answered POST repos/octo/package/issues/7/comments with HTTP 403: Resource not accessible by integration")
+expect CompatibilityReport.reply(failing, ListOpen(2), refused) == Failed("GitHub answered GET repos/octo/package/issues with HTTP 403: Resource not accessible by integration")
+expect CompatibilityReport.reply(failing, ListOpen(1), { succeeded: Bool.False, stdout: "{\"message\":\"Not Found\",\"status\":\"404\"}", stderr: "gh: Not Found (HTTP 404)" }) == Failed("GitHub answered GET repos/octo/package/issues with HTTP 404")
+expect CompatibilityReport.reply(failing, ListOpen(1), { succeeded: Bool.False, stdout: "", stderr: "error connecting to api.github.com" }) == Failed("GET repos/octo/package/issues failed: error connecting to api.github.com")

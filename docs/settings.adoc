@@ -12,8 +12,8 @@ a check name no job emits. Check effective settings and test the gate live: the
 read-only `check-settings` task flags missing or unreadable fields as unknown
 and prints mismatches, while a real pull request with a failing check confirms
 merges stay blocked. Inspect `release` and `github-pages` environment rules
-separately. A clean API report confirms configuration only; it cannot prove a
-security contact is monitored, a reviewer inspected a PR or a required check
+separately. The report covers configuration only, so check for yourself that the
+security contact is monitored, reviewers inspect PRs and each required check
 tests the right behavior.
 
 == Actions
@@ -45,7 +45,7 @@ matches both a check run and a commit status, GitHub requires both to pass.
 Platform repositories that publish linker inputs must allow merge commits,
 because the publisher binds its evidence to exact commit SHAs that squashing
 would replace; see
-xref:platforms.adoc#preserve-reviewed-history-and-authority[Preserve reviewed history and authority].
+xref:platforms.adoc#preserve-reviewed-history-and-authority[Keep attested commits and separate permissions].
 
 == Releases
 

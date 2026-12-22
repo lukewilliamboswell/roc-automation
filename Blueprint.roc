@@ -2,14 +2,14 @@
 #
 #     blueprint run check                           # what CI checks of the Roc scripts
 #     blueprint run check-settings -- owner/name    # compare a repository's settings with the manual
-#     blueprint run nightly-report                  # what actions/nightly-report runs
+#     blueprint run compatibility-report            # what actions/compatibility-report runs
 #     blueprint run publish-release                 # what actions/publish-release runs
 #     blueprint shell                               # the environment, to run scripts/*.roc directly
 #     blueprint update                              # refresh Blueprint.lock
 #
 # `roc-stable` is the release named below; it runs the scripts under scripts/.
 # Nothing here provides a bare `roc`.
-app [config] { pf: platform "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.15.0/5giAmGTfXJEHeG1gewGLv1fCGsF8cWowLJLkk7qij9di.tar.zst" }
+app [config] { pf: platform "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/AaHvGQD7YiPWwCoFP2yodtMvyXCX7paXPngb6gCFCtG3.tar.zst" }
 
 import pf.Recipes
 
@@ -43,7 +43,7 @@ config = [
 	# The two shared actions that are Roc scripts. Each action runs its task
 	# from its own checkout of this repository, with its inputs in the
 	# environment, and Blueprint.lock fixes everything the task starts.
-	Task("nightly-report", [Use("dev"), Run(["scripts/nightly_report.roc"])]),
+	Task("compatibility-report", [Use("dev"), Run(["scripts/compatibility_report.roc"])]),
 	Task("publish-release", [Use("dev"), Run(["scripts/publish_release.roc"])]),
 	# The scripts as static Linux executables, one for each runner architecture,
 	# in dist/. A release of these is what the shared actions download, so that a

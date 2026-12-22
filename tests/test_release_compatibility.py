@@ -56,6 +56,8 @@ if any('/releases/assets/' in a for a in args):
     sys.stdout.buffer.write(Path(os.environ['FAKE_ARCHIVE']).read_bytes())
 elif any('roc-lang/nightlies/releases/latest' in a for a in args):
     print(os.environ['FAKE_NIGHTLY'])
+elif any('roc-lang/roc/releases/latest' in a for a in args):
+    print('0.1.0')
 else:
     print(Path(os.environ['FAKE_RELEASES']).read_text())
 """)
@@ -113,7 +115,7 @@ else:
             "FAKE_NIGHTLY": self.nightly, "GH_TOKEN": "read-only-test-token",
             "GITHUB_TOKEN": "read-only-test-token", "GITHUB_REPOSITORY": "o/pkg",
             "GITHUB_WORKSPACE": str(self.root), "GITHUB_RUN_ID": "10", "GITHUB_RUN_ATTEMPT": "1",
-            "RA_NIGHTLY": "", "RA_RELEASE": "", "RA_PACKAGE": "pkg",
+            "RA_ROC_VERSION": "", "RA_RELEASE": "", "RA_PACKAGE": "pkg",
             "RA_RUNNERS": '["ubuntu-24.04"]', "RA_RUNNER": "ubuntu-24.04",
             "FAKE_PYTHON": sys.executable, "FAKE_EXAMPLE_SOURCE": str(ROOT / "tests/fixtures/compatibility_example.py"), "FAKE_LAUNCHER": str(self.launcher or ""),
             "RA_PYTHON": sys.executable, "RA_ARCHIVE_HELPER": str(ARCHIVE_HELPER),
@@ -124,7 +126,7 @@ else:
         self.env["RA_ENVIRONMENT"] = "[]"
         self.selection = self.root / "selection.json"
         self.selection.write_text(json.dumps(dict(schema_version=1, repository="o/pkg",
-            nightly=self.nightly, release="1.0.0", release_id=1, asset=self.asset(), runners=[self.env["RA_RUNNER"]])))
+            compiler=self.nightly, release="1.0.0", release_id=1, asset=self.asset(), runners=[self.env["RA_RUNNER"]])))
         self.env["RA_SELECTION"] = str(self.selection)
 
     def write_program(self, name, source):
@@ -557,6 +559,33 @@ else:
         self.assertEqual(ran.returncode, 0, ran.stderr)
         self.assertEqual(json.loads((directory / "selection.json").read_text())["asset"], self.asset())
         self.assertIn("ready=true", outputs)
+
+    def test_versioned_release_is_the_default_and_a_nightly_needs_a_request(self):
+        for requested, expected in (("", "0.1.0"), ("latest-nightly", self.nightly),
+                                    ("0.1.0", "0.1.0"), (self.nightly, self.nightly)):
+            with self.subTest(requested=requested):
+                ran, directory, outputs = self.run_phase("select", RA_ROC_VERSION=requested)
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                self.assertEqual(json.loads((directory / "selection.json").read_text())["compiler"], expected)
+                self.assertIn(f"roc-version={expected}\n", outputs)
+        for requested in ("latest", "v0.1.0", "0.1", "main"):
+            with self.subTest(requested=requested):
+                ran, _, outputs = self.run_phase("select", RA_ROC_VERSION=requested)
+                self.assertNotEqual(ran.returncode, 0)
+                self.assertNotIn("ready=true", outputs)
+
+    def test_versioned_compiler_must_match_the_selection_exactly(self):
+        selected = json.loads(self.selection.read_text())
+        selected["compiler"] = "0.1.0"
+        self.selection.write_text(json.dumps(selected))
+        ran, directory, _ = self.run_phase("test", FAKE_NIGHTLY="0.1.0")
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertEqual(json.loads((directory / "result.json").read_text())["compiler"], "0.1.0")
+        for installed in ("0.1.0-rc1", "10.1.0", self.nightly):
+            with self.subTest(installed=installed):
+                ran, directory, _ = self.run_phase("test", FAKE_NIGHTLY=installed)
+                self.assertNotEqual(ran.returncode, 0)
+                self.assertIn("compiler identity", json.loads((directory / "result.json").read_text())["detail"])
 
     def test_absent_final_release_fails_without_ready_output(self):
         self.releases.write_text("[]")

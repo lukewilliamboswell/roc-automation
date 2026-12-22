@@ -39,6 +39,7 @@ repository_policy = {
     rules: [
         { id: "project/compiler", kind: CompilerPin, include: ["scripts/**"], value: tooling.compiler },
         { id: "project/no_internal_imports", kind: ForbiddenImport, include: ["package/core/**"], name: "support/Internal" },
+        { id: "project/no_crash", kind: NoCrash, include: ["package/**"] },
         { id: "prose/worth_noting", kind: Phrase, include: ["docs/**"], channels: [Prose], phrase: "it is worth noting" },
     ],
     overrides: [
@@ -262,6 +263,13 @@ alternate relative spellings remain distinct.
 ignoring trivia and checking the original path behind aliases. It inspects
 direct import syntax without resolving reexports, bindings, indirect calls or a
 whole-program dependency graph.
+
+`NoCrash` reports every `crash` expression in the selected Roc files, including
+those in private helpers, inline tests and string interpolation. A package can
+then return typed errors and leave the failure policy to its application.
+Comments, literal text and names such as `crash_count` do not match. The rule
+reads each file's syntax: it does not detect a crash inside an imported
+dependency, or other runtime failures such as arithmetic overflow.
 
 `PublicDocs` checks explicit module exposures and filename-based nominal
 modules, including nested public associated definitions, requiring nonempty

@@ -5,8 +5,8 @@ name: Release a Roc package
 # publishes them once from a job that runs no code from the package. A pull
 # request runs the same build and tests under a version that is never published.
 #
-# The package compiler is the latest Roc nightly, resolved once here, so that a
-# release is tested with what its users will install. The utility that fixes
+# The package compiler is the latest versioned Roc release, resolved once here,
+# so that a release is tested with what its users will install. The utility that fixes
 # the order, names and checks between the compiler's commands is built from
 # this workflow's own commit, so a caller pins exactly one revision.
 #
@@ -21,8 +21,8 @@ on:
         description: Version to publish, such as 0.14.0 or 0.14.0-rc1; empty builds and tests under 0.0.1-dryrun and publishes nothing
         type: string
         default: ''
-      nightly-tag:
-        description: Exact Roc nightly for a diagnostic run; empty resolves the latest
+      roc-version:
+        description: Roc compiler; empty resolves the latest versioned release, latest-nightly the latest nightly, and an exact version or nightly tag selects that compiler
         type: string
         default: ''
       build-timeout-minutes:
@@ -77,9 +77,9 @@ on:
       version:
         description: The version built and tested, 0.0.1-dryrun for a dry run
         value: ${{ jobs.build.outputs.version }}
-      nightly:
-        description: The Roc nightly the release was built and tested with
-        value: ${{ jobs.build.outputs.nightly }}
+      roc-version:
+        description: The Roc release version or nightly tag the release was built and tested with
+        value: ${{ jobs.build.outputs.roc-version }}
 
 permissions: {}
 
@@ -136,7 +136,7 @@ jobs:
       prerelease: ${{ steps.request.outputs.prerelease }}
       build-attempt: ${{ steps.request.outputs.run-attempt }}
       test-runners: ${{ needs.plan.outputs.test-runners }}
-      nightly: ${{ steps.nightly.outputs.tag }}
+      roc-version: ${{ steps.roc-version.outputs.tag }}
       assets: ${{ steps.assets.outputs.list }}
       sbom-subjects: ${{ steps.build.outputs.bundles }}
       sbom-attempt: ${{ steps.sbom.outputs.run-attempt }}
@@ -180,28 +180,28 @@ jobs:
           path: .roc-automation
           persist-credentials: false
 
-      - id: nightly
+      - id: roc-version
         name: Resolve the package compiler
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUESTED: ${{ inputs.nightly-tag }}
+          REQUESTED: ${{ inputs.roc-version }}
         run: |
           set -euo pipefail
-          if [ -n "$REQUESTED" ]; then
-            tag="$REQUESTED"
-          else
-            tag="$(gh api repos/roc-lang/nightlies/releases/latest --jq .tag_name)"
-          fi
-          if [[ ! "$tag" =~ ^nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{7,40}$ ]]; then
-            echo "::error::$tag is not a Roc nightly tag"
+          case "$REQUESTED" in
+            '') tag="$(gh api repos/roc-lang/roc/releases/latest --jq .tag_name)" ;;
+            latest-nightly) tag="$(gh api repos/roc-lang/nightlies/releases/latest --jq .tag_name)" ;;
+            *) tag="$REQUESTED" ;;
+          esac
+          if [[ ! "$tag" =~ ^(nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{7,40}|(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]]; then
+            echo "::error::$tag is not a Roc release version or nightly tag"
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Install the package compiler
-        uses: ./.roc-automation/actions/setup-roc-nightly
+        uses: ./.roc-automation/actions/setup-roc
         with:
-          nightly-tag: ${{ steps.nightly.outputs.tag }}
+          version: ${{ steps.roc-version.outputs.tag }}
 
       - id: tool
         name: Select Blueprint or Kai
@@ -436,9 +436,9 @@ jobs:
           persist-credentials: false
 
       - name: Install the package compiler this run resolved
-        uses: ./.roc-automation/actions/setup-roc-nightly
+        uses: ./.roc-automation/actions/setup-roc
         with:
-          nightly-tag: ${{ needs.build.outputs.nightly }}
+          version: ${{ needs.build.outputs.roc-version }}
 
       - id: tool
         name: Select Blueprint or Kai

@@ -43,7 +43,7 @@ def is_package_download_failure(stderr: str) -> bool:
 def is_expected_tooling_dir(tooling: Path, installs: Path) -> bool:
     return (
         tooling.parent.parent == installs
-        and tooling.parent.name.startswith("roc-nightly-")
+        and tooling.parent.name.startswith("setup-roc-")
         and (tooling.name.startswith("roc_nightly-") or bool(_RELEASE_TOOLING_DIR.fullmatch(tooling.name)))
     )
 
@@ -114,7 +114,7 @@ def main(*, runner=None, sleep=time.sleep, stdout=None, stderr=None):
     command = [compiler, "build", str(action / "../../scripts/release_compatibility.roc"),
                "--output=" + str(executable)]
     build_runner(command, runner=runner, sleep=sleep, stdout=stdout, stderr=stderr)
-    # Move the installation setup-roc-nightly made aside, so no later step
+    # Move the installation setup-roc made aside, so no later step
     # running the package's code can resolve `roc` to the tooling compiler.
     tooling = Path(compiler).resolve().parent
     installs = Path(os.environ["RUNNER_TEMP"]).resolve()

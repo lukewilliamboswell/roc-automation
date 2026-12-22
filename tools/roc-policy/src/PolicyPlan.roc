@@ -363,6 +363,7 @@ decode_rules = |v, origin| {
 			Tag("Spelling") => Spelling
 			Tag("Phrase") => Phrase
 			Tag("PublicDocs") => PublicDocs
+			Tag("NoCrash") => NoCrash
 			_ => return Err("unknown rule kind")
 		}
 		required_options = match kind {
@@ -395,7 +396,7 @@ apply_fields = |rule, changes, operations| {
 		Dependency => ["name", "value"]
 		CompilerPin => ["value"]
 		ForbiddenImport => ["name"]
-		NoCompilerPin | PublicDocs => []
+		NoCompilerPin | PublicDocs | NoCrash => []
 		Spelling => ["channels", "accepted_words", "accepted_identifiers", "corrections"]
 		Phrase => ["channels", "phrase", "replacement"]
 	}

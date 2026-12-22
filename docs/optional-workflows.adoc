@@ -123,7 +123,7 @@ jobs. A separate job or runner alone does not keep expensive work out of PR CI.
 Campaign jobs have `contents: read`, disable persisted checkout credentials and
 run no publishing or pin-update controller.
 
-Resolve the latest Roc nightly once and record its exact tag and `roc version`,
+Resolve the compiler once and record its exact tag and `roc version`,
 the tested source commit, platform release/digest, target, arguments and duration
 in the report. Define whether a budget applies per target or to the complete
 campaign; ten minutes per target across dozens of targets is not a ten-minute
@@ -157,14 +157,14 @@ That keeps targets building between campaigns. Sustained searches and their
 
 roc-fuzz's builtin targets exercise compiler-provided operations such as list
 sorting, strings and dictionaries. Run a bounded daily campaign against the
-latest Roc nightly, for example a ten-minute total search budget distributed
+latest versioned Roc release, for example a ten-minute total search budget distributed
 across the selected targets. New nightlies can change these operations without
 any change to roc-fuzz, so a daily campaign can find upstream regressions that
 PR smoke runs and published examples do not expose.
 
 Keep this as `fuzz.yml`, with its own status and failure artifacts. It tests
 the selected builtin targets and search configuration, while
-xref:nightly-compatibility.adoc#shared-published-release-compatibility[shared nightly compatibility]
+xref:release-compatibility.adoc#shared-published-release-compatibility[shared release compatibility]
 tests the immutable published product examples. Neither result substitutes for
 the other. Investigate a failure, minimize and preserve its reproducer, and
 report an upstream issue when the evidence points to Roc. Compiler-pin changes

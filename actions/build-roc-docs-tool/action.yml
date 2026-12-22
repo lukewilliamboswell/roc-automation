@@ -32,9 +32,9 @@ runs:
         key: roc-docs-speed-${{ steps.target.outputs.system }}-0.1.0-${{ hashFiles('tools/roc-docs/**/*.roc', 'tools/roc-docs/*.css', 'tools/roc-docs/*.js', 'tools/roc-docs/vendor/**') }}
     - id: roc
       if: steps.cache.outputs.cache-hit != 'true'
-      uses: $/actions/setup-roc-nightly
+      uses: $/actions/setup-roc
       with:
-        nightly-tag: 0.1.0
+        version: 0.1.0
     - if: steps.cache.outputs.cache-hit != 'true'
       name: Build the optimized native renderer once
       shell: bash

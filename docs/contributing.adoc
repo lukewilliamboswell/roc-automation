@@ -11,6 +11,37 @@ you tested it. Report vulnerabilities privately as `SECURITY.md` describes.
 Commits must be signed, and every change lands on the default branch through a
 pull request.
 
+[#keep-no-legacy]
+== Keep no legacy
+
+roc-automation supports the current Blueprint and the latest versioned Roc
+release. Consumers pin a commit, so nothing here changes for them until they
+choose to upgrade. That makes compatibility layers unnecessary, and each one
+adds code to review and jobs to run.
+
+When you adopt a release, move every tool, example and test to it, and delete
+what served the old one in the same pull request. Do not add shims, aliases or
+branches for older versions. State what a consumer must change in the release
+notes.
+
+== Know which checks run
+
+`ci.yml`, CodeQL and the documentation build run on every pull request. The
+native suites in the other workflows run only when a pull request changes a file
+they use, as each workflow's `paths` filter lists. A weekly run of every suite
+catches changes in runners and downloads that no pull request shows. Start any
+workflow by hand to run it on a branch.
+
+When you change what a job uses, update its filter; `tests/test_ci_scope.py`
+fails if a filter misses a file. Never filter `ci.yml`: its jobs are required
+checks, and GitHub leaves a filtered required check pending.
+
+Test the current versions only. Add a matrix entry for a different operating
+system or processor, never for an older version.
+
+Combine related changes in one pull request. The default branch requires each
+pull request to be up to date, so every merge makes the others run again.
+
 == Change the manual
 
 Manual chapters live as AsciiDoc files under `docs/`. Follow
@@ -83,8 +114,8 @@ normative: any change to an action's behavior or permissions must preserve
 those boundaries and include regression tests. Controller implementation
 references live beside their source, separate from the consumer manual.
 
-`actions/nightly-report` and `actions/publish-release` wrap Roc scripts
-(`scripts/nightly_report.roc` and `scripts/publish_release.roc`) tested by
+`actions/compatibility-report` and `actions/publish-release` wrap Roc scripts
+(`scripts/compatibility_report.roc` and `scripts/publish_release.roc`) tested by
 `expect` suites under `blueprint run check`; see
 xref:contributing.adoc#change-an-action-that-is-a-roc-script[Change an action that is a Roc script].
 `actions/build-docs` runs the native renderer through a thin shell wrapper.
@@ -134,12 +165,12 @@ xref:settings.adoc#confirm-the-settings[Confirm the settings].
 [#change-an-action-that-is-a-roc-script]
 === Change an action that is a Roc script
 
-Because `scripts/nightly_report.roc` and `scripts/publish_release.roc` run with
+Because `scripts/compatibility_report.roc` and `scripts/publish_release.roc` run with
 write tokens, they must satisfy
 xref:security-model.adoc#what-the-jobs-with-write-access-run[What the jobs with write access run]
 plus the shared-action rules above.
 
-All decision logic lives in pure modules: `scripts/src/NightlyReport.roc`,
+All decision logic lives in pure modules: `scripts/src/CompatibilityReport.roc`,
 `scripts/src/PublishRelease.roc` and shared `gh` helpers in
 `scripts/src/GitHub.roc`. Each module validates inputs into a plan and steps
 through decisions one response at a time, naming either the next request or the
@@ -166,12 +197,12 @@ lists issues:
 ----
 GH_TOKEN="$(gh auth token)" GITHUB_REPOSITORY=<owner>/<name> \
   GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=1 GITHUB_OUTPUT=/tmp/outputs \
-  INPUT_OUTCOME=success INPUT_NIGHTLY_TAG=probe INPUT_RELEASE_TAG=0.0.0 \
-  INPUT_TITLE='nightly-report probe, never opened' \
-  blueprint run nightly-report
+  INPUT_OUTCOME=success INPUT_ROC_VERSION=probe INPUT_RELEASE_TAG=0.0.0 \
+  INPUT_TITLE='compatibility-report probe, never opened' \
+  blueprint run compatibility-report
 ----
 
-`ci.yml` runs `actions/nightly-report` with those same inputs in a job that
+`ci.yml` runs `actions/compatibility-report` with those same inputs in a job that
 holds only `issues: read`. Because no CI job holds write access to issues or
 releases, write transitions are verified by the offline `expect` tests.
 
@@ -207,7 +238,8 @@ exports `tools-<version>.provenance.jsonl` (checking Sigstore verification,
 exact subject digests, workflow, source SHA, run/attempt and hosted-runner
 policy), and passes those inert files to `actions/publish-release`.
 
-Pull requests run the build and native tests as a dry run (`0.0.1-dryrun`).
+Pull requests that change a tool, and a weekly run, perform the build and native
+tests as a dry run (`0.0.1-dryrun`).
 Before dispatching a real release, commit its notes at
 `docs/releases/tools-<version>.md`; remove that file once the published release
 owns the notes.

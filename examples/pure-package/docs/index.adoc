@@ -1,7 +1,7 @@
 = A Roc package
 
 This example renders its manual using a released native utility. Package checks
-use the latest nightly supplied by CI; the documentation renderer and fixed
+use the latest versioned Roc release supplied by CI; the documentation renderer and fixed
 repository tooling are separate locked programs.
 
 == Use the package

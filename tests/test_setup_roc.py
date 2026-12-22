@@ -1,4 +1,4 @@
-"""Admission, caching and wiring of actions/setup-roc-nightly."""
+"""Admission, caching and wiring of actions/setup-roc."""
 
 import hashlib
 import importlib.util
@@ -16,10 +16,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-ACTION = ROOT / "actions/setup-roc-nightly"
-spec = importlib.util.spec_from_file_location("setup_roc_nightly", ACTION / "setup_roc_nightly.py")
-nightly = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(nightly)
+ACTION = ROOT / "actions/setup-roc"
+spec = importlib.util.spec_from_file_location("setup_roc", ACTION / "setup_roc.py")
+setup_roc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(setup_roc)
 
 TAG = "nightly-2026-11-18-a520eed"
 TOP = "roc_nightly-linux_x86_64-2026-11-18-a520eed"
@@ -110,7 +110,7 @@ def release(content=GOOD, **changes):
 
 
 def selection_for(content=GOOD):
-    return nightly.select(release(content), "linux_x86_64", "tar.gz", TAG)
+    return setup_roc.select(release(content), "linux_x86_64", "tar.gz", TAG)
 
 
 def serving(content, calls=None):
@@ -132,50 +132,61 @@ class Selection(unittest.TestCase):
     def test_refuses_releases_that_are_not_published_and_immutable(self):
         for changes in ({"draft": True}, {"immutable": False}, {"immutable": None}, {"id": "1"}):
             with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "published immutable"):
-                nightly.select(release(**changes), "linux_x86_64", "tar.gz", TAG)
+                setup_roc.select(release(**changes), "linux_x86_64", "tar.gz", TAG)
 
     def test_refuses_another_tag_than_the_one_asked_for(self):
         with self.assertRaisesRegex(ValueError, "asked for"):
-            nightly.select(release(), "linux_x86_64", "tar.gz", "nightly-2026-11-17-0000000")
+            setup_roc.select(release(), "linux_x86_64", "tar.gz", "nightly-2026-11-17-0000000")
 
     def test_refuses_missing_or_ambiguous_assets(self):
         metadata = release()
         metadata["assets"].append(dict(metadata["assets"][1], id=5, name=TOP + "-copy.tar.gz"))
         with self.assertRaisesRegex(ValueError, "2 compiler assets"):
-            nightly.select(metadata, "linux_x86_64", "tar.gz", TAG)
+            setup_roc.select(metadata, "linux_x86_64", "tar.gz", TAG)
         with self.assertRaisesRegex(ValueError, "0 compiler assets"):
-            nightly.select(release(), "linux_arm64", "tar.gz", TAG)
+            setup_roc.select(release(), "linux_arm64", "tar.gz", TAG)
 
     def test_refuses_an_asset_without_a_sha256_digest(self):
         for digest in (None, "", "sha1:" + "0" * 40, "sha256:" + "A" * 64, "sha256:" + "0" * 63):
             with self.subTest(digest=digest), self.assertRaisesRegex(ValueError, "no SHA-256"):
-                nightly.select(release(asset_digest=digest), "linux_x86_64", "tar.gz", TAG)
+                setup_roc.select(release(asset_digest=digest), "linux_x86_64", "tar.gz", TAG)
 
     def test_refuses_an_asset_served_from_another_address(self):
         with self.assertRaisesRegex(ValueError, "is not served from"):
-            nightly.select(release(asset_browser_download_url="https://example.com/" + ASSET), "linux_x86_64", "tar.gz", TAG)
+            setup_roc.select(release(asset_browser_download_url="https://example.com/" + ASSET), "linux_x86_64", "tar.gz", TAG)
 
     def test_refuses_unbounded_or_malformed_sizes(self):
-        for size in (0, -1, "95010092", 1.5, nightly.MAX_ARCHIVE_BYTES + 1, True):
+        for size in (0, -1, "95010092", 1.5, setup_roc.MAX_ARCHIVE_BYTES + 1, True):
             with self.subTest(size=size), self.assertRaisesRegex(ValueError, "invalid compiler asset"):
-                nightly.select(release(asset_size=size), "linux_x86_64", "tar.gz", TAG)
+                setup_roc.select(release(asset_size=size), "linux_x86_64", "tar.gz", TAG)
 
     def test_refuses_malformed_tags_before_asking(self):
         for tag in ("latest", "nightly-../x", "nightly-a/b", "v0.1.0", "0.1", "01.0.0", "0.1.0/x", "0.1.0-..", "nightly-" + "a" * 130):
             with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "not a Roc nightly tag"):
-                nightly.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_NIGHTLY_TAG": tag},
+                setup_roc.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_VERSION": tag},
                                 request=lambda url, token: self.fail("asked GitHub"))
 
-    def test_asks_for_the_requested_tag_or_the_latest_with_the_token(self):
+    def test_asks_for_the_requested_tag_or_channel_with_the_token(self):
         asked = []
+        numbered = numbered_release("0.1.0", "linux_x86_64", "tar.gz")[0]
 
         def answer(url, token):
             asked.append((url, token))
-            return json.dumps(release()).encode()
+            return json.dumps(numbered if url.startswith(setup_roc.RELEASE_API) else release()).encode()
 
-        nightly.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_NIGHTLY_TAG": TAG, "INPUT_TOKEN": "t"}, answer)
-        nightly.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_NIGHTLY_TAG": ""}, answer)
-        self.assertEqual(asked, [(f"{nightly.API}/tags/{TAG}", "t"), (f"{nightly.API}/latest", "")])
+        setup_roc.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_VERSION": TAG, "INPUT_TOKEN": "t"}, answer)
+        default = setup_roc.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_VERSION": ""}, answer)
+        newest = setup_roc.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_VERSION": "latest-nightly"}, answer)
+        self.assertEqual(asked, [(f"{setup_roc.API}/tags/{TAG}", "t"), (f"{setup_roc.RELEASE_API}/latest", ""),
+                                 (f"{setup_roc.API}/latest", "")])
+        self.assertEqual((default["tag"], newest["tag"]), ("0.1.0", TAG))
+
+    def test_refuses_a_latest_answer_from_the_other_channel(self):
+        numbered = numbered_release("0.1.0", "linux_x86_64", "tar.gz")[0]
+        for requested, metadata in (("", release()), ("latest-nightly", numbered)):
+            with self.subTest(requested=requested), self.assertRaisesRegex(ValueError, "other release channel"):
+                setup_roc.resolve({"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_VERSION": requested},
+                                lambda url, token: json.dumps(metadata).encode())
 
     def test_selects_numbered_release_from_roc_lang_roc(self):
         for runner_os, runner_arch, platform, extension in (
@@ -191,24 +202,24 @@ class Selection(unittest.TestCase):
                     asked.append((request_url, token))
                     return json.dumps(metadata).encode()
 
-                selected = nightly.resolve(
-                    {"RUNNER_OS": runner_os, "RUNNER_ARCH": runner_arch, "INPUT_NIGHTLY_TAG": "0.1.0", "INPUT_TOKEN": "tok"},
+                selected = setup_roc.resolve(
+                    {"RUNNER_OS": runner_os, "RUNNER_ARCH": runner_arch, "INPUT_VERSION": "0.1.0", "INPUT_TOKEN": "tok"},
                     answer,
                 )
-                self.assertEqual(asked, [(f"{nightly.RELEASE_API}/tags/0.1.0", "tok")])
+                self.assertEqual(asked, [(f"{setup_roc.RELEASE_API}/tags/0.1.0", "tok")])
                 self.assertEqual(selected["tag"], "0.1.0")
                 self.assertEqual(selected["asset"], asset_name)
                 self.assertEqual(selected["directory"], top)
                 self.assertEqual(selected["url"], url)
                 self.assertEqual(selected["sha256"], hashlib.sha256(content).hexdigest())
                 # Reject a release asset pointing at the wrong repository.
-                bad_meta, *_ = numbered_release("0.1.0", platform, extension, asset_browser_download_url=f"{nightly.DOWNLOADS}/0.1.0/{asset_name}")
+                bad_meta, *_ = numbered_release("0.1.0", platform, extension, asset_browser_download_url=f"{setup_roc.DOWNLOADS}/0.1.0/{asset_name}")
                 with self.assertRaisesRegex(ValueError, "is not served from"):
-                    nightly.select(bad_meta, platform, extension, "0.1.0")
+                    setup_roc.select(bad_meta, platform, extension, "0.1.0")
 
     def test_unsupported_runner_is_refused(self):
-        with self.assertRaisesRegex(ValueError, "no Roc nightly is published"):
-            nightly.platform_for("Windows", "ARM64")
+        with self.assertRaisesRegex(ValueError, "no Roc compiler is published"):
+            setup_roc.platform_for("Windows", "ARM64")
 
 
 class Installation(unittest.TestCase):
@@ -221,7 +232,7 @@ class Installation(unittest.TestCase):
 
     def test_downloads_verifies_extracts_and_keeps_only_the_archive(self):
         calls = []
-        compiler, hit = nightly.install(selection_for(), self.installs, self.store, serving(GOOD, calls))
+        compiler, hit = setup_roc.install(selection_for(), self.installs, self.store, serving(GOOD, calls))
         self.assertFalse(hit)
         self.assertEqual(calls, [URL])
         self.assertEqual((compiler / "roc").read_bytes(), b"#!/bin/sh\necho roc\n")
@@ -232,8 +243,8 @@ class Installation(unittest.TestCase):
         self.assertEqual(list(compiler.parent.glob("*.tar.gz")), [])
 
     def test_verified_cached_archive_avoids_the_download(self):
-        nightly.install(selection_for(), self.installs, self.store, serving(GOOD))
-        compiler, hit = nightly.install(selection_for(), self.installs, self.store,
+        setup_roc.install(selection_for(), self.installs, self.store, serving(GOOD))
+        compiler, hit = setup_roc.install(selection_for(), self.installs, self.store,
                                         lambda *_: self.fail("downloaded despite a verified archive"))
         self.assertTrue(hit)
         self.assertTrue((compiler / "roc").is_file())
@@ -242,7 +253,7 @@ class Installation(unittest.TestCase):
         self.store.mkdir()
         (self.store / ASSET).write_bytes(GOOD[:-1] + bytes([GOOD[-1] ^ 1]))
         calls = []
-        compiler, hit = nightly.install(selection_for(), self.installs, self.store, serving(GOOD, calls))
+        compiler, hit = setup_roc.install(selection_for(), self.installs, self.store, serving(GOOD, calls))
         self.assertFalse(hit)
         self.assertEqual(calls, [URL])
         self.assertEqual((self.store / ASSET).read_bytes(), GOOD)
@@ -253,7 +264,7 @@ class Installation(unittest.TestCase):
         (self.root / "elsewhere").write_bytes(GOOD)
         (self.store / ASSET).symlink_to(self.root / "elsewhere")
         calls = []
-        _, hit = nightly.install(selection_for(), self.installs, self.store, serving(GOOD, calls))
+        _, hit = setup_roc.install(selection_for(), self.installs, self.store, serving(GOOD, calls))
         self.assertFalse(hit)
         self.assertEqual(calls, [URL])
 
@@ -261,12 +272,12 @@ class Installation(unittest.TestCase):
         other = tar_gz({TOP: None, f"{TOP}/roc": b"something else entirely"})
         selected = selection_for()
         with self.assertRaisesRegex(ValueError, "does not match"):
-            nightly.install(selected, self.installs, self.store, serving(other[: selected["size"]].ljust(selected["size"], b"\0")))
+            setup_roc.install(selected, self.installs, self.store, serving(other[: selected["size"]].ljust(selected["size"], b"\0")))
         self.assertEqual(list(self.installs.rglob("roc")), [])
         self.assertEqual(list(self.store.iterdir()), [])
 
     def test_without_a_store_nothing_is_kept(self):
-        compiler, hit = nightly.install(selection_for(), self.installs, None, serving(GOOD))
+        compiler, hit = setup_roc.install(selection_for(), self.installs, None, serving(GOOD))
         self.assertFalse(hit)
         self.assertTrue((compiler / "roc").is_file())
         self.assertFalse(self.store.exists())
@@ -278,13 +289,13 @@ class Installation(unittest.TestCase):
                         {TOP: None, f"{TOP}/roc": ("link", "/bin/sh")}):
             content = tar_gz(members)
             with self.subTest(members=list(members)), self.assertRaisesRegex(ValueError, "outside|not a relative path|neither a file"):
-                nightly.install(selection_for(content), self.installs, None, serving(content))
+                setup_roc.install(selection_for(content), self.installs, None, serving(content))
         self.assertFalse((self.root / "escape").exists())
 
     def test_refuses_an_archive_without_its_compiler(self):
         content = tar_gz({TOP: None, f"{TOP}/LICENSE": b"UPL"})
         with self.assertRaisesRegex(ValueError, "does not contain"):
-            nightly.install(selection_for(content), self.installs, None, serving(content))
+            setup_roc.install(selection_for(content), self.installs, None, serving(content))
 
     def test_windows_zip_is_checked_the_same_way(self):
         top = "roc_nightly-windows_x86_64-2026-11-18-a520eed"
@@ -300,16 +311,16 @@ class Installation(unittest.TestCase):
             with self.subTest(names=names):
                 if error:
                     with self.assertRaisesRegex(ValueError, error):
-                        nightly.install(selected, self.installs, None, serving(content))
+                        setup_roc.install(selected, self.installs, None, serving(content))
                 else:
-                    compiler, _ = nightly.install(selected, self.installs, None, serving(content))
+                    compiler, _ = setup_roc.install(selected, self.installs, None, serving(content))
                     self.assertEqual((compiler / "roc.exe").read_bytes(), b"MZ")
 
     def test_glue_paths_and_only_the_named_variables_are_exported(self):
         content = tar_gz({TOP: None, f"{TOP}/roc": b"x", f"{TOP}/glue": None, f"{TOP}/glue/ZigGlue.roc": b"",
                           f"{TOP}/glue/env": b"ROC_GLUE_PLATFORM_URL=https://example.com/p.tar.zst\nPATH=/evil\n"})
-        compiler, _ = nightly.install(selection_for(content), self.installs, None, serving(content))
-        self.assertEqual(nightly.glue_environment(compiler), {
+        compiler, _ = setup_roc.install(selection_for(content), self.installs, None, serving(content))
+        self.assertEqual(setup_roc.glue_environment(compiler), {
             "ROC_GLUE_DIR": str(compiler / "glue"), "ROC_ZIG_GLUE": str(compiler / "glue/ZigGlue.roc"),
             "ROC_GLUE_PLATFORM_URL": "https://example.com/p.tar.zst"})
 
@@ -321,9 +332,9 @@ class Installation(unittest.TestCase):
         ):
             with self.subTest(platform=platform):
                 metadata, content, top, _, url = numbered_release("0.1.0", platform, extension)
-                selected = nightly.select(metadata, platform, extension, "0.1.0")
+                selected = setup_roc.select(metadata, platform, extension, "0.1.0")
                 calls = []
-                compiler, hit = nightly.install(selected, self.installs, self.store, serving(content, calls))
+                compiler, hit = setup_roc.install(selected, self.installs, self.store, serving(content, calls))
                 self.assertFalse(hit)
                 self.assertEqual(calls, [url])
                 self.assertEqual(compiler.name, top)
@@ -341,7 +352,7 @@ class Installation(unittest.TestCase):
             (f"{TOP}/lib/console.roc", b""),
             (f"{TOP}/lib/com10.txt", b""),
         ])
-        compiler, _ = nightly.install(selection_for(tar_content), self.installs, None, serving(tar_content))
+        compiler, _ = setup_roc.install(selection_for(tar_content), self.installs, None, serving(tar_content))
         self.assertTrue((compiler / "roc").is_file())
         self.assertTrue((compiler / "lib/com10.txt").is_file())
 
@@ -354,15 +365,15 @@ class Installation(unittest.TestCase):
             (f"{win_top}/glue/RustGlue.roc", b"module []\n"),
         ])
         win_meta, *_ = numbered_release("0.1.0", "windows_x86_64", "zip", content=win_zip)
-        win_selected = nightly.select(win_meta, "windows_x86_64", "zip", "0.1.0")
-        win_compiler, _ = nightly.install(win_selected, self.installs, None, serving(win_zip))
+        win_selected = setup_roc.select(win_meta, "windows_x86_64", "zip", "0.1.0")
+        win_compiler, _ = setup_roc.install(win_selected, self.installs, None, serving(win_zip))
         self.assertEqual((win_compiler / "roc.exe").read_bytes(), b"MZ")
 
     def test_tar_inspection_stops_incrementally_at_member_limit_plus_one(self):
         entries = [(TOP, None), (f"{TOP}/roc", b"x")] + [(f"{TOP}/file-{i}", b"a") for i in range(10)]
         content = tar_gz_entries(entries)
         selected = selection_for(content)
-        real_open = nightly.tarfile.open
+        real_open = setup_roc.tarfile.open
         next_calls = 0
 
         class CountingTar:
@@ -391,16 +402,16 @@ class Installation(unittest.TestCase):
             return CountingTar(real_open(*args, **kwargs))
 
         limit = 4
-        with patch.object(nightly, "MAX_MEMBERS", limit), patch.object(nightly.tarfile, "open", side_effect=instrumented_open):
+        with patch.object(setup_roc, "MAX_MEMBERS", limit), patch.object(setup_roc.tarfile, "open", side_effect=instrumented_open):
             with self.assertRaisesRegex(ValueError, "too many members"):
-                nightly.install(selected, self.installs, None, serving(content))
+                setup_roc.install(selected, self.installs, None, serving(content))
         self.assertEqual(next_calls, limit + 1)
         self.assertEqual(list(self.installs.iterdir()), [])
 
     def test_tar_and_zip_refuse_tiny_expansion_limit_before_extraction(self):
         tar_entries = [(TOP, None), (f"{TOP}/roc", b"123456"), (f"{TOP}/overflow", b"123456"), (f"{TOP}/unread", b"1")]
         tar_content = tar_gz_entries(tar_entries)
-        real_open = nightly.tarfile.open
+        real_open = setup_roc.tarfile.open
         next_calls = 0
 
         class CountingTar:
@@ -422,10 +433,10 @@ class Installation(unittest.TestCase):
             def extractall(self, *args, **kwargs):
                 raise AssertionError("extractall() must not run past expansion limit")
 
-        with patch.object(nightly, "MAX_EXTRACTED_BYTES", 10), \
-                patch.object(nightly.tarfile, "open", side_effect=lambda *a, **k: CountingTar(real_open(*a, **k))):
+        with patch.object(setup_roc, "MAX_EXTRACTED_BYTES", 10), \
+                patch.object(setup_roc.tarfile, "open", side_effect=lambda *a, **k: CountingTar(real_open(*a, **k))):
             with self.assertRaisesRegex(ValueError, "extraction limit"):
-                nightly.install(selection_for(tar_content), self.installs, None, serving(tar_content))
+                setup_roc.install(selection_for(tar_content), self.installs, None, serving(tar_content))
         # Stops on member 3 (TOP/overflow), never reading member 4 (TOP/unread).
         self.assertEqual(next_calls, 3)
         self.assertEqual(list(self.installs.iterdir()), [])
@@ -434,9 +445,9 @@ class Installation(unittest.TestCase):
         win_zip = zip_entries([(f"{win_top}/roc.exe", b"123456"), (f"{win_top}/overflow", b"123456")])
         win_selected = {"tag": TAG, "asset": win_top + ".zip", "size": len(win_zip), "directory": win_top,
                         "extension": "zip", "sha256": hashlib.sha256(win_zip).hexdigest(), "url": URL}
-        with patch.object(nightly, "MAX_EXTRACTED_BYTES", 10):
+        with patch.object(setup_roc, "MAX_EXTRACTED_BYTES", 10):
             with self.assertRaisesRegex(ValueError, "extraction limit"):
-                nightly.install(win_selected, self.installs, None, serving(win_zip))
+                setup_roc.install(win_selected, self.installs, None, serving(win_zip))
         self.assertEqual(list(self.installs.iterdir()), [])
 
     def _assert_rejected_in_tar_and_zip(self, cases, pattern):
@@ -445,7 +456,7 @@ class Installation(unittest.TestCase):
             tar_content = tar_gz_entries(builder(TOP, "roc"))
             with self.subTest(kind="tar", case=label):
                 with self.assertRaisesRegex(ValueError, pattern):
-                    nightly.install(selection_for(tar_content), self.installs, None, serving(tar_content))
+                    setup_roc.install(selection_for(tar_content), self.installs, None, serving(tar_content))
                 self.assertEqual(list(self.installs.iterdir()), [])
 
             zip_content = zip_entries(builder(win_top, "roc.exe"))
@@ -453,7 +464,7 @@ class Installation(unittest.TestCase):
                             "extension": "zip", "sha256": hashlib.sha256(zip_content).hexdigest(), "url": URL}
             with self.subTest(kind="zip", case=label):
                 with self.assertRaisesRegex(ValueError, pattern):
-                    nightly.install(win_selected, self.installs, None, serving(zip_content))
+                    setup_roc.install(win_selected, self.installs, None, serving(zip_content))
                 self.assertEqual(list(self.installs.iterdir()), [])
 
     def test_tar_and_zip_refuse_duplicate_members_and_file_directory_collisions(self):
@@ -503,18 +514,18 @@ class Transport(unittest.TestCase):
             seen.append(dict(request.header_items()))
             return Response(b"x" * 11)
 
-        with tempfile.TemporaryDirectory() as temporary, patch.object(nightly.OPENER, "open", open_), \
+        with tempfile.TemporaryDirectory() as temporary, patch.object(setup_roc.OPENER, "open", open_), \
                 patch.dict(os.environ, {"GITHUB_TOKEN": "secret", "GH_TOKEN": "secret"}):
             destination = Path(temporary) / "archive"
-            nightly.fetch(URL, destination, 11)
+            setup_roc.fetch(URL, destination, 11)
             with self.assertRaisesRegex(ValueError, "more than the 10 bytes"):
-                nightly.fetch(URL, destination, 10)
+                setup_roc.fetch(URL, destination, 10)
         self.assertTrue(seen)
         for headers in seen:
             self.assertNotIn("Authorization", headers)
 
     def test_redirect_away_from_https_is_refused(self):
-        handler = nightly.HttpsOnly()
+        handler = setup_roc.HttpsOnly()
         with self.assertRaisesRegex(urllib.error.URLError, "away from HTTPS"):
             handler.redirect_request(None, None, 302, "Found", {}, "http://example.com/archive")
 
@@ -525,8 +536,8 @@ class Transport(unittest.TestCase):
             attempts.append(1)
             raise urllib.error.HTTPError(URL, 403, "Forbidden", {}, None)
 
-        with patch.object(nightly.time, "sleep"), self.assertRaisesRegex(ValueError, "HTTP 403 \\(1 attempt\\)"):
-            nightly.retrying(refused, "download")
+        with patch.object(setup_roc.time, "sleep"), self.assertRaisesRegex(ValueError, "HTTP 403 \\(1 attempt\\)"):
+            setup_roc.retrying(refused, "download")
         self.assertEqual(len(attempts), 1)
 
         def flaky():
@@ -536,8 +547,8 @@ class Transport(unittest.TestCase):
             return b"ok"
 
         attempts.clear()
-        with patch.object(nightly.time, "sleep"):
-            self.assertEqual(nightly.retrying(flaky, "download"), b"ok")
+        with patch.object(setup_roc.time, "sleep"):
+            self.assertEqual(setup_roc.retrying(flaky, "download"), b"ok")
         self.assertEqual(len(attempts), 3)
 
 
@@ -551,19 +562,19 @@ class Steps(unittest.TestCase):
             for path in files.values():
                 path.touch()
             env = {"RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "RUNNER_TEMP": str(root / "temp"),
-                   "XDG_CACHE_HOME": str(root / "cache"), "INPUT_NIGHTLY_TAG": TAG, "INPUT_CACHE": "true",
+                   "XDG_CACHE_HOME": str(root / "cache"), "INPUT_VERSION": TAG, "INPUT_CACHE": "true",
                    "GITHUB_OUTPUT": str(files["output"]), "GITHUB_PATH": str(files["path"]), "GITHUB_ENV": str(files["env"])}
             selected = dict(selection_for(), platform="linux_x86_64")
-            with patch.dict(os.environ, env, clear=True), patch.object(nightly, "resolve", lambda env: selected):
-                nightly.main(prepare=True)
+            with patch.dict(os.environ, env, clear=True), patch.object(setup_roc, "resolve", lambda env: selected):
+                setup_roc.main(prepare=True)
             prepared = dict(line.split("=", 1) for line in files["output"].read_text().splitlines())
             sha = hashlib.sha256(GOOD).hexdigest()
-            self.assertEqual(prepared["cache-key"], f"roc-nightly-v1-linux_x86_64-{sha}")
-            self.assertEqual(prepared["store"], str(root / "cache/roc-automation/roc-nightly/v1/sha256" / sha))
+            self.assertEqual(prepared["cache-key"], f"roc-v1-linux_x86_64-{sha}")
+            self.assertEqual(prepared["store"], str(root / "cache/roc-automation/roc/v1/sha256" / sha))
             install_env = env | {"GITHUB_OUTPUT": str(files["install-output"])} | {
                 "SELECTED_" + key.upper(): value for key, value in prepared.items() if key != "cache-key"}
-            with patch.dict(os.environ, install_env, clear=True), patch.object(nightly, "fetch", serving(GOOD)):
-                nightly.main(prepare=False)
+            with patch.dict(os.environ, install_env, clear=True), patch.object(setup_roc, "fetch", serving(GOOD)):
+                setup_roc.main(prepare=False)
             installed = dict(line.split("=", 1) for line in files["install-output"].read_text().splitlines())
             self.assertEqual(installed["cache-hit"], "false")
             self.assertEqual(files["path"].read_text(), installed["directory"] + "\n")
@@ -575,26 +586,26 @@ class Steps(unittest.TestCase):
         good = {"SELECTED_TAG": TAG, "SELECTED_PLATFORM": "linux_x86_64", "SELECTED_ASSET": ASSET,
                 "SELECTED_SIZE": str(len(GOOD)), "SELECTED_SHA256": sha, "SELECTED_URL": URL,
                 "SELECTED_DIRECTORY": TOP, "SELECTED_EXTENSION": "tar.gz", "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64"}
-        self.assertEqual(nightly.selection_from(good)["size"], len(GOOD))
+        self.assertEqual(setup_roc.selection_from(good)["size"], len(GOOD))
         for key, value in (("SELECTED_URL", "https://example.com/" + ASSET), ("SELECTED_SIZE", "-1"),
                            ("SELECTED_DIRECTORY", "../" + TOP), ("SELECTED_SHA256", "0" * 63),
                            ("SELECTED_PLATFORM", "linux_arm64"), ("SELECTED_TAG", "latest"),
-                           ("SELECTED_URL", f"{nightly.RELEASE_DOWNLOADS}/{TAG}/{ASSET}")):
+                           ("SELECTED_URL", f"{setup_roc.RELEASE_DOWNLOADS}/{TAG}/{ASSET}")):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                nightly.selection_from(good | {key: value})
+                setup_roc.selection_from(good | {key: value})
 
         rel_top = "roc-linux_x86_64-0.1.0"
         rel_asset = rel_top + ".tar.gz"
-        rel_url = f"{nightly.RELEASE_DOWNLOADS}/0.1.0/{rel_asset}"
+        rel_url = f"{setup_roc.RELEASE_DOWNLOADS}/0.1.0/{rel_asset}"
         rel_good = {"SELECTED_TAG": "0.1.0", "SELECTED_PLATFORM": "linux_x86_64", "SELECTED_ASSET": rel_asset,
                     "SELECTED_SIZE": str(len(GOOD)), "SELECTED_SHA256": sha, "SELECTED_URL": rel_url,
                     "SELECTED_DIRECTORY": rel_top, "SELECTED_EXTENSION": "tar.gz", "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64"}
-        self.assertEqual(nightly.selection_from(rel_good)["tag"], "0.1.0")
-        for key, value in (("SELECTED_URL", f"{nightly.DOWNLOADS}/0.1.0/{rel_asset}"),
+        self.assertEqual(setup_roc.selection_from(rel_good)["tag"], "0.1.0")
+        for key, value in (("SELECTED_URL", f"{setup_roc.DOWNLOADS}/0.1.0/{rel_asset}"),
                            ("SELECTED_ASSET", ASSET),
                            ("SELECTED_DIRECTORY", TOP)):
             with self.subTest(release_key=key), self.assertRaises(ValueError):
-                nightly.selection_from(rel_good | {key: value})
+                setup_roc.selection_from(rel_good | {key: value})
 
     def test_refused_archive_publishes_no_compiler_path_or_extracted_tree(self):
         bad = tar_gz_entries([(TOP, None), (f"{TOP}/roc", b"x"), (f"{TOP}/CON.txt", b"y")])
@@ -612,9 +623,9 @@ class Steps(unittest.TestCase):
                 "SELECTED_SIZE": str(len(bad)), "SELECTED_SHA256": sha, "SELECTED_URL": URL,
                 "SELECTED_DIRECTORY": TOP, "SELECTED_EXTENSION": "tar.gz",
             }
-            with patch.dict(os.environ, env, clear=True), patch.object(nightly, "fetch", serving(bad)), \
+            with patch.dict(os.environ, env, clear=True), patch.object(setup_roc, "fetch", serving(bad)), \
                     self.assertRaisesRegex(ValueError, "reserved Windows path component"):
-                nightly.main(prepare=False)
+                setup_roc.main(prepare=False)
             self.assertEqual(files["path"].read_text(), "")
             self.assertEqual(files["output"].read_text(), "")
             self.assertEqual(list((root / "temp").iterdir()), [])

@@ -54,7 +54,7 @@ class TransferredTests(unittest.TestCase):
         path = self.root / path
         path.write_text(json.dumps(value, sort_keys=True))
 
-    def make_candidate(self, blueprint="0.11.0", spdx_2_3=True):
+    def make_candidate(self, blueprint="0.16.0", spdx_2_3=True):
         for path in (self.root / "dist").iterdir():
             if path.is_file() or path.is_symlink():
                 path.unlink()
@@ -85,15 +85,12 @@ class TransferredTests(unittest.TestCase):
                 sidecars.append(self.entry(path + suffix, format=verifier.FORMATS[suffix]))
             subject = self.entry(path, target="source", version=self.version,
                                  url=f"https://github.com/owner/repo/releases/download/{self.version}/{name}", inventory_sha256=hashlib.sha256(name.encode()).hexdigest(), sidecars=sidecars)
-            if "manifest" in tool["features"]:
-                # bind's default manifest covers the two default renderings;
-                # the envelope also covers the separately requested SPDX 2.3.
-                self.write(path + ".sbom-manifest.json", {
-                    "profile": tool["profile"], "subject": {"filename": name, "version": self.version, "target": "source", "sha256": digest, "size": len(data)},
-                    "inventory_sha256": subject["inventory_sha256"],
-                    "context": {"namespace": namespace, "revision": "1", "created": created, "generator": tool["generator"]},
-                    "sidecars": [{"filename": entry["name"], "format": entry["format"].lower(), "sha256": entry["sha256"], "size": entry["size"]} for entry in sidecars[:2]]})
-                sidecars.append(self.entry(path + ".sbom-manifest.json", format="manifest"))
+            self.write(path + ".sbom-manifest.json", {
+                "profile": verifier.sbom_sidecars.DOCUMENT_PROFILE, "subject": {"filename": name, "version": self.version, "target": "source", "sha256": digest, "size": len(data)},
+                "inventory_sha256": subject["inventory_sha256"],
+                "context": {"namespace": namespace, "revision": "1", "created": created, "generator": tool["generator"]},
+                "sidecars": [{"filename": entry["name"], "format": entry["format"].lower(), "sha256": entry["sha256"], "size": entry["size"]} for entry in sidecars]})
+            sidecars.append(self.entry(path + ".sbom-manifest.json", format="manifest"))
             subjects.append(subject)
         self.envelope = {"format": "roc-automation-sbom-evidence-v1", "source": self.source.copy(), "producer": self.producer.copy(), "generator": generator, "subjects": subjects, "dependencies": [], "coverage": []}
         self.subjects = "\n".join(subject["path"] for subject in subjects)
@@ -110,12 +107,9 @@ class TransferredTests(unittest.TestCase):
     def verify(self, **extra):
         return verifier.verify(self.root, self.subjects, self.assets, self.source, self.producer, self.version, **extra)
 
-    def test_valid_existing_record_generations_need_no_candidate_program(self):
+    def test_a_valid_record_needs_no_candidate_program(self):
         with patch("subprocess.run", side_effect=AssertionError("no program may execute")):
-            for blueprint in ("0.7.0", "0.8.0", "0.11.0", "0.12.0"):
-                with self.subTest(blueprint=blueprint):
-                    self.make_candidate(blueprint)
-                    self.assertEqual(self.verify(), self.envelope)
+            self.assertEqual(self.verify(), self.envelope)
 
     def test_reviewed_larger_sidecar_and_complete_manifest_are_both_required(self):
         for subject in self.envelope["subjects"]:
@@ -134,29 +128,22 @@ class TransferredTests(unittest.TestCase):
             self.write(manifest_entry["path"], manifest)
             manifest_entry.update(self.entry(manifest_entry["path"]))
         self.save()
-        with self.assertRaisesRegex(ValueError, "exceeds its file size bound"):
+        self.assertEqual(self.verify(spdx_2_3=False), self.envelope)
+        entry = self.envelope["subjects"][0]["sidecars"][-1]
+        path = self.root / entry["path"]
+        original = path.read_bytes()
+        manifest = json.loads(original)
+        manifest["sidecars"].pop()
+        self.write(entry["path"], manifest)
+        entry.update(self.entry(entry["path"]))
+        self.save()
+        with self.assertRaisesRegex(ValueError, "manifest omits a required sidecar"):
             self.verify()
-
-        base = verifier.sbom_sidecars.sbom_tool("0.11.0")
-        tool = {**base, "payload_bytes": 16 * verifier.MAX_JSON_BYTES,
-                "features": [*base["features"], "complete-manifest"]}
-        with patch.object(verifier.sbom_sidecars, "sbom_tool", return_value=tool):
-            self.assertEqual(self.verify(spdx_2_3=False), self.envelope)
-            entry = self.envelope["subjects"][0]["sidecars"][-1]
-            path = self.root / entry["path"]
-            original = path.read_bytes()
-            manifest = json.loads(original)
-            manifest["sidecars"].pop()
-            self.write(entry["path"], manifest)
-            entry.update(self.entry(entry["path"]))
-            self.save()
-            with self.assertRaisesRegex(ValueError, "manifest omits a required sidecar"):
-                self.verify()
-            path.write_bytes(original + b" " * verifier.MAX_JSON_BYTES)
-            entry.update(self.entry(entry["path"]))
-            self.save()
-            with self.assertRaisesRegex(ValueError, "manifest.json exceeds its file size bound"):
-                self.verify()
+        path.write_bytes(original + b" " * verifier.MAX_JSON_BYTES)
+        entry.update(self.entry(entry["path"]))
+        self.save()
+        with self.assertRaisesRegex(ValueError, "manifest.json exceeds its file size bound"):
+            self.verify()
 
     def test_publication_retry_uses_the_build_attempt(self):
         env = {"GITHUB_SERVER_URL": self.source["server"], "GITHUB_REPOSITORY": self.source["repository"], "GITHUB_SHA": self.source["commit"],

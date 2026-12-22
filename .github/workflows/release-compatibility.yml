@@ -1,9 +1,9 @@
-name: Published release on the Roc nightly
+name: Published release on a Roc compiler
 on:
   workflow_call:
     inputs:
-      nightly-tag:
-        description: Exact nightly for a diagnostic rerun; empty resolves latest
+      roc-version:
+        description: Roc compiler; empty resolves the latest versioned release, latest-nightly the latest nightly, and an exact version or nightly tag reruns that compiler
         type: string
         default: ''
       release-tag:
@@ -22,15 +22,11 @@ on:
         description: Optional JSON argv array for native prerequisites
         type: string
         default: '[]'
-      blueprint-core-version:
-        description: Admit the reviewed Blueprint Core source in the managed cache; requires an empty setup-command
-        type: string
-        default: ''
       install-blueprint:
         type: boolean
         default: false
       install-kai:
-        description: Install the Kai release the caller's Kaifile.roc names, for a setup-command such as ["kai", "run", "nightly-prerequisites"]
+        description: Install the Kai release the caller's Kaifile.roc names, for a setup-command such as ["kai", "run", "compatibility-prerequisites"]
         type: boolean
         default: false
       install-nix:
@@ -47,7 +43,8 @@ on:
         default: true
 permissions: {}
 concurrency:
-  group: shared-release-compatibility-${{ github.repository }}-${{ github.ref }}
+  # The optional nightly check must not hold up or replace a queued required run.
+  group: shared-release-compatibility-${{ github.repository }}-${{ github.ref }}-${{ inputs.roc-version == 'latest-nightly' && 'nightly' || 'release' }}
   cancel-in-progress: false
 jobs:
   select:
@@ -59,7 +56,7 @@ jobs:
       contents: read
     outputs:
       ready: ${{ steps.select.outputs.ready }}
-      nightly: ${{ steps.select.outputs.nightly }}
+      roc-version: ${{ steps.select.outputs.roc-version }}
       release: ${{ steps.select.outputs.release }}
       matrix: ${{ steps.select.outputs.matrix }}
     steps:
@@ -68,13 +65,13 @@ jobs:
         uses: $/actions/release-compatibility
         with:
           phase: select
-          nightly-tag: ${{ inputs.nightly-tag }}
+          roc-version: ${{ inputs.roc-version }}
           release-tag: ${{ inputs.release-tag }}
           package-name: ${{ inputs.package-name }}
           runners: ${{ inputs.runners }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: nightly-selection
+          name: compatibility-selection
           path: ${{ steps.select.outputs.directory }}/selection.json
           if-no-files-found: error
           overwrite: true
@@ -108,8 +105,8 @@ jobs:
       - &selection
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: nightly-selection
-          path: ${{ runner.temp }}/nightly-selection
+          name: compatibility-selection
+          path: ${{ runner.temp }}/compatibility-selection
       - &test-suite
         id: test
         name: Check, build and run the published suite
@@ -117,11 +114,10 @@ jobs:
         uses: $/actions/release-compatibility
         with:
           phase: test
-          nightly-tag: ${{ needs.select.outputs.nightly }}
-          selection: ${{ runner.temp }}/nightly-selection/selection.json
+          roc-version: ${{ needs.select.outputs.roc-version }}
+          selection: ${{ runner.temp }}/compatibility-selection/selection.json
           runner: ${{ matrix.runner }}
           setup-command: ${{ inputs.setup-command }}
-          blueprint-core-version: ${{ inputs.blueprint-core-version }}
           install-blueprint: ${{ inputs.install-blueprint }}
           install-nix: ${{ inputs.install-nix }}
           case-timeout-ms: ${{ inputs.case-timeout-ms }}
@@ -204,26 +200,26 @@ jobs:
       # overwrite another target's result; missing/stale targets cannot pass.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: nightly-selection
-          path: ${{ runner.temp }}/nightly-selection
+          name: compatibility-selection
+          path: ${{ runner.temp }}/compatibility-selection
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           # A single match is flattened even with merge-multiple: false. The
           # mandatory selection artifact preserves named target directories.
-          pattern: '{compatibility-*,nightly-selection}'
-          path: ${{ runner.temp }}/nightly-evidence
+          pattern: '{compatibility-*,compatibility-selection}'
+          path: ${{ runner.temp }}/compatibility-evidence
       - id: aggregate
         name: Classify target evidence
         uses: $/actions/release-compatibility
         with:
           phase: aggregate
-          selection: ${{ runner.temp }}/nightly-selection/selection.json
-          artifacts: ${{ runner.temp }}/nightly-evidence
+          selection: ${{ runner.temp }}/compatibility-selection/selection.json
+          artifacts: ${{ runner.temp }}/compatibility-evidence
           test-result: ${{ inputs.install-kai && needs.test-kai.result || needs.test.result }}
       - name: Preserve the machine-readable compatibility summary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: nightly-compatibility-summary-${{ github.run_attempt }}
+          name: release-compatibility-summary-${{ github.run_attempt }}
           path: ${{ steps.aggregate.outputs.directory }}/summary.json
           if-no-files-found: error
           retention-days: 14
@@ -234,8 +230,14 @@ jobs:
         run: echo 'Every target passed; no compatibility action required.'
       - name: Published examples failed
         if: steps.aggregate.outputs.outcome == 'incompatible'
+        env:
+          COMPILER: ${{ needs.select.outputs.roc-version }}
         run: |
-          echo '::error::Published examples failed. Inspect diagnostics and prepare a compatible patch release.'
+          if [[ "$COMPILER" == nightly-* ]]; then
+            echo '::error::Published examples failed on a Roc nightly. Inspect diagnostics and report compiler bugs to roc-lang/roc.'
+          else
+            echo '::error::Published examples failed. Inspect diagnostics and prepare a compatible patch release.'
+          fi
           exit 1
       - name: Compatibility evidence incomplete
         if: steps.aggregate.outputs.outcome != 'compatible' && steps.aggregate.outputs.outcome != 'incompatible'
@@ -253,15 +255,15 @@ jobs:
     name: Track release compatibility
     needs: [select, aggregate]
     # Historical/manual probes never close an issue about the latest pair.
-    if: always() && inputs.report-issue && inputs.nightly-tag == '' && inputs.release-tag == '' && (needs.aggregate.outputs.report == 'success' || needs.aggregate.outputs.report == 'failure')
+    if: always() && inputs.report-issue && inputs.roc-version == '' && inputs.release-tag == '' && (needs.aggregate.outputs.report == 'success' || needs.aggregate.outputs.report == 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       issues: write
     steps:
       # No checkout, diagnostics, setup command or consumer code in this job.
-      - uses: $/actions/nightly-report
+      - uses: $/actions/compatibility-report
         with:
           outcome: ${{ needs.aggregate.outputs.report }}
-          nightly-tag: ${{ needs.select.outputs.nightly }}
+          roc-version: ${{ needs.select.outputs.roc-version }}
           release-tag: ${{ needs.select.outputs.release }}
