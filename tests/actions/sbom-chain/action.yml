@@ -10,11 +10,17 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Return to a clean checkout
+    # Blueprint releases can share a Core package. Roc leaves the archive beside
+    # the files it unpacks, which Core admission refuses, so each version starts
+    # without Roc's cache, as it would on its own runner.
+    - name: Return to a clean checkout without Roc's cache
       shell: bash
       run: |
         git reset --hard --quiet
         git clean -ffdxq
+        if [ -e "$HOME/.cache/roc" ]; then
+          mv "$HOME/.cache/roc" "$(mktemp -d "$RUNNER_TEMP/roc-cache-XXXXXX")/"
+        fi
     - name: Use the consumer fixture
       env:
         BLUEPRINT_VERSION: ${{ inputs.blueprint }}
