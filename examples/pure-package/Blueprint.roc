@@ -1,6 +1,6 @@
 # Package testing uses the latest nightly supplied by CI as bare `roc`.
 # Fixed tooling and released utilities have separate names and locked bytes.
-app [config] { pf: platform "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.8.0/FbJymjYdCxx9vqMcau7r4tQfeAbnVGqqJoYrLGqPCqKu.tar.zst" }
+app [config] { pf: platform "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/AaHvGQD7YiPWwCoFP2yodtMvyXCX7paXPngb6gCFCtG3.tar.zst" }
 
 import pf.Recipes
 
@@ -8,7 +8,7 @@ config = [
 	Name("roc-package-example"),
 	Systems(["x86_64-linux", "aarch64-linux", "aarch64-darwin"]),
 	Environment("docs", [Programs([Fetch("roc-docs", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.2.0/roc-docs-{system}"))]), Expect(["realpath", "sh"])]),
-	Environment("fixed-tools", [Programs([Fetch("roc-stable", Recipes.roc_nightly("nightly-2026-10-18-1df370f"))]), Expect(["realpath", "sh"])]),
+	Environment("fixed-tools", [Programs([Fetch("roc-stable", Recipes.roc_release("0.1.0"))]), Expect(["realpath", "sh"])]),
 	Environment("package", [Expect(["roc"])]),
 	# The shared release workflow runs this utility against the `roc` on PATH; a
 	# maintainer runs the same task locally, such as `-- test-examples --update`.

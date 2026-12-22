@@ -59,9 +59,9 @@ config = [
 In this example, `Packages` declares the Nix package source, and source-qualified
 names such as `nix#gh` select tools from it.
 
-`Fetch("roc-stable", Recipes.roc_release("0.1.0"))`:: Blueprint 0.15.0 provides
-`Recipes.roc_release("0.1.0")` alongside `Recipes.roc_nightly(...)` so tooling
-can pin Roc 0.1.0 (or a specific nightly) without duplicating archive URLs.
+`Fetch("roc-stable", Recipes.roc_release("0.1.0"))`:: Pins the numbered
+Roc release that runs repository tooling, without duplicating archive URLs. Use
+`Recipes.roc_nightly(...)` instead when tooling needs a specific nightly.
 Blueprint verifies the selected archive against the system's entry in
 `Blueprint.lock` and exposes its compiler as `roc-stable`. Bare `roc` still
 comes from the caller's environment.

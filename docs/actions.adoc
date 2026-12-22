@@ -87,7 +87,7 @@ Outputs are `blueprint-path` (absolute path), `system`, `version`, `sha256`,
 rebuilds derived trees; a cache hit never skips verification.
 
 `actions/setup-blueprint/releases.json` records the reviewed SHA-256 of every
-supported release binary (including `0.15.0`), copied from each release's
+supported release binary (including `0.16.0`), copied from each release's
 `blueprint.sha256` file and pinned by the same full commit SHA as the action.
 An unrecorded release fails unless the caller passes `sha256-<system>` (useful
 for testing a release candidate ahead of an action update). Unsupported runner
