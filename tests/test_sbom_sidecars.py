@@ -332,6 +332,8 @@ class EndToEndTests(unittest.TestCase):
             "INPUT_FILES": "dist/app\ndist/bundle.tar.zst\n", "INPUT_VERSION": "1.2.0", "INPUT_TARGET": "x86_64-linux", "INPUT_AUTHOR": "Organization: Example Ltd",
             "INPUT_ROC_BINARY": str(self.bin / "roc"), "INPUT_BLUEPRINT_BINARY": str(self.bin / "blueprint"),
             "TOOL_LOG": str(self.log), "EXPECTED_TOOL": TOOL,
+            # No recorded system: tests use the pretend app bundle, never the host's real native tool.
+            "RUNNER_OS": "", "RUNNER_ARCH": "",
         }
 
     def run_action(self, **extra):

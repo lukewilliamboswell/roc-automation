@@ -461,7 +461,7 @@ class BuildInputPublisherTests(unittest.TestCase):
             p.validate_candidate(self.root, "link-inputs.yml", "feature", "b" * 40)
 
         # Symlink.
-        outside = self.root.parent / "outside-sbom.json"
+        outside = self.root.with_name(self.root.name + "-outside-sbom.json")
         outside.write_bytes(saved)
         self.addCleanup(lambda: outside.unlink(missing_ok=True))
         spdx_path.symlink_to(outside)
@@ -471,7 +471,7 @@ class BuildInputPublisherTests(unittest.TestCase):
         spdx_path.write_bytes(saved)
 
         # Hard-link alias.
-        alias = self.root.parent / "hardlink-sbom.json"
+        alias = self.root.with_name(self.root.name + "-hardlink-sbom.json")
         os.link(spdx_path, alias)
         self.addCleanup(lambda: alias.unlink(missing_ok=True))
         with self.assertRaisesRegex(ValueError, "regular unaliased"):
