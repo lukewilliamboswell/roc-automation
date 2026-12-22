@@ -83,7 +83,11 @@ whether to fetch it.
 
 Supported rendering blocks are headings, paragraphs, fenced source, ordinary
 lists, tables, quotes and thematic breaks; raw HTML and unsupported blocks fail
-explicitly. Built on `roc-pdf 0.4.0`, the PDF layout uses a built-in book
+explicitly.
+
+=== PDF layout
+
+Built on `roc-pdf 0.4.0`, the PDF layout uses a built-in book
 theme with running furniture (ruled footers showing the author or title and
 `page / total` numbering), quiet chapter openers marked by an accent bar
 without a running header, and continuation headers showing the active chapter
@@ -105,7 +109,11 @@ line, resolved to the final physical destination page.
 
 Pass `--site-url https://example.com/project/` (or the action's `site-url`
 input) so PDF links to website-only chapters, API routes and downloads resolve
-cleanly while manual chapter references stay internal. Local listing includes
+cleanly while manual chapter references stay internal.
+
+=== Includes
+
+Local listing includes
 accept `tag=name`, a single positive `lines=N` or an inclusive `lines=N..M`
 range (optionally with `indent=0`) from checked files inside the workspace. Tag
 and line selectors cannot be combined, and malformed, empty or out-of-bounds
@@ -114,6 +122,8 @@ Chapter includes accept bounded local `.adoc` or `.md` files; listing includes
 read checked source and `.expected` files inside the workspace. Missing tags,
 escaping paths, output collisions and ambiguous provenance fail.
 
+=== Source highlighting
+
 HTML and PDF share the same language-aware source highlighter and UTF-8 lexical
 ranges. Roc and YAML use `roc-parser` tokenizers, while shell, JSON, diff and
 S-expressions (label blocks `scheme`, `sexp` or `s-expression`) use small
@@ -121,6 +131,8 @@ lexical adapters; unknown languages stay plain preformatted text. Incomplete
 snippets highlight without type checking. AsciiDoc LF source blocks keep their
 exact bytes, native Markdown applies CommonMark line-ending normalization first,
 and PDF source panels handle wrapping, tabs and page continuation natively.
+
+=== Glyphs, IDs and link targets
 
 Bundled fonts have finite glyph coverage and reject unsupported glyphs before
 publication. AsciiDoc generated IDs honor `idprefix` and `idseparator`

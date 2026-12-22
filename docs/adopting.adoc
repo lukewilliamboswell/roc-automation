@@ -21,9 +21,8 @@ product cases inside configuration that looks valid at a glance. Verify adoption
 through observable behavior: run the documented local tasks, a release dry run,
 and the published suite; inspect the generated files; and trigger both the
 required-check and issue-reporting failure paths. Keep product-specific fixes in
-the adopting repository and shared fixes in the shared tool. Passing these checks
-verifies the exercised integration, while leaving untested product features and
-future utility versions outside that proof.
+the adopting repository and shared fixes in the shared tool. Repeat them
+when you upgrade a shared utility.
 
 == Steps
 

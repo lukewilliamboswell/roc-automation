@@ -29,8 +29,8 @@ admission to the selected producer run and complete file inventory: it verifies
 run and source identities, manifest targets, sizes, hashes, SBOM sidecar
 bindings and attestations, then re-downloads every published asset before
 finalizing the release and writing the lock. Regression tests cover stale
-evidence and interrupted publication. Attestations verify what the producer
-built; they never prove native code is bug-free or replace consumer link tests.
+evidence and interrupted publication. Attestations identify which
+run built the files; consumer link tests check that they work.
 
 == Producer contract
 
@@ -73,8 +73,8 @@ covers every source file, recipe, tool pin, generated input and target option
 that can change the archives, showing whether the lock matches the working tree,
 while each asset `sha256` identifies the exact bytes.
 
-Manifests and locks record source, target and artifact identities—they are not
-themselves SBOMs. See
+Manifests and locks record source, target and artifact identities. SBOMs are
+separate files; see
 xref:software-bill-of-materials.adoc#publish-and-consume-software-bills-of-materials[Publish and consume software bills of materials]
 for the release SBOM practice. Schema versions 1 and 2 admit target `.tar`
 archives only (schema 2 adds `component_builds` producer metadata). Schema
@@ -189,7 +189,7 @@ Pass the optional `producer-run` input to reuse an existing completed producer
 run instead of dispatching a fresh build. That run must be a successful manual
 dispatch of the configured workflow from the same repository, branch and exact
 current PR head. Recovery repeats every candidate, digest, sidecar and
-attestation check—it never reuses an earlier admission decision.
+attestation check from the start.
 
 Expose `producer-run` as an optional string input in the default-branch caller
 and leave it empty for a fresh build. If the PR head moved, run a new producer
@@ -224,7 +224,7 @@ Review the PR as a dependency update:
 . Merge with a merge commit so the attested producer commit and signed lock
   commit remain reachable in history.
 
-Never rebuild, copy, retag or promote the release after merge—the merged lock
+Never rebuild, copy, retag or promote the release after merge. The merged lock
 permanently selects those PR-built bytes. Keeping the PR-built release preserves
 the exact chain from source SHA through producer tests and attestations to the
 lock; rebuilding on `main` would produce different bytes under different
@@ -250,7 +250,7 @@ back to a source build on a cache miss. For unpublished local `.tar` testing,
 pass `candidate-archives` overrides through the exact same validation and
 staging path.
 
-A cache key is a storage optimization derived from the locked digest—the lock
+A cache key is a storage optimization derived from the locked digest. The lock
 itself authorizes the bytes. A missing archive fails the download; a stale
 `expected-fingerprint` signals that a maintainer must run the producer and
 publisher cycle. See

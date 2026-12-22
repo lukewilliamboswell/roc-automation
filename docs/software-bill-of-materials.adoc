@@ -14,9 +14,9 @@ schema checks. Bind every document to exact final subjects and state gaps
 explicitly. Review resolved inputs and composition metadata, verify subject
 hashes and graph references, and test queries for known transitive and
 build-only components. Supplier imports must match both the locked artifact and
-its reviewed document digest. These checks catch inconsistent records; they
-cannot prove discovery is exhaustive, a supplier authored the file or a reported
-vulnerability is exploitable.
+its reviewed document digest. These checks catch inconsistent records. Review
+separately whether discovery missed a component, who authored a supplier's file
+and whether a reported vulnerability is exploitable.
 
 == Share generation, validation and publication responsibilities
 

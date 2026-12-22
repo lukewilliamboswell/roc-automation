@@ -25,7 +25,7 @@ matches an ordinary exit expectation. Header admission inspects actual
 dependency fields, ignores comments, and rejects compiler constraints or
 ambiguous syntax. Regression fixtures cover these states, and hosted tests
 exercise native execution. The dashboard is a dated snapshot whose badge retains
-its last colour if publication stops. A pass covers only the declared examples
+its last color if publication stops. A pass covers only the declared examples
 and targets.
 
 Build metadata may select one admitted switch: `--fuzz` for fuzz
@@ -101,18 +101,26 @@ workflow targets GitHub.com.
 For native prerequisites, `setup-command` takes a JSON argv array such as
 `["blueprint", "run", "nightly-prerequisites"]`. It runs from the event commit's
 checkout inside the read-only test job and should only provision dependencies;
-it must never rebuild the package or replace archived examples. Set at most one
-of `install-blueprint: true` (to install the repository's verified Blueprint) or
-`install-kai: true` (to install the Kai release named in `Kaifile.roc`, for a
-command such as `["kai", "run", "nightly-prerequisites"]`). Set
-`install-nix: true` only when the environment needs Nix; leave all three false
-otherwise. Repositories with a selected-actions policy need to allow the nested
-pinned Kai action only when enabling `install-kai`. Toolchain installation runs
-before `setup-command`. Windows jobs must provision native prerequisites through
+it must never rebuild the package or replace archived examples. Any prerequisite
+error counts as a setup failure.
+
+These inputs install a toolchain before `setup-command` runs. Leave them all
+false when the command needs none of them:
+
+[cols="1,3",options="header"]
+|===
+| Input | When to set it to `true`
+
+| `install-blueprint` | The command needs the repository's verified Blueprint. Cannot be combined with `install-kai`.
+| `install-kai` | The command needs the Kai release named in `Kaifile.roc`, such as `["kai", "run", "nightly-prerequisites"]`. A repository with a selected-actions policy must also allow the nested pinned Kai action.
+| `install-nix` | The environment needs Nix.
+|===
+
+Windows jobs must provision native prerequisites through
 `setup-command` (for instance, a checked-in Python script) because Nix does not
 run on Windows and requesting either shared installer on Windows fails. For a
 mixed matrix, keep both installers off and let a portable setup script pick the
-right steps per OS. Any prerequisite error counts as a setup failure.
+right steps per OS.
 
 `blueprint-core-version: '0.12.0'` is a narrow option for published Blueprint
 applications that need that release's Core package. It requires an empty
@@ -134,11 +142,20 @@ Setup scripts must manage any display server's lifetime and output redirection
 explicitly, since exporting variables inside a child setup process does not
 alter the runner's environment.
 
-The action enforces a 300-second compiler deadline, a 600-second prerequisite
-deadline and a default 10-second deadline per example case (`case-timeout-ms`
-accepts 1–300000 milliseconds). Each matrix job has a 60-minute overall limit.
-Every command has a 10 MB output capture budget; timeouts and output-limit
-interruptions preserve partial bytes captured before cancellation and terminate
+The action enforces these limits:
+
+[cols="2,3",options="header"]
+|===
+| Scope | Limit
+
+| Compiler command | 300 seconds
+| Prerequisite command | 600 seconds
+| Example case | 10 seconds by default; `case-timeout-ms` accepts 1–300000 milliseconds
+| Matrix job | 60 minutes
+| Output captured per command | 10 MB
+|===
+
+Timeouts and output-limit interruptions preserve partial bytes captured before cancellation and terminate
 the child tree (a Windows Job Object on Windows, a process group on Unix). CI
 verifies that timed-out examples leave no stray descendants behind alongside
 real-compiler execution on both Windows images. The compiler and all examples
@@ -300,10 +317,10 @@ never compatible.
 == Preserve diagnostics on happy and unhappy paths
 
 Compiler stdout and stderr are always saved and printed, even when a command
-exits 0. Current Roc exits with status 2 on a warning-only check or build, which
-fails the published-examples gate. Diagnostic artifacts preserve compiler output
-and warnings on both passing and failing runs; a passing run means every check
-and build exited 0, without claiming zero advisory output. Because the runner
+exits 0. Warnings fail the published-examples gate, because Roc exits with
+status 2 when a check or build produces only warnings. A passing run means every
+check and build exited 0; its saved output can still contain advisory text.
+Because the runner
 invokes the compiler directly, no wrapper can swallow output from successful
 commands.
 
@@ -389,7 +406,7 @@ verdict job must share the same run, attempt and source SHA; job and step names
 alone prove nothing about origin.
 
 Each snapshot marks passes older than 48 hours stale at publication time. If the
-Documentation workflow stops deploying, static badges keep their last colour, so
+Documentation workflow stops deploying, static badges keep their last color, so
 check the snapshot date whenever it is over 48 hours old before trusting green.
 Development CI, pin-updater runs and weekly floating-input checks sit outside
 this contract. Any adoption or infrastructure message means compatibility is

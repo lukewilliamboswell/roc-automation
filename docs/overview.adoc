@@ -1,27 +1,25 @@
 = How a Roc repository is maintained
 
-This manual covers the shared tooling, workflow boundaries and evidence needed
-to build, test and distribute Roc packages and platforms reliably. It explains
-which concrete risks an opinionated practice addresses, how its controls work,
-and what the resulting evidence can establish.
+This manual shows how to build, test and distribute Roc packages and platforms
+with shared tools and workflows. For each practice, it explains what can go
+wrong, how the control works and how to check it.
 
-Product-specific security design and project governance remain with maintainers.
-The model supplies reusable automation and integration contracts; it does not
-establish that a product's algorithms, native host or dependencies are secure.
+Maintainers remain responsible for their product's security design, including
+its algorithms, native host and dependencies, and for how their project is
+governed.
 
 == Scope and design principles
 
 Shared tools own input validation, artifact identities, bounded execution and
 diagnostics. Workflows own when those tools run, which source and artifacts
-they receive, and the authority each job holds. Evidence connects the selected
-inputs, actual execution and published bytes so a maintainer can investigate
-failures and decide what to do next.
+they receive, and the permissions each job holds. Each run records its inputs, what it
+executed and the bytes it published, so a maintainer can investigate a failure
+and decide what to do next.
 
-Each chapter covers its failure or attack scenario, guiding principle, specific
-controls, verification, and remaining assumptions. The
+Most chapters have a "Risks and controls" section describing what can go wrong
+and how to prevent it. The
 xref:risks-and-controls.adoc#risk-and-control-reference[risk and control reference]
-indexes those explanations; it is a navigation aid and does not claim every
-consumer has deployed every control.
+links to all of them.
 
 Experience and primary technical research drive these choices. A standard can
 surface a missed risk, while satisfying a checklist is never reason enough to add
@@ -116,8 +114,8 @@ must evaluate `Blueprint.roc` before any environment exists, so it cannot take
 its compiler from the environment that file declares. Each `blueprint` release
 therefore pins the compiler it was built with.
 
-With Roc 0.1.0 released, Blueprint 0.15.0 provides `Recipes.roc_release("0.1.0")`
-alongside `Recipes.roc_nightly(...)`. Repository tooling can pin `roc-stable` to
+Blueprint provides `Recipes.roc_release("0.1.0")` for numbered Roc releases and
+`Recipes.roc_nightly(...)` for nightlies. Repository tooling can pin `roc-stable` to
 Roc 0.1.0 without duplicating archive URLs, while packages still test against
 the latest nightly. That leaves two compilers for a maintainer to think about in
 day-to-day work: the pinned release that runs tooling, and the floating nightly

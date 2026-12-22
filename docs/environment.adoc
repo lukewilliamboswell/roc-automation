@@ -20,9 +20,9 @@ A contributor and CI can run different tool versions, or a new compiler can
 break the scripts needed to diagnose the product. Keep tooling identity explicit
 and separate from the compiler under test: Blueprint recipes and locks select
 the tooling bytes, and local source scripts declare the matching compiler. Run
-the same named tasks locally and in CI after verifying configuration. Treat a
-lock change as an admission decision; the lock binds selected identities without
-proving that upstream code is defect-free.
+the same named tasks locally and in CI after verifying configuration. Review a
+lock change as you would any new dependency: the lock fixes which bytes run, and
+the review decides whether to trust them.
 
 == Declare the environment
 

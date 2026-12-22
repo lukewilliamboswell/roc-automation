@@ -14,9 +14,9 @@ executable with an incompatible helper or result parser. Share versioned
 executable contracts and distribute the complete declared runtime together.
 Blueprint locks the selected artifacts, operation-specific schemas define inputs
 and outputs, and exact-artifact tests run the distributed files without a source
-checkout—covering malformed inputs, missing companions and target behavior.
-An executable version never guarantees compatibility with every future schema,
-and cross-compilation alone does not prove native execution works.
+checkout, covering malformed inputs, missing companions and target behavior.
+Retest when a schema changes, and run each cross-compiled executable on its
+target.
 
 == Start from a working consumer
 
@@ -44,7 +44,7 @@ compiler in local source scripts.
 Prefer a Blueprint task that calls an existing utility. Write a local Roc script
 only when the product needs extra composition or custom behavior. General
 command and filesystem helpers stay internal unless a real in-process consumer
-needs a public source API—consumers should never have to import a shared helper
+needs a public source API. Consumers should never have to import a shared helper
 package just to run an executable operation.
 
 == Structure a utility producer
@@ -103,10 +103,9 @@ and safe relative diagnostic paths. Write completed results atomically to the
 output directory.
 
 Preserve bounded stdout and stderr on both passing and failing compiler runs.
-Current Roc reports a warning-only check or build with exit status 2, which
-fails the published-examples gate; diagnostic artifacts keep compiler output and
-warnings on every run, and a passing run means every check and build exited 0
-without claiming zero advisory output. Timeouts, cancellations, skips or missing
+Compiler warnings fail the published-examples gate; see
+xref:nightly-compatibility.adoc#preserve-diagnostics-on-happy-and-unhappy-paths[how exit codes and diagnostics are handled].
+Timeouts, cancellations, skips or missing
 reports never count as a pass. Bound child execution and tear down descendants
 on exit. Escape workflow commands in console output while keeping raw bytes in
 diagnostic files, and reject unsafe paths, aliases or special files before
@@ -121,8 +120,8 @@ long campaigns run separately.
 == Package the complete runtime
 
 Ship a single self-contained executable with embedded data whenever practical.
-When a utility needs helper files, ship a declared runtime set—executable,
-helpers, licenses and manifest—together in a per-system archive. Blueprint's
+When a utility needs helper files, ship a declared runtime set (executable,
+helpers, licenses and manifest) together in a per-system archive. Blueprint's
 `Archive(url, TarGz, member)` recipe exposes the executable while keeping its
 sibling files intact; lock the archive digest and size, and test the unpacked
 runtime as distributed.

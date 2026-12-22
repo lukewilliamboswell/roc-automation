@@ -575,17 +575,31 @@ executes archived content or repository scripts.
 Outputs are `destination` (published directory path), `inventory` (written JSON
 inventory path) and `mount-count` (number of restored mounts).
 
-Each manifest declares `schema_version: 1`, `mounts` (each naming a `mount`
-path, optional `archive_root` prefix to strip, `landing_page` defaulting to
-`index.html`, and a `release` or local `archive` source) and optional
-`working_tree_mounts` plus `limits`. Each GitHub `(repository, tag)` is queried
-at most once; legacy release assets lacking an API SHA-256 digest fail unless
-the manifest supplies an explicit reviewed `sha256`. Archive downloads require
-HTTPS (rejecting HTTP redirects), send no credentials, and verify exact byte
-length and SHA-256 before opening any ZIP. Traversal, encrypted entries,
-reserved or trailing-dot Windows names, case-insensitive aliases, duplicates,
-symlinks, file/directory collisions, mount collisions, missing landing pages and
-size/entry limit violations fail before atomic publication.
+The restore plan has these fields:
+
+[cols="1,3",options="header"]
+|===
+| Field | Meaning
+
+| `schema_version` | `1`
+| `mounts` | Documentation trees to restore. Each names a `mount` path and a `release` or local `archive` source, with an optional `archive_root` prefix to strip and a `landing_page` (default `index.html`).
+| `working_tree_mounts` | Optional working-tree documentation to include.
+| `limits` | Optional size and entry limits.
+|===
+
+Each GitHub `(repository, tag)` is queried at most once. Archive downloads
+require HTTPS, reject redirects to HTTP and send no credentials. The action
+verifies exact byte length and SHA-256 before opening any ZIP. If a legacy
+release asset lacks an API SHA-256 digest, supply a reviewed `sha256` in the
+manifest or the restore fails.
+
+The restore also fails before atomic publication on:
+
+* path traversal, encrypted entries or symlinks;
+* reserved or trailing-dot Windows names;
+* duplicates, case-insensitive aliases, or file/directory and mount collisions;
+* a missing landing page; or
+* a size or entry count over the limit.
 
 [#publish-release]
 == `actions/publish-release`

@@ -5,7 +5,7 @@ change goes through a pull request opened and reviewed by a maintainer.
 
 No scheduled workflow performs these updates. A PR opened by `GITHUB_TOKEN`
 never triggers CI anyway, and more importantly, changing tooling pins changes
-what executes in CI—a decision to review manually.
+what executes in CI, so a maintainer should review it.
 
 [cols="2,2,3",options="header"]
 |===
@@ -39,9 +39,8 @@ An upgrade can alter executable bytes through a URL, digest, transitive input
 or compiler pin without changing product code. Review every new identity:
 update the recipe and lock, inspect the resolved artifacts and run the affected
 tasks before merging. Compiler and binding upgrades stay explicit maintainer
-work. Passing checks confirm only the tested combinations; matching an upstream
-revision or passing compatibility tests never guarantees freedom from known
-vulnerabilities, which requires separate component advisory analysis.
+work. Compatibility tests do not look for known vulnerabilities, so check the
+component advisories separately.
 
 == Update the lock
 

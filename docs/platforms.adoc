@@ -13,9 +13,9 @@ A cross-compiled host can link cleanly yet fail on its advertised OS, and stale
 glue can drift from the compiler's ABI. Treat native execution and interface
 identity as separate checks: regenerate bindings against the selected nightly,
 bind native inputs to their source and target, and run the exact bundles on
-every supported runner with a consumer link/run test. Passing the target matrix
-proves those exercised combinations work; it does not prove native host or FFI
-code is memory-safe or that every downstream application is compatible.
+every supported runner with a consumer link/run test. Test the memory
+safety of native host and FFI code separately; the target matrix does not cover
+it.
 
 == Host bindings
 
@@ -112,7 +112,7 @@ flowchart LR
   with an empty package cache, matching a first-time user. Blueprint and
   `release-package` run natively on Windows as well, so Windows runners execute
   the same task.
-* An aggregate job requires every runner job to pass and acts as the required
+* An aggregate job requires every runner job to pass and is the required
   status check.
 * Every target listed under `targets` in `platform/main.roc` needs an executing
   runner: `macos-15-intel` for `x64mac`, `macos-15` for `arm64mac`,
@@ -120,9 +120,9 @@ flowchart LR
   for `x64win`. Mark any target without a runner as cross-compiled only right
   beside the supported-targets list in the platform's README.
 
-The matrix proves one narrow thing: that the host and linker inputs actually
-link, launch and talk to the operating system on each target. Cross-compilation
-alone only proves the host compiled.
+The matrix checks that the host and linker inputs link, launch and talk to the
+operating system on each target. Cross-compilation alone checks only that the
+host compiles.
 
 === What the runners run
 
@@ -331,7 +331,8 @@ missing project symbols, mismatched archives and ABI errors look similar. Never
 auto-expand the catalog just to make CI green. Producer checks catch mistakes
 early, but only linking a real Roc application proves the final link succeeds.
 
-== Make content identity the ordinary consumer contract
+[#make-content-identity-the-ordinary-consumer-contract]
+== Pin native inputs by digest
 
 Commit reviewed lock data for every dependency selection: artifact name, target,
 exact release location, SHA-256 digest, byte size and extraction boundaries.
@@ -368,14 +369,14 @@ xref:artifact-verification.adoc#separate-admission-from-routine-use[artifact adm
 when adopting new inputs. Routine local hash checks run on cache hits too and
 need no attestation API.
 
-== Publish provenance without confusing it with integrity
+[#publish-provenance-without-confusing-it-with-integrity]
+== Publish provenance for each artifact
 
 Publish provenance binding each artifact digest to its producer, workflow and
 source commit, and verify those identities at adoption following
 xref:artifact-verification.adoc#appropriate-attestation-use[the attestation policy].
 A packaging workflow attests to assembly, not to how an upstream dependency was
-compiled, so keep original producer evidence intact. Neither hashes nor
-provenance prove reproducible builds or bug-free code.
+compiled, so keep the original producer's provenance as well.
 
 Publish dependency releases under unique immutable tags with validated archives,
 lock data, licenses, SBOM sidecars and provenance. Enable hosting-service
@@ -384,7 +385,8 @@ the tag before publishing. Interrupted drafts can resume with identical bytes;
 changed candidates or incomplete published releases require a new tag.
 Revalidate starter templates whenever final URLs change.
 
-=== Publish a pull-request candidate without granting it release authority
+[#publish-a-pull-request-candidate-without-granting-it-release-authority]
+=== Publish linker inputs before merge
 
 When a linker-input release must exist before merge, an unprivileged
 same-repository PR workflow builds, tests and attests it (including schema
@@ -451,7 +453,8 @@ fail routine CI with instructions to run the producer/publisher cycle. Never
 auto-rebuild on a cache miss, which would silently swap in unreviewed bytes
 and make CI depend on cache state.
 
-== Keep routine pull requests ignorant of production
+[#keep-routine-pull-requests-ignorant-of-production]
+== Consume native inputs without building them
 
 Routine consumers need only the lock file,
 xref:actions.adoc#fetch-build-inputs[`actions/fetch-build-inputs`] (or an
@@ -471,7 +474,8 @@ so identical reviewed bytes reuse safely across PRs and unrelated revisions
 never collide. Still rehash every cache hit, because cache keys locate storage
 without authenticating bytes.
 
-== Preserve reviewed history and authority
+[#preserve-reviewed-history-and-authority]
+== Keep attested commits and separate permissions
 
 Use merge commits for pull requests whose evidence binds exact commit SHAs so
 both the attested producer commit and the publisher's signed lock commit stay

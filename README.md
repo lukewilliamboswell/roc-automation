@@ -15,12 +15,17 @@ build inputs, and the trust model behind the shared actions.
 | Action | Purpose |
 | --- | --- |
 | `actions/setup-blueprint` | Install verified Blueprint, with optional Nix and artifact caching |
+| `actions/setup-roc-nightly` | Install a verified Roc nightly or numbered release |
+| `actions/setup-kai` | Install the Kai release named in `Kaifile.roc` |
 | `actions/release-compatibility` | Check immutable published examples on one nightly, preserving diagnostics |
 | `actions/nightly-report` | Keep the one tracking issue of a nightly compatibility workflow |
 | `actions/blueprint-tool` | Hand off a persistent Blueprint utility path with optional process diagnostics |
+| `actions/kai-tool` | Hand off a persistent utility path from a Kai task |
 | `actions/build-docs` | Render AsciiDoc or Markdown as an HTML site and PDF using a supplied Roc binary |
 | `actions/publish-release` | Stage a draft release, verify every asset against the tested file, then publish |
 | `actions/publish-build-inputs` | Publish linker inputs built on a pull request, and commit only their lock |
+| `actions/fetch-build-inputs` | Fetch, verify and stage the native inputs named in a committed lock |
+| `actions/restore-release-docs` | Restore verified documentation archives from earlier releases |
 | `actions/sbom-sidecars` | Bind checked SPDX and CycloneDX sidecars to each release file with the pinned Blueprint tool |
 | `actions/fetch-dependency-sboms` | Fetch suppliers' SBOMs beside locked files and record them for Blueprint to verify |
 
@@ -84,10 +89,8 @@ rerun. “Adopt shared nightly” means the repository does not yet report throu
 [the shared contract](https://lukewilliamboswell.github.io/roc-automation/nightly-compatibility.html).
 Scheduled runs and verified default-selector manual runs qualify; historical
 manual probes, pin-updater runs, development CI, and weekly floating-input checks
-are excluded. Roc exits with status 2 on warning-only checks or builds, so a
-warning-only exit fails the published-examples gate. Diagnostic artifacts preserve
-compiler output and warnings, and a passing badge means every check and build
-command exited 0 (without claiming zero advisory text).
+are excluded. Compiler warnings also fail the gate; see
+[how exit codes and diagnostics are handled](https://lukewilliamboswell.github.io/roc-automation/nightly-compatibility.html#preserve-diagnostics-on-happy-and-unhappy-paths).
 
 **Automation:** this badge checks direct pinned roc-automation SHAs. “Matches main”
 means every reference equals the observed upstream `main` SHA. “Review upgrade”
