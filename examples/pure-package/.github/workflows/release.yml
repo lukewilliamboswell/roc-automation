@@ -23,7 +23,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: lukewilliamboswell/roc-automation/.github/workflows/release-package.yml@c67311988ca20bc19e2a337a3697c97ccdc23468
+    uses: lukewilliamboswell/roc-automation/.github/workflows/release-package.yml@b92da67d2e3722d2dff133073d9a0657aa25325b
     with:
       version: ${{ inputs.version || '' }}
       roc-version: ${{ inputs.roc-version || '' }}

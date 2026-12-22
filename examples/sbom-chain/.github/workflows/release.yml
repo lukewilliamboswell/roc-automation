@@ -67,8 +67,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c67311988ca20bc19e2a337a3697c97ccdc23468
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@c67311988ca20bc19e2a337a3697c97ccdc23468
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@b92da67d2e3722d2dff133073d9a0657aa25325b
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
           version: ${{ env.SBOM_COMPILER }}
       - id: build
@@ -78,11 +78,11 @@ jobs:
           roc bundle package/main.roc --output-dir dist
           echo "file=$(ls dist/*.tar.zst)" >> "$GITHUB_OUTPUT"
       # The supplier's SBOM beside the locked file, recorded for inspect to verify.
-      - uses: lukewilliamboswell/roc-automation/actions/fetch-dependency-sboms@c67311988ca20bc19e2a337a3697c97ccdc23468
+      - uses: lukewilliamboswell/roc-automation/actions/fetch-dependency-sboms@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
           target: source
       - id: sidecars
-        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@c67311988ca20bc19e2a337a3697c97ccdc23468
+        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
           files: ${{ steps.build.outputs.file }}
           version: ${{ needs.validate.outputs.version }}
@@ -130,8 +130,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c67311988ca20bc19e2a337a3697c97ccdc23468
-      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@c67311988ca20bc19e2a337a3697c97ccdc23468
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@b92da67d2e3722d2dff133073d9a0657aa25325b
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
           version: ${{ env.SBOM_COMPILER }}
       - name: Build the exact executable that will be published
@@ -140,13 +140,13 @@ jobs:
           roc build app/main.roc --output=dist/hello-${{ matrix.system }}
       # The fetched compiler's publisher ships no SBOM; the composition's
       # reviewed unavailable_sboms entry becomes a visible coverage gap.
-      - uses: lukewilliamboswell/roc-automation/actions/fetch-dependency-sboms@c67311988ca20bc19e2a337a3697c97ccdc23468
+      - uses: lukewilliamboswell/roc-automation/actions/fetch-dependency-sboms@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
           target: ${{ matrix.system }}
           composition: sbom/composition-${{ matrix.system }}.json
           output: sbom/imports-${{ matrix.system }}.json
       - id: sidecars
-        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@c67311988ca20bc19e2a337a3697c97ccdc23468
+        uses: lukewilliamboswell/roc-automation/actions/sbom-sidecars@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
           files: dist/hello-${{ matrix.system }}
           version: ${{ needs.validate.outputs.version }}
@@ -231,7 +231,7 @@ jobs:
             case "$file" in release/provenance.sigstore.json) continue ;; esac
             gh attestation verify "$file" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-digest "$GITHUB_SHA" --bundle "$BUNDLE"
           done
-      - uses: lukewilliamboswell/roc-automation/actions/publish-release@c67311988ca20bc19e2a337a3697c97ccdc23468
+      - uses: lukewilliamboswell/roc-automation/actions/publish-release@b92da67d2e3722d2dff133073d9a0657aa25325b
         with:
           version: ${{ needs.validate.outputs.version }}
           prerelease: ${{ needs.validate.outputs.prerelease }}
