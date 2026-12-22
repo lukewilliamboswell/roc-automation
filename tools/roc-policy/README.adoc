@@ -31,7 +31,7 @@ export ROC_CACHE_DIR=/tmp/roc-policy-cache
 "$ROC" check tools/roc-policy/main.roc
 "$ROC" fmt --check tools/roc-policy
 python3 tools/roc-policy/vendor/typos/verify.py
-for suite in constants public_docs text_policy typo_data test_accounting path_glob sha256 embedded_profiles policy_plan compiler_pins; do
+for suite in constants public_docs text_policy typo_data test_accounting path_glob sha256 embedded_profiles policy_plan compiler_pins lint; do
     "$ROC" test "tools/roc-policy/test_$suite.roc"
 done
 "$ROC" tools/roc-policy/build.roc -- aarch64-darwin

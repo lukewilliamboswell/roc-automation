@@ -4,7 +4,7 @@ import ConstantData
 PolicyConfig :: [].{
 	Channel : [Comments, Identifiers, Strings, Prose]
 	Rule : {
-		kind : [Dependency, CompilerPin, NoCompilerPin, ForbiddenImport, Spelling, Phrase, PublicDocs],
+		kind : [Dependency, CompilerPin, NoCompilerPin, ForbiddenImport, Spelling, Phrase, PublicDocs, NoCrash],
 		scope : Str,
 		name : Str,
 		value : Str,
@@ -43,12 +43,13 @@ PolicyConfig :: [].{
 				Tag("Spelling") => Spelling
 				Tag("Phrase") => Phrase
 				Tag("PublicDocs") => PublicDocs
+				Tag("NoCrash") => NoCrash
 				_ => return Err("unknown rule kind")
 			}
 			allowed = match kind {
 				Dependency => ["kind", "scope", "name", "value"]
 				CompilerPin => ["kind", "scope", "value"]
-				NoCompilerPin | PublicDocs => ["kind", "scope"]
+				NoCompilerPin | PublicDocs | NoCrash => ["kind", "scope"]
 				ForbiddenImport => ["kind", "scope", "name"]
 				Spelling => ["kind", "scope", "channels", "allow", "words"]
 				Phrase => ["kind", "scope", "channels", "allow", "phrase", "replacement"]

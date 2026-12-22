@@ -113,6 +113,29 @@ class CliTests(unittest.TestCase):
         write_lf(self.root / "examples/main.roc", "import support/Internal/Secret\n")
         self.invoke(expected=1)
 
+    def test_crash_rule_is_scoped_located_and_syntax_aware(self):
+        (self.root / "examples/package/nested").mkdir(parents=True)
+        write_lf(self.root / "examples/main.roc", SOURCE + 'fail = |_| crash "application policy"\n')
+        write_lf(self.root / "examples/package/Clean.roc", '# crash "note"\ncrash_count = "crash now"\n')
+        nested = self.root / "examples/package/nested/Weight.roc"
+        write_lf(nested, 'check = |w| match w {\n\tOk(v) => v\n\tErr(_) => crash "bad weight"\n}\nlabel = "é ${crash "bad"}"\n')
+        self.configure('{kind: NoCrash, scope: "examples/package"}')
+        self.assertIn("safety/crash", self.invoke(expected=1).stdout)
+        self.configure_v2('{id: "package/no_crash", kind: NoCrash, include: ["examples/package/**"]}')
+        report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
+        self.assertTrue(report["complete"])
+        self.assertEqual(
+            [(i["path"], i["rule_id"], i["rule"], i["line"], i["column"]) for i in report["issues"]],
+            [("examples/package/nested/Weight.roc", "package/no_crash", "safety/crash", 3, 12),
+             ("examples/package/nested/Weight.roc", "package/no_crash", "safety/crash", 5, 14)],
+        )
+        for found in report["issues"]:
+            self.assertEqual(nested.read_bytes()[found["start"]:found["end"]], b"crash")
+        write_lf(nested, 'check = |w| w\n')
+        self.invoke()
+        self.configure_v2('{id: "package/no_crash", kind: NoCrash, value: "ignored"}')
+        self.invoke(expected=2)
+
     def test_no_vacuous_pass_when_scopes_match_nothing(self):
         self.configure('{kind: ForbiddenImport, scope: "example", name: "Internal"}')
         self.invoke(expected=2)
