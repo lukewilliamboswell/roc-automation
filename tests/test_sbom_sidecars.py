@@ -158,7 +158,6 @@ class PureTests(unittest.TestCase):
 
     def test_current_released_tool_has_every_native_system_and_corrected_profile(self):
         for version, compiler in (("0.11.0", "nightly-2026-10-28-bad769b"),
-                                  ("0.12.0", "nightly-2026-11-07-ad3a5d2"),
                                   ("0.13.0", "nightly-2026-11-10-f7d1f19"),
                                   ("0.15.0-rc.1", "nightly-2026-11-24-ff5e544"),
                                   ("0.15.0", "nightly-2026-12-09-43f9ac8"),

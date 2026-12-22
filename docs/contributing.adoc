@@ -11,6 +11,19 @@ you tested it. Report vulnerabilities privately as `SECURITY.md` describes.
 Commits must be signed, and every change lands on the default branch through a
 pull request.
 
+[#keep-no-legacy]
+== Keep no legacy
+
+roc-automation supports the current Blueprint and the latest versioned Roc
+release. Consumers pin a commit, so nothing here changes for them until they
+choose to upgrade. That makes compatibility layers unnecessary, and each one
+adds code to review and jobs to run.
+
+When you adopt a release, move every tool, example and test to it, and delete
+what served the old one in the same pull request. Do not add shims, aliases or
+branches for older versions. State what a consumer must change in the release
+notes.
+
 == Know which checks run
 
 `ci.yml`, CodeQL and the documentation build run on every pull request. The
@@ -23,9 +36,8 @@ When you change what a job uses, update its filter; `tests/test_ci_scope.py`
 fails if a filter misses a file. Never filter `ci.yml`: its jobs are required
 checks, and GitHub leaves a filtered required check pending.
 
-Add a supported version as another step on an existing runner. Add a matrix
-entry only for a different operating system or processor, because starting a
-runner usually takes longer than the check.
+Test the current versions only. Add a matrix entry for a different operating
+system or processor, never for an older version.
 
 Combine related changes in one pull request. The default branch requires each
 pull request to be up to date, so every merge makes the others run again.

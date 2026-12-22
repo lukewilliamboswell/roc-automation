@@ -260,47 +260,6 @@ bootstrap compiler stays separate from fixed repository tooling and the
 package compiler. `Programs`/`Fetch`/`Expect` environments need no
 Nix; environments using Nix-sourced tools or sandboxed builds do.
 
-[#blueprint-core-bootstrap]
-=== Core bootstrap admission
-
-The recorded `0.12.0` executable also requires its Core package to evaluate
-configuration before any provider or repository task runs. For those exact
-executable digests, the installer prepares only the known Core blob recorded in
-`actions/setup-blueprint/core_sources.py`. That record fixes the official
-release asset ID, compressed and tar sizes, SHA-256 digests and all 25 regular
-files. Review compared that inventory against official Roc BLAKE3 unbundle
-output on Linux and Windows. Checking those bytes admits the witnessed archive
-only; a new Core blob needs a new reviewed record and an independent unbundle
-witness.
-
-The bootstrap downloads the public archive anonymously with a bounded,
-token-free child environment over HTTPS only. Transient network errors,
-timeouts, HTTP 429 and HTTP 5xx trigger bounded retries (up to 3 attempts with
-1 s and 3 s backoff); HTTP 4xx refusals, TLS certificate errors, oversize
-responses and digest mismatches fail immediately. An isolated Python
-standard-library zstd decoder or trusted host `zstd` decompresses the archive
-under memory, output and time limits. The helper validates the complete tar
-stream before writing the 25 regular files into a private staging directory,
-then publishes them with a native atomic no-replace rename. This path runs no
-downloaded source, compiler or candidate configuration, and privileged
-controllers load the helper strictly from their pinned action source.
-
-Existing Core trees are fully reverified file by file; a `main.roc` file or
-receipt alone never suffices. Only a verified tree allows removing its adjacent
-regular `.deps` sidecar. Symlinks, partial trees, extra files, modified bytes
-and unsafe cache entries fail closed. Unix checks UID ownership and private
-permissions; Windows checks regular files, link counts and reparse points,
-relying on a caller-private cache without asserting SID ownership. The helper
-cannot defend against another hostile process sharing the same cache authority,
-and it never copies IR, creates dependency sidecars or touches provider or
-artifact stores.
-
-The read-only compatibility runner can invoke this same pinned helper with its
-explicitly selected Roc compiler inside a fresh managed cache. That mode runs
-official `roc unbundle` followed by the same full-file checks, separate from
-the compiler-free bootstrap used by privileged controllers; controller setup
-never picks an ambient `roc` or unpinned compiler.
-
 === Blueprint caches and task execution
 
 The default executable cache is separate from the artifact store and keyed by

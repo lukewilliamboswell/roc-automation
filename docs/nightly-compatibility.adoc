@@ -125,17 +125,6 @@ run on Windows and requesting either shared installer on Windows fails. For a
 mixed matrix, keep both installers off and let a portable setup script pick the
 right steps per OS.
 
-`blueprint-core-version: '0.12.0'` is a narrow option for published Blueprint
-applications that need that release's Core package. It requires an empty
-`setup-command` and runs only in the read-only test phase. The wrapper builds an
-argv array pointing to the pinned Core helper with the selected compiler's
-absolute path, and the runner executes it without tokens inside its managed
-empty cache before compiling archived examples. The helper admits the fixed
-public Core asset with official `roc unbundle` and full-file verification, so no
-caller script or receipt can swap in another source. This works on native
-Windows without enabling either shared installer. See
-xref:security-model.adoc#blueprint-core-bootstrap[Core bootstrap admission].
-
 `test-environment` accepts a JSON array of public name/value records, such as
 `[{"name":"DISPLAY","value":":99"}]`, for headless native test setups. Reserved
 compiler, cache and Actions variables cannot be overridden, and names and

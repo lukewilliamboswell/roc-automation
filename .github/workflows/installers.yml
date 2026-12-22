@@ -6,7 +6,6 @@ on:
       - 'actions/setup-blueprint/**'
       - 'actions/setup-kai/**'
       - 'actions/setup-roc-nightly/**'
-      - 'tests/*blueprint_core*'
       - 'tests/test_setup_blueprint.py'
       - 'tests/fixtures/**'
       - 'Blueprint.roc'
@@ -50,17 +49,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-24.04, nix: 'true', version: '' }
-          - { runner: ubuntu-24.04-arm, nix: 'true', version: '' }
-          - { runner: macos-15, nix: 'true', version: '' }
-          # Exercise the current admitted release on all five systems, and
-          # retain the older explicit-version installation contract.
-          - { runner: macos-15-intel, nix: 'false', version: '' }
-          - { runner: windows-2025, nix: 'false', version: '' }
-          - { runner: ubuntu-24.04, nix: 'false', version: 0.12.0 }
-          - { runner: windows-2025, nix: 'false', version: 0.12.0 }
-          - { runner: macos-15-intel, nix: 'false', version: 0.10.0 }
-          - { runner: windows-2025, nix: 'false', version: 0.10.0 }
+          - { runner: ubuntu-24.04, nix: 'true' }
+          - { runner: ubuntu-24.04-arm, nix: 'true' }
+          - { runner: macos-15, nix: 'true' }
+          - { runner: macos-15-intel, nix: 'false' }
+          - { runner: windows-2025, nix: 'false' }
     runs-on: ${{ matrix.runner }}
     env:
       PYTHON_COMMAND: ${{ startsWith(matrix.runner, 'windows-') && 'python' || 'python3' }}
@@ -71,47 +64,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Select private native Core test caches
-        run: |
-          "$PYTHON_COMMAND" - <<'PY'
-          import os
-          from pathlib import Path
-          root = Path(os.environ["RUNNER_TEMP"])
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
-              output.write("XDG_CACHE_HOME=" + str(root / "blueprint-core-action-cache") + "\n")
-              output.write("ROC_CACHE_DIR=" + str(root / "blueprint-core-action-ir") + "\n")
-          PY
-      - name: Exercise native Core admission and installer boundaries
-        if: matrix.version == ''
-        run: |
-          "$PYTHON_COMMAND" -m unittest discover -s tests -p test_blueprint_core_sources.py -v
-          "$PYTHON_COMMAND" -m unittest discover -s tests -p test_setup_blueprint.py -v
+      - name: Exercise installer boundaries
+        run: '"$PYTHON_COMMAND" -m unittest discover -s tests -p test_setup_blueprint.py -v'
       - id: blueprint
         uses: ./actions/setup-blueprint
         with:
-          # Check real configuration evaluation before installing any provider.
-          install-nix: 'false'
-          version: ${{ matrix.version }}
-      - name: Evaluate known Core with the installed native CLI before providers
-        if: matrix.version == '0.12.0'
-        env:
-          BLUEPRINT: ${{ steps.blueprint.outputs.blueprint-path }}
-          BLUEPRINT_SYSTEM: ${{ steps.blueprint.outputs.system }}
-          BLUEPRINT_VERSION: ${{ steps.blueprint.outputs.version }}
-        run: '"$PYTHON_COMMAND" tests/run_blueprint_core_smoke.py'
-      - name: Exercise requested provider installation after native Core evaluation
-        if: matrix.nix == 'true'
-        uses: ./actions/setup-blueprint
-        with:
-          install-nix: 'true'
-          version: ${{ matrix.version }}
+          install-nix: ${{ matrix.nix }}
       - name: Check the installed command
         env:
           BLUEPRINT: ${{ steps.blueprint.outputs.blueprint-path }}
           VERSION: ${{ steps.blueprint.outputs.version }}
           NIX: ${{ matrix.nix }}
         run: |
-          # The action took the release from Blueprint.roc or its input; the binary must agree.
+          # The action took the release from Blueprint.roc; the binary must agree.
           test -n "$VERSION"
           test "$(blueprint --version)" = "$VERSION"
           # Git Bash spells the Windows path differently; the file must still be the one installed.
@@ -120,12 +85,3 @@ jobs:
             nix --version
             blueprint --help
           fi
-      - name: Install the fixed compiler only after the compiler-free native checks
-        if: matrix.version == '0.12.0'
-        uses: ./actions/setup-roc-nightly
-        with:
-          nightly-tag: nightly-2026-11-07-ad3a5d2
-          cache: 'false'
-      - name: Exercise explicit trusted-compiler Core admission in fresh source and IR caches
-        if: matrix.version == '0.12.0'
-        run: '"$PYTHON_COMMAND" tests/run_blueprint_core_smoke.py --compiler-mode'

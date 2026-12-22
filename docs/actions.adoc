@@ -99,25 +99,6 @@ it to `PATH`. It needs no token. See
 xref:security-model.adoc#the-blueprint-binary[The `blueprint` binary] for what
 the checksum proves.
 
-For recorded Blueprint `0.12.0` digests, the installer also admits that
-release's fixed Core source before exposing `blueprint`. It fetches the public
-release asset from its public GitHub release download URL without credentials
-(avoiding the 60-request/hour anonymous API limit), retrying transient transport
-errors (HTTP 429/5xx, download deadlines and transient curl network failures) up
-to 3 attempts with 1-second and 3-second backoff while failing immediately on
-non-transient HTTP 4xx, oversize, TLS certificate or integrity errors. It then
-verifies the compressed and tar SHA-256 digests and all 25 regular files before
-atomically inserting the tree into Roc's package cache. Admission needs Python
-3.14's `compression.zstd` module or a trusted host `zstd`, and installs no
-compiler. Other releases and custom caller-supplied executable digests skip
-Core admission.
-
-On reuse, every Core file is re-verified; partial, modified, linked or unsafe
-entries fail closed, and an adjacent regular `.deps` sidecar is invalidated only
-after verification succeeds. Keep the cache private to the caller (Windows
-checks regular files and reparse points without claiming SID ownership). See
-xref:security-model.adoc#blueprint-core-bootstrap[Core bootstrap admission].
-
 [#blueprint-tool]
 == `actions/blueprint-tool`
 

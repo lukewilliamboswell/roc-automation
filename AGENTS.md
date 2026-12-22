@@ -6,6 +6,12 @@ references must use full SHAs. Add meaningful regression tests for security and
 state-transition changes. Do not weaken validation or claim badge compliance from
 configuration files alone. Use signed commits and PRs after initial bootstrap.
 
+Keep no legacy code and no compatibility layers. Support the current Blueprint and
+the latest versioned Roc release; consumers pin a commit and upgrade when they
+choose. When adopting a release, move everything to it and delete the code, tests,
+matrix entries and records that served the old one in the same PR. Never add shims,
+aliases or per-version branches. Combine related changes in one PR.
+
 Keep the manual scoped to shared tooling, workflow boundaries and evidence;
 product-specific security design and project governance remain with maintainers.
 Explain concrete risks, principles, controls, verification and residual assumptions

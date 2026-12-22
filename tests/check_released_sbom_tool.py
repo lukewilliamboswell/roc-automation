@@ -23,23 +23,9 @@ sidecars = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sidecars)
 sys.path.insert(0, str(ROOT / "actions/sbom-sidecars"))
 import verify_transferred
-VERSION = os.environ.get("BLUEPRINT_VERSION", "0.11.0")
-FIXTURE_DIGESTS = {
-    "0.11.0": "ab138ce9fcc20736ca014d81e27d865cadb653d6dedfaff149cd23fb8d57a42a",
-    "0.12.0": "d6c2582aab61b45c9df4feefa883df834643b304e9c3588c7731f467207bfada",
-    "0.13.0": "2098dc20816af426f65447614f1f210ad08a31abcf731d9ac05f5ab613a4589d",
-    "0.15.0-rc.1": "3698b3aae5a705b9906b95f7f20d9c24ada0747ccda08cc1a364f312dc629a18",
-    "0.15.0": "6e8e04a58b8a8d65aaa3ab1b4217e2272cd3f43f8d1f31c60ad4b0df53d40f46",
-    "0.16.0": "79211dc8c91f72074fd97a0ee3181721b1694f6afcda69a646e3ef5b5abcdc54",
-}
-CYCLONEDX_PROFILES = {
-    "0.11.0": "standard-containment-v1",
-    "0.12.0": "standard-containment-v1",
-    "0.13.0": "standard-evidence-v2",
-    "0.15.0-rc.1": "standard-evidence-v2",
-    "0.15.0": "standard-evidence-v2",
-    "0.16.0": "standard-evidence-v2",
-}
+VERSION = "0.16.0"
+FIXTURE_DIGEST = "79211dc8c91f72074fd97a0ee3181721b1694f6afcda69a646e3ef5b5abcdc54"
+CYCLONEDX_PROFILE = "standard-evidence-v2"
 
 
 class Tool(NamedTuple):
@@ -84,7 +70,7 @@ def main():
             tool_identity = {"url": sidecars.binary_url(VERSION, system), "sha256": recorded["binaries"][system]}
         archive = root / "fixtures.zip"
         sidecars.setup_blueprint.fetch(f"{sidecars.setup_blueprint.RELEASES}/{VERSION}/roc-blueprint-sbom-fixtures-{VERSION}.zip", archive)
-        assert sidecars.sha256_of(archive) == FIXTURE_DIGESTS[VERSION], "released fixture bytes differ from their reviewed digest"
+        assert sidecars.sha256_of(archive) == FIXTURE_DIGEST, "released fixture bytes differ from their reviewed digest"
         with zipfile.ZipFile(archive) as source:
             for item in source.infolist():
                 name = Path(item.filename)
@@ -114,7 +100,7 @@ def main():
         assert platform["components"][0]["bom-ref"] == "native"
         compiler = next(item for item in bom["components"] if item["bom-ref"] == "compiler")
         assert compiler["scope"] == "excluded"
-        assert {item["value"] for item in bom["metadata"]["properties"] if item["name"] == "blueprint:cyclonedx-profile"} == {CYCLONEDX_PROFILES[VERSION]}
+        assert {item["value"] for item in bom["metadata"]["properties"] if item["name"] == "blueprint:cyclonedx-profile"} == {CYCLONEDX_PROFILE}
         assert "native-closure" in json.dumps(bom)
         check(tool, fixtures, "check", fixtures / "legacy/blueprint-0.8.cdx.json")
 

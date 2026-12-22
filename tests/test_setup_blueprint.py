@@ -119,7 +119,7 @@ class SetupBlueprintTests(unittest.TestCase):
     def test_new_releases_select_all_native_assets_and_enforce_reviewed_checksums(self):
         runners = [("Linux", "X64"), ("Linux", "ARM64"),
                    ("macOS", "ARM64"), ("macOS", "X64"), ("Windows", "X64")]
-        for version in ("0.11.0", "0.12.0", "0.15.0-rc.1", "0.15.0", "0.16.0"):
+        for version in ("0.11.0", "0.15.0-rc.1", "0.15.0", "0.16.0"):
             self.check_native_release(version, runners)
 
     def check_native_release(self, version, runners):
@@ -239,11 +239,7 @@ class SetupBlueprintTests(unittest.TestCase):
         (root / "temp").mkdir(exist_ok=True)
         (root / "workspace").mkdir(exist_ok=True)
         seen = []
-        # These tests isolate CLI selection/hash admission with synthetic binary
-        # bytes. Core ordering, failure and native payload admission have their
-        # own integration and fixed-source tests.
-        with patch.dict(os.environ, env, clear=True), patch.object(setup, "fetch", serving(content, seen)), \
-                patch.object(setup.core_sources, "admit", return_value=None):
+        with patch.dict(os.environ, env, clear=True), patch.object(setup, "fetch", serving(content, seen)):
             with patch.object(setup, "known_releases", lambda: known):
                 setup.main()
         return seen

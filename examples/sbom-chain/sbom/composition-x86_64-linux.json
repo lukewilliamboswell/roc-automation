@@ -1,5 +1,5 @@
 {
-  "profile": "blueprint-spdx-3.0-v1",
+  "profile": "blueprint-spdx-3.0-v2",
   "components": [
     {
       "id": "app",
@@ -18,13 +18,13 @@
     {
       "id": "basic-cli",
       "name": "basic-cli",
-      "version": "0.26.0-rc2",
+      "version": "0.28.1",
       "producer": "Organization: Roc contributors",
       "license": "UPL-1.0",
       "license_url": "",
-      "identity": "https://github.com/roc-lang/basic-cli/releases/tag/0.26.0-rc2",
-      "download": "https://github.com/roc-lang/basic-cli/releases/download/0.26.0-rc2/Gj3zVDr3qrQa6aTh7Z1zgUfe9NeBE6R76T5ho3xrc8af.tar.zst",
-      "sha256": "5778e6dc0354d5e7fb5b0725eff8e04da3c8d656049c63b43e3cc275ebefaf8b",
+      "identity": "https://github.com/roc-lang/basic-cli/releases/tag/0.28.1",
+      "download": "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+      "sha256": "aabb4b24baca04f86607b644be9f4ec8ff373de131b9aea909e2ec722e908356",
       "modified": "",
       "target": "x86_64-linux",
       "origin": "reviewed"
@@ -32,7 +32,7 @@
     {
       "id": "roc-stable",
       "name": "roc",
-      "version": "nightly-2026-10-21-5349569",
+      "version": "0.1.0",
       "producer": "Organization: Roc contributors",
       "license": "UPL-1.0",
       "license_url": "",
@@ -45,8 +45,8 @@
     },
     {
       "id": "blueprint-core",
-      "name": "roc-blueprint-core-9Z7WuswxTGgKd4i3cM5JDf5Kq9JqBpWoMxtWHALnjMcC.tar.zst",
-      "version": "0.7.0",
+      "name": "roc-blueprint-core-NJWktqwG9Pgw7veFQxdwLfTSNdikCuE3DMVCLKGtjH1.tar.zst",
+      "version": "0.16.0",
       "producer": "Person: Luke Boswell",
       "license": "UPL-1.0",
       "license_url": "",
@@ -122,7 +122,7 @@
   "unavailable_sboms": [
     {
       "component": "roc-stable",
-      "reason": "roc-lang/nightlies publishes no SBOM beside its compiler archives",
+      "reason": "roc-lang/roc publishes no SBOM beside its compiler archives",
       "contact": "https://github.com/roc-lang/roc/security/policy"
     }
   ]
