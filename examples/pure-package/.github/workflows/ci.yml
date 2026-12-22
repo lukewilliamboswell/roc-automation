@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@8dceb5974c9171c2cb4660521ff39a5c084ae73d
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c67311988ca20bc19e2a337a3697c97ccdc23468
         with:
           cache: 'true'
           cache-workload: docs
@@ -31,8 +31,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@8dceb5974c9171c2cb4660521ff39a5c084ae73d
-      - uses: roc-lang/setup-roc@f5a74bf90aa694b43ab4a7cbfdb19273bc6aa697
-        with:
-          version: nightly-new-compiler
+      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c67311988ca20bc19e2a337a3697c97ccdc23468
+      - uses: lukewilliamboswell/roc-automation/actions/setup-roc-nightly@c67311988ca20bc19e2a337a3697c97ccdc23468
       - run: blueprint run check-package

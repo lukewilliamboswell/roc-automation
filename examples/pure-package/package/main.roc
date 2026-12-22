@@ -1,1 +1,1 @@
-package [Greeting]
+package [Greeting] {}

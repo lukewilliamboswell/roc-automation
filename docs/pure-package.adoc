@@ -130,7 +130,7 @@ In a read-only build job, call the shared setup action after checkout:
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
   with:
     persist-credentials: false
-- uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@8dceb5974c9171c2cb4660521ff39a5c084ae73d
+- uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@c67311988ca20bc19e2a337a3697c97ccdc23468
   with:
     cache: 'true'
     cache-workload: docs
@@ -195,13 +195,13 @@ use the example's `docs-path` task and the shared handoff action:
 [source,yaml]
 ----
 - id: renderer
-  uses: lukewilliamboswell/roc-automation/actions/blueprint-tool@8dceb5974c9171c2cb4660521ff39a5c084ae73d
+  uses: lukewilliamboswell/roc-automation/actions/blueprint-tool@c67311988ca20bc19e2a337a3697c97ccdc23468
   with:
     task: docs-path
     label: roc-docs
     measure: 'true'
     output-directory: .docs-out
-- uses: lukewilliamboswell/roc-automation/actions/build-docs@8dceb5974c9171c2cb4660521ff39a5c084ae73d
+- uses: lukewilliamboswell/roc-automation/actions/build-docs@c67311988ca20bc19e2a337a3697c97ccdc23468
   with:
     renderer-binary: ${{ steps.renderer.outputs.binary }}
     pdf-filename: example.pdf
