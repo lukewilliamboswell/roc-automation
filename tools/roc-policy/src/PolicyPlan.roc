@@ -1,13 +1,59 @@
 import ConstantData
+import ImportGlob
 import PolicyConfig
 import PathGlob
 
 ## Pure schema and composition layer. Source loading and trust belong to callers.
 PolicyPlan :: [].{
+	RuleKind : [
+		Dependency,
+		CompilerPin,
+		NoCompilerPin,
+		ForbiddenImport,
+		ForbiddenFileImport,
+		Spelling,
+		Phrase,
+		PublicDocs,
+		NoCrash,
+		NoDebug,
+		NoPlaceholders,
+		ExpectDocs,
+		TautologicalExpect,
+		CrashMessageFormat,
+		NoStrError,
+		NoGenericOptional,
+		RequireTopLevelAnnotation,
+		BoolFunctionPrefix,
+		NoDiscardedEffects,
+		UnusedDeclaration,
+		UnusedImport,
+		ForbiddenReference,
+	]
 	Profile : { name : Str, builtin : Str, version : U64, path : Str, definition : Str, sha256 : Str }
-	Rule : { id : Str, legacy : PolicyConfig.Rule, include : List(Str), exclude : List(Str), level : [Off, Warning, Error], require_match : Bool, origin : Str, trace : List(Str) }
+	Rule : {
+		id : Str,
+		kind : RuleKind,
+		legacy : PolicyConfig.Rule,
+		pattern : Str,
+		replacement : Str,
+		entrypoints : List(Str),
+		prefixes : List(Str),
+		allow : List(Str),
+		include_associated : Bool,
+		require_module : Bool,
+		include : List(Str),
+		exclude : List(Str),
+		level : [Off, Warning, Error],
+		require_match : Bool,
+		origin : Str,
+		trace : List(Str),
+	}
 	Override : { rule : Str, include : List(Str), exclude : List(Str), reason : Str, require_match : Bool, changes : List((Str, ConstantData.Value)) }
 	Plan : { schema_version : U64, roots : List(Str), exclude : List(Str), test_roots : List(Str), test_main : Str, max_warnings : U64, profiles : List(Profile), rules : List(Rule), overrides : List(Override) }
+
+	## True when a PublicDocs rule derives its checked modules from package headers.
+	uses_entrypoints : Rule -> Bool
+	uses_entrypoints = |rule| rule.kind == PublicDocs and !rule.entrypoints.is_empty()
 
 	decode : Str, Str -> Try(Plan, Str)
 	decode = |source, definition| {
@@ -19,7 +65,7 @@ PolicyPlan :: [].{
 			var $rules = []
 			for rule in old.rules {
 				id = "legacy/${($rules.len() + 1).to_str()}"
-				$rules = $rules.append({ id, legacy: rule, include: [rule.scope, "${rule.scope}/**"], exclude: [], level: Error, require_match: True, origin: "schema1", trace: ["schema1"] })
+				$rules = $rules.append(default_rule(id, from_legacy_kind(rule.kind), rule, [rule.scope, "${rule.scope}/**"], [], Error, True, "schema1"))
 			}
 			return Ok({ schema_version: 1, roots: old.roots, exclude: [], test_roots: old.test_roots, test_main: old.test_main, max_warnings: 18446744073709551615, profiles: [], rules: $rules, overrides: [] })
 		}
@@ -79,12 +125,34 @@ PolicyPlan :: [].{
 				}
 				include = optional_globs(f, "include", [])?
 				override_exclude = optional_globs(f, "exclude", [])?
-				changes = object(required(f, "changes")?, ["level", "include", "exclude", "require_match", "name", "value", "phrase", "replacement", "channels", "accepted_words", "accepted_identifiers", "corrections"])?
+				changes = object(
+					required(f, "changes")?,
+					[
+						"level",
+						"include",
+						"exclude",
+						"require_match",
+						"name",
+						"value",
+						"pattern",
+						"phrase",
+						"replacement",
+						"entrypoints",
+						"prefixes",
+						"allow",
+						"include_associated",
+						"require_module",
+						"channels",
+						"accepted_words",
+						"accepted_identifiers",
+						"corrections",
+					],
+				)?
 				if changes.is_empty() {
 					return Err("override changes must not be empty")
 				}
-				if (!include.is_empty() or !override_exclude.is_empty()) and (contains_key(changes, "include") or contains_key(changes, "exclude") or contains_key(changes, "require_match")) {
-					return Err("file-scoped overrides cannot modify selectors or aggregate require_match")
+				if (!include.is_empty() or !override_exclude.is_empty()) and (contains_key(changes, "include") or contains_key(changes, "exclude") or contains_key(changes, "require_match") or contains_key(changes, "entrypoints")) {
+					return Err("file-scoped overrides cannot modify selectors, entrypoints or aggregate require_match")
 				}
 				require_match = optional_bool(f, "require_match", True)?
 				$overrides = $overrides.append({ rule, include, exclude: override_exclude, reason, require_match, changes })
@@ -185,6 +253,8 @@ PolicyPlan :: [].{
 	selected = |plan, rule, path| {
 		if plan.schema_version == 1 {
 			path == rule.legacy.scope or path.starts_with("${rule.legacy.scope}/")
+		} else if PolicyPlan.uses_entrypoints(rule) {
+			False
 		} else {
 			PathGlob.any_match(rule.include, path) and !PathGlob.any_match(rule.exclude, path)
 		}
@@ -341,7 +411,7 @@ corrections = |v| {
 	Ok($out)
 }
 
-# Decode through the existing kind validator to keep leaf semantics in one place.
+# Decode through the schema-2 validator so all rule kinds share one contract.
 decode_rules : ConstantData.Value, Str -> Try(List(PolicyPlan.Rule), Str)
 decode_rules = |v, origin| {
 	var $out = []
@@ -350,7 +420,31 @@ decode_rules = |v, origin| {
 		return Err("at most 10000 rules are supported")
 	}
 	for entry in entries {
-		f = object(entry, ["id", "kind", "include", "exclude", "level", "require_match", "name", "value", "phrase", "replacement", "channels", "accepted_words", "accepted_identifiers", "corrections"])?
+		f = object(
+			entry,
+			[
+				"id",
+				"kind",
+				"include",
+				"exclude",
+				"level",
+				"require_match",
+				"name",
+				"value",
+				"pattern",
+				"phrase",
+				"replacement",
+				"entrypoints",
+				"prefixes",
+				"allow",
+				"include_associated",
+				"require_module",
+				"channels",
+				"accepted_words",
+				"accepted_identifiers",
+				"corrections",
+			],
+		)?
 		id = string(required(f, "id")?)?
 		if !valid_id(id) or $out.any(|r| r.id == id) {
 			return Err("invalid or duplicate rule ID")
@@ -360,28 +454,102 @@ decode_rules = |v, origin| {
 			Tag("CompilerPin") => CompilerPin
 			Tag("NoCompilerPin") => NoCompilerPin
 			Tag("ForbiddenImport") => ForbiddenImport
+			Tag("ForbiddenFileImport") => ForbiddenFileImport
 			Tag("Spelling") => Spelling
 			Tag("Phrase") => Phrase
 			Tag("PublicDocs") => PublicDocs
 			Tag("NoCrash") => NoCrash
+			Tag("NoDebug") => NoDebug
+			Tag("NoPlaceholders") => NoPlaceholders
+			Tag("ExpectDocs") => ExpectDocs
+			Tag("TautologicalExpect") => TautologicalExpect
+			Tag("CrashMessageFormat") => CrashMessageFormat
+			Tag("NoStrError") => NoStrError
+			Tag("NoGenericOptional") => NoGenericOptional
+			Tag("RequireTopLevelAnnotation") => RequireTopLevelAnnotation
+			Tag("BoolFunctionPrefix") => BoolFunctionPrefix
+			Tag("NoDiscardedEffects") => NoDiscardedEffects
+			Tag("UnusedDeclaration") => UnusedDeclaration
+			Tag("UnusedImport") => UnusedImport
+			Tag("ForbiddenReference") => ForbiddenReference
 			_ => return Err("unknown rule kind")
+		}
+		if kind == ForbiddenImport {
+			has_name = contains_key(f, "name")
+			has_pattern = contains_key(f, "pattern")
+			if has_name == has_pattern {
+				return Err("ForbiddenImport requires exactly one of name or pattern")
+			}
+		}
+		if kind == PublicDocs and contains_key(f, "include") and contains_key(f, "entrypoints") {
+			return Err("PublicDocs accepts either include or entrypoints, not both")
 		}
 		required_options = match kind {
 			Dependency => ["name", "value"]
 			CompilerPin => ["value"]
-			ForbiddenImport => ["name"]
+			ForbiddenFileImport => ["pattern"]
+			ForbiddenReference => ["name"]
 			Phrase => ["phrase"]
 			_ => []
 		}
 		if !required_options.all(|key| contains_key(f, key)) {
 			return Err("missing required rule option")
 		}
-		legacy = { kind, scope: "", name: "roc", value: "", channels: [Comments, Identifiers, Prose], allow: [], accepted_identifiers: [], words: [] }
-		rule = { id, legacy, include: optional_globs(f, "include", ["**"])?, exclude: optional_globs(f, "exclude", [])?, level: if (contains_key(f, "level")) level(required(f, "level")?)? else Error, require_match: optional_bool(f, "require_match", True)?, origin, trace: [origin] }
+		legacy_kind = to_legacy_kind(kind)
+		legacy_name = if (kind == ForbiddenImport and contains_key(f, "pattern")) "import-pattern" else "roc"
+		legacy = { kind: legacy_kind, scope: "", name: legacy_name, value: "", channels: [Comments, Identifiers, Prose], allow: [], accepted_identifiers: [], words: [] }
+		default_include = if (kind == PublicDocs and contains_key(f, "entrypoints")) [] else ["**"]
+		include = optional_globs(f, "include", default_include)?
+		exclude = optional_globs(f, "exclude", [])?
+		rule_level = if (contains_key(f, "level")) level(required(f, "level")?)? else Error
+		require_match = optional_bool(f, "require_match", True)?
+		rule = default_rule(id, kind, legacy, include, exclude, rule_level, require_match, origin)
 		changes = f.keep_if(|(k, _)| !["id", "kind", "include", "exclude", "level", "require_match"].contains(k))
 		$out = $out.append(validate_rule(apply_fields(rule, changes, False)?)?)
 	}
 	Ok($out)
+}
+
+from_legacy_kind = |kind| match kind {
+	Dependency => Dependency
+	CompilerPin => CompilerPin
+	NoCompilerPin => NoCompilerPin
+	ForbiddenImport => ForbiddenImport
+	Spelling => Spelling
+	Phrase => Phrase
+	PublicDocs => PublicDocs
+	NoCrash => NoCrash
+}
+
+to_legacy_kind = |kind| match kind {
+	Dependency => Dependency
+	CompilerPin => CompilerPin
+	NoCompilerPin => NoCompilerPin
+	ForbiddenImport => ForbiddenImport
+	Spelling => Spelling
+	Phrase => Phrase
+	PublicDocs => PublicDocs
+	_ => NoCrash
+}
+
+default_rule : Str, PolicyPlan.RuleKind, PolicyConfig.Rule, List(Str), List(Str), [Off, Warning, Error], Bool, Str -> PolicyPlan.Rule
+default_rule = |id, kind, legacy, include, exclude, rule_level, require_match, origin| {
+	id,
+	kind,
+	legacy,
+	pattern: "",
+	replacement: "",
+	entrypoints: [],
+	prefixes: if (kind == BoolFunctionPrefix) ["is_", "has_"] else [],
+	allow: if (kind == BoolFunctionPrefix) ["not"] else [],
+	include_associated: True,
+	require_module: False,
+	include,
+	exclude,
+	level: rule_level,
+	require_match,
+	origin,
+	trace: [origin],
 }
 
 apply : PolicyPlan.Rule, PolicyPlan.Override -> Try(PolicyPlan.Rule, Str)
@@ -392,16 +560,29 @@ apply = |rule, override| {
 
 apply_fields : PolicyPlan.Rule, List((Str, ConstantData.Value)), Bool -> Try(PolicyPlan.Rule, Str)
 apply_fields = |rule, changes, operations| {
-	allowed = match rule.legacy.kind {
+	allowed = match rule.kind {
 		Dependency => ["name", "value"]
 		CompilerPin => ["value"]
-		ForbiddenImport => ["name"]
-		NoCompilerPin | PublicDocs | NoCrash => []
+		ForbiddenImport => ["name", "pattern"]
+		ForbiddenFileImport => ["pattern"]
+		ForbiddenReference => ["name", "replacement"]
+		NoCompilerPin | NoCrash | NoDebug | NoPlaceholders | ExpectDocs | TautologicalExpect | NoStrError | NoGenericOptional | UnusedDeclaration | UnusedImport => []
+		PublicDocs => ["entrypoints"]
+		RequireTopLevelAnnotation => ["include_associated"]
+		CrashMessageFormat => ["require_module"]
+		BoolFunctionPrefix => ["prefixes", "allow"]
+		NoDiscardedEffects => ["allow"]
 		Spelling => ["channels", "accepted_words", "accepted_identifiers", "corrections"]
 		Phrase => ["channels", "phrase", "replacement"]
 	}
 	if changes.any(|(k, _)| !["level", "include", "exclude", "require_match"].contains(k) and !allowed.contains(k)) {
 		return Err("irrelevant field for rule kind")
+	}
+	if rule.kind == ForbiddenImport and contains_key(changes, "name") and contains_key(changes, "pattern") {
+		return Err("ForbiddenImport accepts either name or pattern, not both")
+	}
+	if rule.kind == PublicDocs and contains_key(changes, "include") and contains_key(changes, "entrypoints") {
+		return Err("PublicDocs accepts either include or entrypoints, not both")
 	}
 	var $r = rule
 	var $leaf = rule.legacy
@@ -414,16 +595,51 @@ apply_fields = |rule, changes, operations| {
 				$r = { ..$r, require_match: boolean(value)? }
 			}
 			"include" => {
-				$r = { ..$r, include: if (operations) update_strings($r.include, value, False, True)? else globs(value)? }
+				updated_include = if (operations) update_strings($r.include, value, False, True)? else globs(value)?
+				$r = { ..$r, include: updated_include, entrypoints: if ($r.kind == PublicDocs) [] else $r.entrypoints }
 			}
 			"exclude" => {
 				$r = { ..$r, exclude: if (operations) update_strings($r.exclude, value, False, True)? else globs(value)? }
 			}
+			"entrypoints" => {
+				updated_entries = if (operations) update_entry_paths($r.entrypoints, value)? else paths(value)?
+				$r = { ..$r, entrypoints: updated_entries, include: [] }
+			}
+			"pattern" => {
+				pat = string(value)?
+				_ok = ImportGlob.validate(pat)?
+				$r = { ..$r, pattern: pat }
+				if $r.kind == ForbiddenImport {
+					$leaf = { ..$leaf, name: "import-pattern" }
+				}
+			}
 			"name" | "phrase" => {
-				$leaf = { ..$leaf, name: string(value)? }
+				name_text = string(value)?
+				$leaf = { ..$leaf, name: name_text }
+				if $r.kind == ForbiddenImport {
+					$r = { ..$r, pattern: "" }
+				}
 			}
 			"value" | "replacement" => {
-				$leaf = { ..$leaf, value: string(value)? }
+				val_text = string(value)?
+				$leaf = { ..$leaf, value: val_text }
+				if key == "replacement" {
+					$r = { ..$r, replacement: val_text }
+				}
+			}
+			"prefixes" => {
+				updated_prefixes = if (operations) update_exact_strings($r.prefixes, value, "prefixes")? else exact_strings(value, "prefixes")?
+				$r = { ..$r, prefixes: updated_prefixes }
+			}
+			"allow" => {
+				updated_allow = if (operations) update_exact_strings($r.allow, value, "allow")? else exact_strings(value, "allow")?
+				$r = { ..$r, allow: updated_allow }
+			}
+			"include_associated" => {
+				$r = { ..$r, include_associated: boolean(value)? }
+			}
+			"require_module" => {
+				$r = { ..$r, require_module: boolean(value)? }
 			}
 			"accepted_words" => {
 				accepted = if (operations) update_strings($leaf.allow, value, True, False)? else words(value)?
@@ -480,11 +696,20 @@ apply_fields = |rule, changes, operations| {
 			_ => return Err("unknown change")
 		}
 	}
-	if $leaf.name.is_empty() or (($leaf.kind == Dependency or $leaf.kind == CompilerPin) and $leaf.value.is_empty()) {
+	if ($r.kind == Dependency or $r.kind == ForbiddenReference or $r.kind == Phrase or ($r.kind == ForbiddenImport and $r.pattern.is_empty())) and $leaf.name.is_empty() {
 		return Err("rule name/value must not be empty")
 	}
-	if $leaf.kind == Phrase and !$leaf.name.to_utf8().any(|b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or b >= 128) {
+	if ($r.kind == Dependency or $r.kind == CompilerPin) and $leaf.value.is_empty() {
+		return Err("rule name/value must not be empty")
+	}
+	if $r.kind == Phrase and !$leaf.name.to_utf8().any(|b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or b >= 128) {
 		return Err("phrase must contain a word")
+	}
+	if $r.kind == ForbiddenFileImport and $r.pattern.is_empty() {
+		return Err("ForbiddenFileImport requires a nonempty pattern")
+	}
+	if $r.kind == BoolFunctionPrefix and $r.prefixes.is_empty() {
+		return Err("BoolFunctionPrefix prefixes must not be empty")
 	}
 
 	Ok({ ..$r, legacy: $leaf })
@@ -538,13 +763,76 @@ parse_u64 = |s| {
 
 validate_rule : PolicyPlan.Rule -> Try(PolicyPlan.Rule, Str)
 validate_rule = |rule| {
-	if rule.include.is_empty() {
+	if PolicyPlan.uses_entrypoints(rule) {
+		if !rule.entrypoints.all(PolicyConfig.safe_path) {
+			return Err("entrypoints must be nonempty safe relative paths")
+		}
+	} else if rule.include.is_empty() {
 		return Err("rule include must not be empty")
 	}
 	if rule.legacy.channels.is_empty() {
 		return Err("channels must not be empty")
 	}
+	if rule.kind == BoolFunctionPrefix and rule.prefixes.is_empty() {
+		return Err("BoolFunctionPrefix prefixes must not be empty")
+	}
 	Ok(rule)
+}
+
+exact_strings : ConstantData.Value, Str -> Try(List(Str), Str)
+exact_strings = |v, label| {
+	xs = strings(v)?
+	var $seen = []
+	for x in xs {
+		if x.is_empty() or $seen.contains(x) {
+			return Err("empty or duplicate ${label} entry")
+		}
+		$seen = $seen.append(x)
+	}
+	Ok(xs)
+}
+
+update_exact_strings : List(Str), ConstantData.Value, Str -> Try(List(Str), Str)
+update_exact_strings = |current, v, label| {
+	f = operation(v)?
+	if contains_key(f, "replace") {
+		return exact_strings(required(f, "replace")?, label)
+	}
+	add = if (contains_key(f, "add")) exact_strings(required(f, "add")?, label)? else []
+	remove = if (contains_key(f, "remove")) exact_strings(required(f, "remove")?, label)? else []
+	if add.any(|s| remove.contains(s)) {
+		return Err("contradictory ${label} operations")
+	}
+	var $out = current.keep_if(|s| !remove.contains(s))
+	for s in add {
+		if !$out.contains(s) {
+			$out = $out.append(s)
+		}
+	}
+	Ok($out)
+}
+
+update_entry_paths : List(Str), ConstantData.Value -> Try(List(Str), Str)
+update_entry_paths = |current, v| {
+	f = operation(v)?
+	if contains_key(f, "replace") {
+		return paths(required(f, "replace")?)
+	}
+	add = if (contains_key(f, "add")) paths(required(f, "add")?)? else []
+	remove = if (contains_key(f, "remove")) paths(required(f, "remove")?)? else []
+	if add.any(|s| remove.contains(s)) {
+		return Err("contradictory entrypoints operations")
+	}
+	var $out = current.keep_if(|s| !remove.contains(s))
+	for s in add {
+		if !$out.contains(s) {
+			$out = $out.append(s)
+		}
+	}
+	if $out.is_empty() {
+		return Err("entrypoints must not be empty")
+	}
+	Ok($out)
 }
 
 word_byte : U8 -> Bool

@@ -11,10 +11,12 @@ import cli.Stdout
 import cli.Stderr
 import src/CompilerPins
 import src/HostPath
+import src/ImportScope
 import src/Lint
 import src/PolicyConfig
 import src/PolicyPlan
 import src/PathGlob
+import src/PublicDocs
 import src/Sha256
 import src/EmbeddedProfiles
 import src/Options
@@ -112,18 +114,53 @@ execute! = |args| {
 				}
 			}
 			var $file_checked = False
-			for rule in selected {
-				required_header = if (config.schema_version == 1) file.path == rule.legacy.scope else rule.include.contains(file.path)
-				eligible = if (config.schema_version == 1) Lint.eligible(file.path, file.source, rule.legacy) else Lint.eligible_selected(file.path, file.source, rule.legacy, required_header)
-				if rule.level == Off or eligible {
-					$matched = $matched.append(rule.id)
+			if file.path.ends_with(".roc") {
+				roc_rules = selected.keep_if(|r| r.level != Off)
+				for rule in selected {
+					if rule.level == Off {
+						$matched = $matched.append(rule.id)
+					}
 				}
-				if rule.level != Off and eligible {
-					$file_checked = True
-					findings = Lint.check_selected(file.path, file.source, rule.legacy, required_header)
-					for issue in findings {
-						severity = if (issue.rule.ends_with("/incomplete")) "error" else level_name(rule.level)
-						$issues = $issues.append({ ..located(file, issue), rule_id: rule.id, level: severity, origin: rule.origin, trace: rule.trace })
+				if !roc_rules.is_empty() {
+					match Lint.parse_roc(file.source) {
+						Err(problem) => {
+							$file_checked = True
+							first_rule = roc_rules.first() ?? { id: "syntax", kind: NoCrash, legacy: { kind: NoCrash, scope: "", name: "", value: "", channels: [], allow: [], accepted_identifiers: [], words: [] }, pattern: "", replacement: "", entrypoints: [], prefixes: [], allow: [], include_associated: True, require_module: False, include: [], exclude: [], level: Error, require_match: True, origin: "runner", trace: [] }
+							for rule in roc_rules {
+								$matched = $matched.append(rule.id)
+							}
+							$issues = $issues.append({ ..located(file, problem), rule_id: first_rule.id, level: "error", origin: first_rule.origin, trace: first_rule.trace })
+						}
+						Ok(parsed) => {
+							scope = ImportScope.extract(parsed)
+							for rule in roc_rules {
+								required_header = if (config.schema_version == 1) file.path == rule.legacy.scope else rule.include.contains(file.path)
+								if Lint.eligible_parsed(parsed, rule, required_header) {
+									$matched = $matched.append(rule.id)
+									$file_checked = True
+									findings = Lint.check_parsed_rule(file.path, parsed, scope, rule, required_header)
+									for issue in findings {
+										severity = if (issue.rule.ends_with("/incomplete")) "error" else level_name(rule.level)
+										$issues = $issues.append({ ..located(file, issue), rule_id: rule.id, level: severity, origin: rule.origin, trace: rule.trace })
+									}
+								}
+							}
+						}
+					}
+				}
+			} else {
+				for rule in selected {
+					eligible = Lint.eligible_non_roc(rule)
+					if rule.level == Off or eligible {
+						$matched = $matched.append(rule.id)
+					}
+					if rule.level != Off and eligible {
+						$file_checked = True
+						findings = Lint.check_text_rule(file.source, rule)
+						for issue in findings {
+							severity = if (issue.rule.ends_with("/incomplete")) "error" else level_name(rule.level)
+							$issues = $issues.append({ ..located(file, issue), rule_id: rule.id, level: severity, origin: rule.origin, trace: rule.trace })
+						}
 					}
 				}
 			}
@@ -134,6 +171,60 @@ execute! = |args| {
 		global_rules = match PolicyPlan.global_rules(config) {
 			Ok(found) => found
 			Err(message) => return fail!(message)
+		}
+		var $checked_derived = []
+		for rule in global_rules {
+			if PolicyPlan.uses_entrypoints(rule) and rule.level != Off {
+				$matched = $matched.append(rule.id)
+				resolved = resolve_entrypoints!(root, rule)
+				for err_issue in resolved.errors {
+					$issues = $issues.append(err_issue)
+				}
+				for derived_path in resolved.paths {
+					effective_list = match PolicyPlan.effective_rules(config, derived_path) {
+						Ok(found) => found
+						Err(message) => return fail!(message)
+					}
+					effective = match effective_list.find_first(|candidate| candidate.id == rule.id) {
+						Ok(found) => found
+						Err(_) => rule
+					}
+					for (override, index) in config.overrides.map_with_index(|item, index| (item, index)) {
+						if override.rule == rule.id and PolicyPlan.override_matches(override, derived_path) {
+							$used_overrides = $used_overrides.append(index)
+						}
+					}
+					if effective.level != Off {
+						if !$checked_derived.contains(derived_path) {
+							$checked_derived = $checked_derived.append(derived_path)
+						}
+						match read_file!(root, derived_path) {
+							Ok(bytes) => {
+								file = { path: derived_path, source: bytes }
+								match Lint.parse_roc(bytes) {
+									Err(problem) => {
+										$issues = $issues.append({ ..located(file, problem), rule_id: effective.id, level: "error", origin: effective.origin, trace: effective.trace })
+									}
+									Ok(parsed) => {
+										for issue in PublicDocs.check(derived_path, parsed) {
+											severity = if (issue.rule.ends_with("/incomplete")) "error" else level_name(effective.level)
+											$issues = $issues.append({ ..located(file, issue), rule_id: effective.id, level: severity, origin: effective.origin, trace: effective.trace })
+										}
+									}
+								}
+							}
+							Err(problem) => {
+								$issues = $issues.append({ path: derived_path, rule: "documentation/incomplete", rule_id: effective.id, level: "error", origin: effective.origin, trace: effective.trace, message: "cannot read derived public module ${derived_path}: ${Str.inspect(problem)}", start: 0, end: 0, line: 1, column: 1 })
+							}
+						}
+					}
+				}
+			}
+		}
+		for derived_path in $checked_derived {
+			if !files.any(|f| f.path == derived_path) {
+				$checked = $checked + 1
+			}
 		}
 		for rule in global_rules {
 			if rule.require_match and rule.level != Off and !$matched.contains(rule.id) {
@@ -458,6 +549,51 @@ level_name = |level| match level {
 	Error => "error"
 }
 
+resolve_entrypoints! = |root, rule| {
+	var $paths = []
+	var $errors = []
+	for entrypoint in rule.entrypoints {
+		if !$paths.contains(entrypoint) {
+			$paths = $paths.append(entrypoint)
+		}
+		dir_parts = entrypoint.split_on("/").drop_last(1)
+		dir = Str.join_with(dir_parts, "/")
+		match read_file!(root, entrypoint) {
+			Err(problem) => {
+				$errors = $errors.append({ path: entrypoint, rule: "documentation/incomplete", rule_id: rule.id, level: "error", origin: rule.origin, trace: rule.trace, message: "cannot read PublicDocs entrypoint ${entrypoint}: ${Str.inspect(problem)}", start: 0, end: 0, line: 1, column: 1 })
+			}
+			Ok(bytes) => {
+				file = { path: entrypoint, source: bytes }
+				match Lint.parse_roc(bytes) {
+					Err(problem) => {
+						$errors = $errors.append({ ..located(file, problem), rule_id: rule.id, level: "error", origin: rule.origin, trace: rule.trace })
+					}
+					Ok(parsed) => {
+						scope = ImportScope.extract(parsed)
+						if scope.header.kind != Package {
+							$errors = $errors.append({ path: entrypoint, rule: "documentation/incomplete", rule_id: rule.id, level: "error", origin: rule.origin, trace: rule.trace, message: "PublicDocs entrypoints currently require a package header", start: 0, end: 0, line: 1, column: 1 })
+						} else {
+							for exposed in scope.header.exposed_modules {
+								if exposed.unsupported {
+									$errors = $errors.append({ ..located(file, { rule: "documentation/incomplete", message: "cannot resolve exposed module ${exposed.name} from ${entrypoint}", start: exposed.node.start, end: exposed.node.end }), rule_id: rule.id, level: "error", origin: rule.origin, trace: rule.trace })
+								} else {
+									candidate = if (dir.is_empty()) "${exposed.name}.roc" else "${dir}/${exposed.name}.roc"
+									if !PolicyConfig.safe_path(candidate) {
+										$errors = $errors.append({ ..located(file, { rule: "documentation/incomplete", message: "resolved module path ${candidate} is unsafe", start: exposed.node.start, end: exposed.node.end }), rule_id: rule.id, level: "error", origin: rule.origin, trace: rule.trace })
+									} else if !$paths.contains(candidate) {
+										$paths = $paths.append(candidate)
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	{ paths: $paths, errors: $errors }
+}
+
 explain! = |root, config, options| {
 	config_file : Str
 	config_file = options.config
@@ -481,27 +617,51 @@ explain! = |root, config, options| {
 	}
 	discovery_exclusions = config.exclude.keep_if(|pattern| $prefixes.any(|prefix| PathGlob.matches(pattern, prefix)))
 	within_roots = options.path != "" and config.roots.any(|root_path| options.path == root_path or options.path.starts_with("${root_path}/"))
+	var $derived_by = []
+	if options.path != "" {
+		for rule in rules {
+			if PolicyPlan.uses_entrypoints(rule) {
+				resolved = resolve_entrypoints!(root, rule)
+				if resolved.paths.contains(options.path) {
+					$derived_by = $derived_by.append(rule.id)
+				}
+			}
+		}
+	}
 	described = rules.map(
 		|rule| {
-			id: rule.id,
-			kind: Str.inspect(rule.legacy.kind),
-			level: level_name(rule.level),
-			selected: within_roots and discovery_exclusions.is_empty() and PolicyPlan.selected(config, rule, options.path) and rule.level != Off,
-			selection: if (options.path == "") "global defaults; provide --path for file selection" else if (!within_roots) "outside discovery roots" else if (!discovery_exclusions.is_empty()) "excluded from discovery" else if (!PolicyPlan.selected(config, rule, options.path)) "outside rule selectors" else if (rule.level == Off) "disabled by level" else "selected",
-			matching_rule_exclusions: rule.exclude.keep_if(|pattern| options.path != "" and PathGlob.matches(pattern, options.path)),
-			include: rule.include,
-			exclude: rule.exclude,
-			require_match: rule.require_match,
-			origin: rule.origin,
-			trace: rule.trace,
-			options: {
-				name: rule.legacy.name,
-				value: rule.legacy.value,
-				channels: rule.legacy.channels.map(Str.inspect),
-				accepted_words: rule.legacy.allow,
-				accepted_identifiers: rule.legacy.accepted_identifiers,
-				corrections: rule.legacy.words.map(|(word, replacement)| { word, replacement }),
-			},
+			uses_ep = PolicyPlan.uses_entrypoints(rule)
+			is_derived = $derived_by.contains(rule.id)
+			is_selected = if (uses_ep) is_derived and rule.level != Off else within_roots and discovery_exclusions.is_empty() and PolicyPlan.selected(config, rule, options.path) and rule.level != Off
+			selection_reason = if (options.path == "") "global defaults; provide --path for file selection" else if (uses_ep) (if (!is_derived) "not exposed by configured entrypoints" else if (rule.level == Off) "disabled by level" else "derived from package entrypoint") else if (!within_roots) "outside discovery roots" else if (!discovery_exclusions.is_empty()) "excluded from discovery" else if (!PolicyPlan.selected(config, rule, options.path)) "outside rule selectors" else if (rule.level == Off) "disabled by level" else "selected"
+			{
+				id: rule.id,
+				kind: Str.inspect(rule.kind),
+				level: level_name(rule.level),
+				selected: is_selected,
+				selection: selection_reason,
+				matching_rule_exclusions: rule.exclude.keep_if(|pattern| options.path != "" and PathGlob.matches(pattern, options.path)),
+				include: rule.include,
+				exclude: rule.exclude,
+				require_match: rule.require_match,
+				origin: rule.origin,
+				trace: rule.trace,
+				options: {
+					name: rule.legacy.name,
+					value: rule.legacy.value,
+					pattern: rule.pattern,
+					replacement: rule.replacement,
+					entrypoints: rule.entrypoints,
+					prefixes: rule.prefixes,
+					allow: rule.allow,
+					include_associated: rule.include_associated,
+					require_module: rule.require_module,
+					channels: rule.legacy.channels.map(Str.inspect),
+					accepted_words: rule.legacy.allow,
+					accepted_identifiers: rule.legacy.accepted_identifiers,
+					corrections: rule.legacy.words.map(|(word, replacement)| { word, replacement }),
+				},
+			}
 		},
 	)
 	overrides = config.overrides.map(|item| { rule: item.rule, include: item.include, exclude: item.exclude, reason: item.reason, require_match: item.require_match })

@@ -840,5 +840,154 @@ class CheckPinsTests(unittest.TestCase):
                 self.invoke(expected=2, extra=bad)
 
 
+class Schema2NewRuleCliTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        (self.root / "package").mkdir()
+
+    def write(self, rel, content):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_lf(path, content)
+        return path
+
+    def configure(self, rules, overrides="", roots='["package"]'):
+        extra = f", overrides: [{overrides}]" if overrides else ""
+        self.write(
+            "Blueprint.roc",
+            f"repository_policy = {{schema_version: 2, roots: {roots}, rules: [{rules}]{extra}}}\n",
+        )
+
+    def invoke(self, command="check", expected=0, extra=()):
+        result = subprocess.run(
+            [str(BINARY), command, "--root", str(self.root), *extra],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=clean_env(), timeout=90,
+        )
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+        return result
+
+    def test_public_docs_entrypoints_derives_modules_overrides_and_explain(self):
+        self.write("package/main.roc", "package [Foo, Gen] {}\n")
+        self.write("package/Foo.roc", "Foo :: [A].{}\n")
+        self.write("package/Gen.roc", "Gen :: [B].{}\n")
+        self.configure('{id: "docs/public", kind: PublicDocs, entrypoints: ["package/main.roc"]}')
+        report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
+        self.assertEqual(
+            [(i["path"], i["rule"]) for i in report["issues"]],
+            [("package/Foo.roc", "documentation/public"), ("package/Gen.roc", "documentation/public")],
+        )
+
+        # File-scoped override applies to derived module Gen.roc
+        self.configure(
+            '{id: "docs/public", kind: PublicDocs, entrypoints: ["package/main.roc"]}',
+            overrides='{rule: "docs/public", include: ["package/Gen.roc"], reason: "generated", changes: {level: Off}}',
+        )
+        report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
+        self.assertEqual([(i["path"], i["rule"]) for i in report["issues"]], [("package/Foo.roc", "documentation/public")])
+
+        # explain-config --path reports derived selection
+        explained = json.loads(self.invoke("explain-config", extra=("--path", "package/Foo.roc")).stdout)
+        rule = explained["rules"][0]
+        self.assertTrue(rule["selected"])
+        self.assertEqual(rule["selection"], "derived from package entrypoint")
+        unexposed = json.loads(self.invoke("explain-config", extra=("--path", "package/Internal.roc")).stdout)
+        self.assertFalse(unexposed["rules"][0]["selected"])
+
+        # Missing exposed module reports documentation/incomplete (exit 2)
+        (self.root / "package/Foo.roc").unlink()
+        report = json.loads(self.invoke(expected=2, extra=("--format", "json")).stdout)
+        self.assertFalse(report["complete"])
+        self.assertTrue(any(i["rule"] == "documentation/incomplete" for i in report["issues"]))
+
+    def test_new_syntax_rules_end_to_end(self):
+        self.write(
+            "package/Thing.roc",
+            "\n".join([
+                "import ../Secret",
+                "import cli.Path as P",
+                "import cli.Stderr as SE",
+                'import "sub/../leak.bin" as leak : List(U8)',
+                "import UnusedMod",
+                "dead_helper = |x| x",
+                "ok_fn : U64 -> Try(U64, Str)",
+                "ok_fn = |x| {",
+                "\t_ = Files.write!(\"a\")",
+                "\t_ = SE.line!(\"ignored\")",
+                "\t_ = dbg x",
+                "\t_ = P.delete!(x)",
+                "\t_ = Str.from_utf8_lossy(x)",
+                "\tcrash \"bad message\"",
+                "}",
+                "Maybe : [Some(a), None]",
+                "valid : U64 -> Bool",
+                "valid = |_| True",
+                "expect True",
+                "Thing := [A].{}",
+                "fallback = |xs| xs.first() ?? ...",
+            ]) + "\n",
+        )
+        rules = ", ".join([
+            '{id: "imp_pat", kind: ForbiddenImport, pattern: "../**"}',
+            '{id: "file_imp", kind: ForbiddenFileImport, pattern: "**/../**"}',
+            '{id: "no_dbg", kind: NoDebug}',
+            '{id: "no_ph", kind: NoPlaceholders}',
+            '{id: "exp_doc", kind: ExpectDocs}',
+            '{id: "taut", kind: TautologicalExpect}',
+            '{id: "crash_msg", kind: CrashMessageFormat}',
+            '{id: "str_err", kind: NoStrError}',
+            '{id: "gen_opt", kind: NoGenericOptional}',
+            '{id: "ann", kind: RequireTopLevelAnnotation}',
+            '{id: "bool_pfx", kind: BoolFunctionPrefix}',
+            '{id: "discard", kind: NoDiscardedEffects, allow: ["Stderr.line!"]}',
+            '{id: "unused_decl", kind: UnusedDeclaration}',
+            '{id: "unused_imp", kind: UnusedImport}',
+            '{id: "ref_lossy", kind: ForbiddenReference, name: "Str.from_utf8_lossy", replacement: "Str.from_utf8"}',
+            '{id: "ref_del", kind: ForbiddenReference, name: "Path.delete!"}',
+        ])
+        self.configure(rules)
+        report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
+        self.assertTrue(report["complete"])
+        seen = {(i["rule_id"], i["rule"]) for i in report["issues"]}
+        expected_pairs = {
+            ("imp_pat", "architecture/import-boundary"),
+            ("file_imp", "architecture/import-boundary"),
+            ("no_dbg", "debug/dbg"),
+            ("no_ph", "safety/placeholder"),
+            ("exp_doc", "documentation/missing-expect-doc"),
+            ("taut", "tests/tautological-expect"),
+            ("crash_msg", "safety/crash-message"),
+            ("str_err", "errors/str-error"),
+            ("gen_opt", "types/generic-optional"),
+            ("ann", "types/missing-annotation"),
+            ("bool_pfx", "naming/bool-prefix"),
+            ("discard", "errors/discarded-effect"),
+            ("unused_decl", "code/unused-declaration"),
+            ("unused_imp", "code/unused-import"),
+            ("ref_lossy", "architecture/forbidden-reference"),
+            ("ref_del", "architecture/forbidden-reference"),
+        }
+        self.assertEqual(seen, expected_pairs)
+
+    def test_embedded_roc_package_v2_defaults(self):
+        self.write(
+            "package/Sample.roc",
+            "## Sample module.\nSample := [A].{}\n\n## Run check.\nrun = |x| dbg x\n\nexpect True\n",
+        )
+        self.write(
+            "Blueprint.roc",
+            'repository_policy = {schema_version: 2, roots: ["package"], profiles: [{name: "base", builtin: "roc-package", version: 2}]}\n',
+        )
+        report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
+        self.assertTrue(report["complete"])
+        by_id = {(i["rule_id"], i["level"]) for i in report["issues"]}
+        self.assertIn(("base/no_debug", "error"), by_id)
+        self.assertIn(("base/tautological_expect", "error"), by_id)
+        self.assertIn(("base/unused_declaration", "warning"), by_id)
+        self.assertIn(("base/require_top_level_annotation", "warning"), by_id)
+
+
 if __name__ == "__main__":
     unittest.main()

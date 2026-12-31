@@ -1,3 +1,4 @@
+import Ast
 import HostPath
 import parser.RocSyntax
 
@@ -13,15 +14,20 @@ TestAccounting :: [].{
 	## A source-linked accounting discrepancy.
 	Issue : { path : Str, start : U64, end : U64, rule : Str, message : Str }
 
+	## Discover static file-level and associated-block Expect nodes without
+	## enforcing line-uniqueness (used by source rules as well as inventory).
+	discover_nodes : RocSyntax.Parsed -> List(RocSyntax.Node)
+	discover_nodes = |parsed| discover_from(parsed, Ast.node(parsed, parsed.root))
+
 	## Discover static file and associated-block expects. Local inline assertions
 	## are valid but are not separate required test entries.
 	inventory : Str, List(U8) -> Try(FileInventory, Str)
 	inventory = |path, bytes| {
 		parsed = RocSyntax.parse_bytes(bytes, {})
-		if parsed.status != Complete or !parsed.consumed or !parsed.diagnostics.is_empty() {
+		if !Ast.complete(parsed) {
 			return Err("${path}: test inventory requires a complete parse")
 		}
-		tests = discover(parsed, node(parsed, parsed.root))
+		tests = TestAccounting.discover_nodes(parsed).map(|item| { start: item.start, end: item.end })
 		all_expects = with_lines(bytes, parsed.nodes.keep_if(|item| item.kind == Expect).map(|item| { start: item.start, end: item.end }))
 		var $index = 0.U64
 		for test in with_lines(bytes, tests) {
@@ -129,18 +135,14 @@ TestAccounting :: [].{
 
 issue = |path, start, end, message| { path, start, end, rule: "tests/accounting", message }
 
-node = |parsed, index| parsed.nodes.get(index) ?? { kind: ErrorNode, start: 0, end: 0, children_start: 0, children_len: 0 }
-
-children = |parsed, parent| parsed.children.sublist({ start: parent.children_start, len: parent.children_len }).map(|index| node(parsed, index))
-
-discover : RocSyntax.Parsed, RocSyntax.Node -> List(TestAccounting.Test)
-discover = |parsed, parent| {
+discover_from : RocSyntax.Parsed, RocSyntax.Node -> List(RocSyntax.Node)
+discover_from = |parsed, parent| {
 	var $tests = []
-	for child in children(parsed, parent) {
+	for child in Ast.children(parsed, parent) {
 		if child.kind == Expect {
-			$tests = $tests.append({ start: child.start, end: child.end })
+			$tests = $tests.append(child)
 		} else if child.kind == TypeDeclaration or child.kind == AssociatedBlock {
-			$tests = $tests.concat(discover(parsed, child))
+			$tests = $tests.concat(discover_from(parsed, child))
 		}
 	}
 	$tests
