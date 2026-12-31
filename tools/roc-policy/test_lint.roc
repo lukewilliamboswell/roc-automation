@@ -2,12 +2,40 @@ app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/7.0.0/AQYo9jyEyvvZDqbburZzjF2v1H2Ei1PSsipXYeQypWyh.tar.zst",
 }
+
+import src/ImportScope
 import src/Lint
+
 main! = |_| Ok({})
 
-no_crash = { kind: NoCrash, scope: "package", name: "roc", value: "", channels: [Comments, Identifiers, Prose], allow: [], accepted_identifiers: [], words: [] }
+no_crash = {
+	id: "no_crash",
+	kind: NoCrash,
+	name: "roc",
+	value: "",
+	pattern: "",
+	replacement: "",
+	entrypoints: [],
+	prefixes: [],
+	allow: [],
+	include_associated: True,
+	require_module: False,
+	channels: [Comments, Identifiers, Prose],
+	accepted_words: [],
+	accepted_identifiers: [],
+	corrections: [],
+	include: ["package/**"],
+	exclude: [],
+	level: Error,
+	require_match: True,
+	origin: "test",
+	trace: ["test"],
+}
 
-issues = |path, source| Lint.check(path, source.to_utf8(), [no_crash])
+issues = |path, source| match Lint.parse_roc(source.to_utf8()) {
+	Err(problem) => [problem]
+	Ok(parsed) => Lint.check_parsed_rule(path, parsed, ImportScope.extract(parsed), no_crash, False)
+}
 
 ## The source text each finding covers, in reported order.
 spans = |source| issues("package/Thing.roc", source).map(|found| (found.rule, found.start, Str.from_utf8_lossy(source.to_utf8().sublist({ start: found.start, len: found.end - found.start }))))
@@ -35,11 +63,8 @@ expect spans("## crash \"doc\"\n# crash \"note\"\nx = \"crash now\" # crash").is
 expect spans("x =\n\t\\\\crash \"text\"").is_empty()
 expect spans("crash_count = 1\non_crash = crash_count\nCrash := [Crashed]").is_empty()
 
-# Files outside the scope and prose files are untouched.
-expect issues("app/Main.roc", "x = crash \"bad\"").is_empty()
-expect issues("package2/Main.roc", "x = crash \"bad\"").is_empty()
-expect issues("package/README.md", "x = crash \"bad\"").is_empty()
-expect issues("package/nested/deep/Thing.roc", "x = crash \"bad\"").len() == 1
+# Prose files are not eligible for NoCrash.
+expect !Lint.eligible_non_roc(no_crash)
 
 # An incomplete parse is reported as incomplete, never as clean.
 expect issues("package/Thing.roc", "x = crash").map(|found| found.rule) == ["syntax/incomplete"]

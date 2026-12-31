@@ -12,7 +12,7 @@ BINARY = Path(os.environ.get("ROC_POLICY_BINARY", "/tmp/roc-policy")).resolve()
 COMPILER = os.environ.get("ROC_POLICY_TEST_COMPILER")
 PIN = "nightly-2026-10-09-258ab27"
 SOURCE = 'app [main!] { cli: platform "https://example.com/cli.tar.zst", ansi: "../package/main.roc" }\nmain! = |_| Ok({})\n'
-RULE = '{kind: Dependency, scope: "examples", name: "ansi", value: "../package/main.roc"}'
+RULE = '{id: "dep", kind: Dependency, include: ["examples", "examples/**"], name: "ansi", value: "../package/main.roc"}'
 
 
 def clean_env(extra=None):
@@ -51,7 +51,7 @@ class CliTests(unittest.TestCase):
     def configure(self, rules, extra="", prefix=""):
         write_lf(
             self.root / "Blueprint.roc",
-            prefix + 'repository_policy = {schema_version: 1, roots: ["examples"], rules: [' + rules + ']' + extra + '}\n',
+            prefix + 'repository_policy = {schema_version: 2, roots: ["examples"], rules: [' + rules + ']' + extra + '}\n',
         )
 
     def invoke(self, command="check", expected=0, extra=(), env=None):
@@ -65,7 +65,7 @@ class CliTests(unittest.TestCase):
 
     def test_embedded_dictionary_and_license_without_source_files(self):
         write_lf(self.root / "examples/main.roc", SOURCE + '# abandonned abbout\n')
-        self.configure('{kind: Spelling, scope: "examples", channels: [Comments]}')
+        self.configure('{id: "spell", kind: Spelling, include: ["examples", "examples/**"], channels: [Comments]}')
         output = self.invoke(expected=1).stdout
         self.assertIn("abandonned", output)
         self.assertIn("abbout", output)
@@ -87,21 +87,21 @@ class CliTests(unittest.TestCase):
         self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
 
     def test_missing_dependency_and_platform_dependency(self):
-        self.configure('{kind: Dependency, scope: "examples", name: "cli", value: "https://example.com/cli.tar.zst"}')
+        self.configure('{id: "dep", kind: Dependency, include: ["examples", "examples/**"], name: "cli", value: "https://example.com/cli.tar.zst"}')
         self.invoke()
-        self.configure('{kind: Dependency, scope: "examples", name: "missing", value: "../package/main.roc"}')
+        self.configure('{id: "dep", kind: Dependency, include: ["examples", "examples/**"], name: "missing", value: "../package/main.roc"}')
         self.assertIn("found []", self.invoke(expected=1).stdout)
 
     def test_compiler_pin_policies(self):
-        self.configure('{kind: NoCompilerPin, scope: "examples"}')
+        self.configure('{id: "no_pin", kind: NoCompilerPin, include: ["examples", "examples/**"]}')
         self.invoke()
         write_lf(self.root / "examples/main.roc", SOURCE.replace('ansi:', f'roc: "{PIN}", ansi:'))
         self.invoke(expected=1)
-        self.configure('{kind: CompilerPin, scope: "examples", value: "' + PIN + '"}')
+        self.configure('{id: "pin", kind: CompilerPin, include: ["examples", "examples/**"], value: "' + PIN + '"}')
         self.invoke()
 
     def test_imports_ignore_comments_strings_and_handle_alias_trivia(self):
-        self.configure('{kind: ForbiddenImport, scope: "examples", name: "Internal"}')
+        self.configure('{id: "imp", kind: ForbiddenImport, include: ["examples", "examples/**"], name: "Internal"}')
         path = self.root / "examples/main.roc"
         write_lf(path, SOURCE + '# import Internal.Secret\ntext = "import Internal.Secret"\n')
         self.invoke()
@@ -109,7 +109,7 @@ class CliTests(unittest.TestCase):
         self.assertIn("architecture/import-boundary", self.invoke(expected=1).stdout)
 
     def test_local_import_prefix(self):
-        self.configure('{kind: ForbiddenImport, scope: "examples", name: "support/Internal"}')
+        self.configure('{id: "imp", kind: ForbiddenImport, include: ["examples", "examples/**"], name: "support/Internal"}')
         write_lf(self.root / "examples/main.roc", "import support/Internal/Secret\n")
         self.invoke(expected=1)
 
@@ -119,8 +119,6 @@ class CliTests(unittest.TestCase):
         write_lf(self.root / "examples/package/Clean.roc", '# crash "note"\ncrash_count = "crash now"\n')
         nested = self.root / "examples/package/nested/Weight.roc"
         write_lf(nested, 'check = |w| match w {\n\tOk(v) => v\n\tErr(_) => crash "bad weight"\n}\nlabel = "é ${crash "bad"}"\n')
-        self.configure('{kind: NoCrash, scope: "examples/package"}')
-        self.assertIn("safety/crash", self.invoke(expected=1).stdout)
         self.configure_v2('{id: "package/no_crash", kind: NoCrash, include: ["examples/package/**"]}')
         report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
         self.assertTrue(report["complete"])
@@ -137,11 +135,11 @@ class CliTests(unittest.TestCase):
         self.invoke(expected=2)
 
     def test_no_vacuous_pass_when_scopes_match_nothing(self):
-        self.configure('{kind: ForbiddenImport, scope: "example", name: "Internal"}')
+        self.configure('{id: "imp", kind: ForbiddenImport, include: ["example", "example/**"], name: "Internal"}')
         self.invoke(expected=2)
 
     def test_unicode_locations_and_json_spans(self):
-        self.configure('{kind: ForbiddenImport, scope: "examples", name: "Internal"}')
+        self.configure('{id: "imp", kind: ForbiddenImport, include: ["examples", "examples/**"], name: "Internal"}')
         write_lf(self.root / "examples/main.roc", '# é🙂\nimport Internal.Secret\n')
         report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
         self.assertTrue(report["complete"])
@@ -159,25 +157,25 @@ class CliTests(unittest.TestCase):
 
     def test_config_references_field_access_puns_and_unrelated_code(self):
         prefix = 'shared = {scope: "examples", entry: "../package/main.roc"}\nrule_scope = shared.scope\nunused = |x| x + 1\n'
-        write_lf(self.root / "Blueprint.roc", prefix + 'repository_policy = {schema_version: 1, roots: [rule_scope], rules: [{kind: Dependency, scope: rule_scope, name: "ansi", value: shared.entry}]}\n')
+        write_lf(self.root / "Blueprint.roc", prefix + 'repository_policy = {schema_version: 2, roots: [rule_scope], rules: [{id: "dep", kind: Dependency, include: [rule_scope, "examples/**"], name: "ansi", value: shared.entry}]}\n')
         self.invoke()
 
     def test_policy_inside_complete_blueprint_uses_shared_compiler_fact(self):
         write_lf(self.root / "examples/main.roc", SOURCE.replace('ansi:', f'roc: "{PIN}", ansi:'))
-        self.configure('{kind: CompilerPin, scope: "examples/main.roc", value: shared.compiler}', prefix='app [config] { pf: platform "https://example.com/blueprint.tar.zst" }\nimport pf.Recipes\nshared = {compiler: "' + PIN + '"}\nconfig = [Environment("dev", [Programs([Fetch("roc-stable", Recipes.roc_nightly(shared.compiler))])])]\n')
+        self.configure('{id: "pin", kind: CompilerPin, include: ["examples/main.roc"], value: shared.compiler}', prefix='app [config] { pf: platform "https://example.com/blueprint.tar.zst" }\nimport pf.Recipes\nshared = {compiler: "' + PIN + '"}\nconfig = [Environment("dev", [Programs([Fetch("roc-stable", Recipes.roc_nightly(shared.compiler))])])]\n')
         self.invoke()
 
     def test_config_unknown_duplicate_cycle_and_execution_rejected(self):
-        for suffix in [", other: 1", ", schema_version: 1"]:
+        for suffix in [", other: 1", ", schema_version: 2"]:
             self.configure(RULE, suffix)
             self.invoke(expected=2)
-        for expression in ['make_config()', '{schema_version: 1 + 0, roots: [], rules: []}', 'later']:
+        for expression in ['make_config()', '{schema_version: 2 + 0, roots: [], rules: []}', 'later']:
             with self.subTest(expression=expression):
                 write_lf(self.root / "Blueprint.roc", 'later = repository_policy\nrepository_policy = ' + expression)
                 self.invoke(expected=2)
 
     def test_config_rejects_unknown_rule_and_irrelevant_options(self):
-        for rule in ['{kind: Unknown, scope: "examples"}', '{kind: NoCompilerPin, scope: "examples", value: "ignored"}']:
+        for rule in ['{id: "u", kind: Unknown}', '{id: "n", kind: NoCompilerPin, value: "ignored"}']:
             self.configure(rule)
             self.invoke(expected=2)
 
@@ -209,16 +207,16 @@ class CliTests(unittest.TestCase):
     def test_spelling_channels_glossary_and_custom_words(self):
         path = self.root / "examples/main.roc"
         write_lf(path, SOURCE + '# teh frobnciate\ntext = "teh"\n')
-        self.configure('{kind: Spelling, scope: "examples", channels: [Comments], words: [{word: "frobnciate", replacement: "frobnicate"}]}')
+        self.configure('{id: "spell", kind: Spelling, include: ["examples", "examples/**"], channels: [Comments], corrections: [{word: "frobnciate", replacement: "frobnicate"}]}')
         output = self.invoke(expected=1).stdout
         self.assertIn("teh", output)
         self.assertIn("frobnciate", output)
-        self.configure('{kind: Spelling, scope: "examples", channels: [Comments], allow: ["teh", "frobnciate"]}')
+        self.configure('{id: "spell", kind: Spelling, include: ["examples", "examples/**"], channels: [Comments], accepted_words: ["teh", "frobnciate"]}')
         self.invoke()
 
     def test_phrases_across_doc_lines_and_prose(self):
         write_lf(self.root / "examples/main.roc", '## It is worth\n## noting this.\nx = 1\n')
-        self.configure('{kind: Phrase, scope: "examples", phrase: "worth noting", replacement: "state the fact", channels: [Comments, Prose]}')
+        self.configure('{id: "phrase", kind: Phrase, include: ["examples", "examples/**"], phrase: "worth noting", replacement: "state the fact", channels: [Comments, Prose]}')
         self.invoke(expected=1)
         (self.root / "examples/main.roc").unlink()
         write_lf(self.root / "examples/usage.adoc", "It is worth\nnoting this.")
@@ -228,34 +226,34 @@ class CliTests(unittest.TestCase):
         (self.root / "examples/main.roc").unlink()
         path = self.root / "examples/Thing.roc"
         write_lf(path, '## A thing.\nThing := [].{\n  value = 1\n}\n')
-        self.configure('{kind: PublicDocs, scope: "examples"}')
+        self.configure('{id: "docs", kind: PublicDocs, include: ["examples", "examples/**"]}')
         self.assertIn("documentation/public", self.invoke(expected=1).stdout)
         write_lf(path, '## A thing.\nThing := [].{\n  ## Its value.\n  value = 1\n}\n')
         self.invoke()
 
     def test_required_exact_entrypoint_header_cannot_disappear(self):
-        self.configure('{kind: CompilerPin, scope: "examples/main.roc", value: "' + PIN + '"}')
+        self.configure('{id: "pin", kind: CompilerPin, include: ["examples/main.roc"], value: "' + PIN + '"}')
         write_lf(self.root / "examples/main.roc", "x = 1\n")
         self.assertIn("project/header", self.invoke(expected=1).stdout)
 
     def test_structural_rules_cannot_silently_check_only_prose(self):
         (self.root / "examples/main.roc").unlink()
         write_lf(self.root / "examples/usage.md", "Hello")
-        self.configure('{kind: PublicDocs, scope: "examples"}')
+        self.configure('{id: "docs", kind: PublicDocs, include: ["examples", "examples/**"]}')
         self.invoke(expected=2)
 
     def test_prose_channel_cannot_silently_check_only_roc(self):
-        self.configure('{kind: Spelling, scope: "examples", channels: [Prose]}')
+        self.configure('{id: "spell", kind: Spelling, include: ["examples", "examples/**"], channels: [Prose]}')
         self.invoke(expected=2)
 
     def test_unmatchable_text_patterns_are_config_errors(self):
-        self.configure('{kind: Phrase, scope: "examples", phrase: "!!!"}')
+        self.configure('{id: "phrase", kind: Phrase, include: ["examples", "examples/**"], phrase: "!!!"}')
         self.invoke(expected=2)
-        self.configure('{kind: Spelling, scope: "examples", words: [{word: "two words", replacement: "word"}]}')
+        self.configure('{id: "spell", kind: Spelling, include: ["examples", "examples/**"], corrections: [{word: "two words", replacement: "word"}]}')
         self.invoke(expected=2)
 
     def test_unresolved_public_surface_is_incomplete_not_clean(self):
-        self.configure('{kind: PublicDocs, scope: "examples"}')
+        self.configure('{id: "docs", kind: PublicDocs, include: ["examples", "examples/**"]}')
         write_lf(self.root / "examples/main.roc", "module [Thing.*]\nimport Thing\n")
         report = json.loads(self.invoke(expected=2, extra=("--format", "json")).stdout)
         self.assertFalse(report["complete"])
@@ -332,16 +330,24 @@ class CliTests(unittest.TestCase):
         self.assertEqual([(i["path"], i["rule_id"]) for i in report["issues"]], [("examples/fixtures/Sample.roc", "spelling")])
 
     def test_schema2_embedded_profile_needs_no_sidecars_and_explains_digest(self):
-        self.configure_v2(profiles='{name: "base", builtin: "roc-package", version: 1}')
+        self.configure_v2(profiles='{name: "base", builtin: "roc-package", version: 2}')
         self.invoke()
         data = json.loads(self.invoke("explain-config", extra=("--path", "examples/main.roc")).stdout)
-        self.assertEqual([rule["id"] for rule in data["rules"] if rule["selected"]], ["base/spelling"])
+        selected = [rule["id"] for rule in data["rules"] if rule["selected"]]
+        self.assertIn("base/spelling", selected)
         self.assertEqual(len(data["profiles"][0]["sha256"]), 64)
         self.assertIn(data["profiles"][0]["sha256"], data["rules"][0]["origin"])
         self.assertEqual(data["rules"][0]["selection"], "outside rule selectors")
         result = subprocess.run([str(BINARY), "list-profiles"], cwd=self.root, env=clean_env(), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout)[0]["name"], "roc-package")
+        listed = json.loads(result.stdout)
+        self.assertEqual([(p["name"], p["version"]) for p in listed], [("roc-package", 2)])
+
+    def test_legacy_schema_and_v1_profile_are_rejected(self):
+        write_lf(self.root / "Blueprint.roc", 'repository_policy = {schema_version: 1, roots: ["examples"], rules: []}\n')
+        self.assertIn("schema_version must be 2", self.invoke(expected=2).stderr)
+        self.configure_v2(profiles='{name: "base", builtin: "roc-package", version: 1}')
+        self.assertIn("Unknown embedded profile", self.invoke(expected=2).stderr)
 
     def vendored_profile(self, source):
         (self.root / ".policy").mkdir(exist_ok=True)

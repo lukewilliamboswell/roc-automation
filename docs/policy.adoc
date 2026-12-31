@@ -101,18 +101,17 @@ namespaced by the profile's `name` (`spelling` inside profile `base` becomes
 rules through an explicit override.
 
 Run `roc-policy list-profiles` to see profiles embedded in the binary. The
-immutable `roc-package` version 1 profile supplies `public_docs` for
-`package/**/*.roc` and `spelling` for supported Roc and prose extensions. The
-immutable `roc-package` version 2 profile builds on version 1 with `Error`
-defaults for `no_debug`, `no_placeholders`, `tautological_expect` and
-`no_discarded_effects` (allowing `Stderr.line!`), plus `Warning` defaults for
-`unused_import`, `unused_declaration`, `require_top_level_annotation`,
-`no_str_error`, `no_generic_optional` and `crash_message_format`
-(`require_module: False`). Every rule sets `require_match: False` across
-repository layouts. `NoCrash`, `ExpectDocs`, `BoolFunctionPrefix` and
-repository-specific boundary/pin/phrase rules remain opt-in. Embedded profiles
-need no sidecar files: the reviewed binary fixes their bytes, and
-`explain-config` reports their SHA-256. Unknown names and versions fail.
+immutable `roc-package` version 2 profile supplies `Error` defaults for
+`public_docs`, `spelling`, `no_debug`, `no_placeholders`,
+`tautological_expect` and `no_discarded_effects` (allowing `Stderr.line!`),
+plus `Warning` defaults for `unused_import`, `unused_declaration`,
+`require_top_level_annotation`, `no_str_error`, `no_generic_optional` and
+`crash_message_format` (`require_module: False`). Every rule sets
+`require_match: False` across repository layouts. `NoCrash`, `ExpectDocs`,
+`BoolFunctionPrefix` and repository-specific boundary/pin/phrase rules remain
+opt-in. Embedded profiles need no sidecar files: the reviewed binary fixes
+their bytes, and `explain-config` reports their SHA-256. Unknown names and
+versions fail.
 
 You can also load a repository-local profile file by specifying `name`,
 repository-relative `path`, `definition` and a reviewed lowercase 64-character

@@ -1,10 +1,10 @@
 import ConstantData
 import ImportGlob
-import PolicyConfig
 import PathGlob
 
 ## Pure schema and composition layer. Source loading and trust belong to callers.
 PolicyPlan :: [].{
+	Channel : [Comments, Identifiers, Strings, Prose]
 	RuleKind : [
 		Dependency,
 		CompilerPin,
@@ -33,7 +33,8 @@ PolicyPlan :: [].{
 	Rule : {
 		id : Str,
 		kind : RuleKind,
-		legacy : PolicyConfig.Rule,
+		name : Str,
+		value : Str,
 		pattern : Str,
 		replacement : Str,
 		entrypoints : List(Str),
@@ -41,6 +42,10 @@ PolicyPlan :: [].{
 		allow : List(Str),
 		include_associated : Bool,
 		require_module : Bool,
+		channels : List(Channel),
+		accepted_words : List(Str),
+		accepted_identifiers : List(Str),
+		corrections : List((Str, Str)),
 		include : List(Str),
 		exclude : List(Str),
 		level : [Off, Warning, Error],
@@ -51,6 +56,10 @@ PolicyPlan :: [].{
 	Override : { rule : Str, include : List(Str), exclude : List(Str), reason : Str, require_match : Bool, changes : List((Str, ConstantData.Value)) }
 	Plan : { schema_version : U64, roots : List(Str), exclude : List(Str), test_roots : List(Str), test_main : Str, max_warnings : U64, profiles : List(Profile), rules : List(Rule), overrides : List(Override) }
 
+	## True when a path is a nonempty relative POSIX path with no dot or empty segments.
+	safe_path : Str -> Bool
+	safe_path = |path| !path.is_empty() and !path.starts_with("/") and !path.contains("\\") and path.split_on("/").all(|part| part != "" and part != "." and part != "..")
+
 	## True when a PublicDocs rule derives its checked modules from package headers.
 	uses_entrypoints : Rule -> Bool
 	uses_entrypoints = |rule| rule.kind == PublicDocs and !rule.entrypoints.is_empty()
@@ -60,22 +69,13 @@ PolicyPlan :: [].{
 		value = evaluate(source, definition)?
 		fields = object(value, ["schema_version", "roots", "exclude", "test_roots", "test_main", "max_warnings", "profiles", "rules", "overrides"])?
 		version = integer(required(fields, "schema_version")?)?
-		if version == 1 {
-			old = PolicyConfig.decode(source, definition)?
-			var $rules = []
-			for rule in old.rules {
-				id = "legacy/${($rules.len() + 1).to_str()}"
-				$rules = $rules.append(default_rule(id, from_legacy_kind(rule.kind), rule, [rule.scope, "${rule.scope}/**"], [], Error, True, "schema1"))
-			}
-			return Ok({ schema_version: 1, roots: old.roots, exclude: [], test_roots: old.test_roots, test_main: old.test_main, max_warnings: 18446744073709551615, profiles: [], rules: $rules, overrides: [] })
-		}
 		if version != 2 {
-			return Err("schema_version must be 1 or 2")
+			return Err("schema_version must be 2")
 		}
 		roots = paths(required(fields, "roots")?)?
 		test_roots = if (contains_key(fields, "test_roots")) paths(required(fields, "test_roots")?)? else roots
 		test_main = optional_string(fields, "test_main", "")?
-		if test_main != "" and !PolicyConfig.safe_path(test_main) {
+		if test_main != "" and !PolicyPlan.safe_path(test_main) {
 			return Err("test_main must be a safe relative path")
 		}
 		exclude = optional_globs(fields, "exclude", [])?
@@ -102,7 +102,7 @@ PolicyPlan :: [].{
 						return Err("builtin profiles require builtin and a positive version only")
 					}
 				} else {
-					if !PolicyConfig.safe_path(path) or !contains_key(f, "definition") or definition_name.is_empty() or contains_key(f, "version") or sha256.to_utf8().len() != 64 or !sha256.to_utf8().all(|b| (b >= '0' and b <= '9') or (b >= 'a' and b <= 'f')) {
+					if !PolicyPlan.safe_path(path) or !contains_key(f, "definition") or definition_name.is_empty() or contains_key(f, "version") or sha256.to_utf8().len() != 64 or !sha256.to_utf8().all(|b| (b >= '0' and b <= '9') or (b >= 'a' and b <= 'f')) {
 						return Err("vendored profiles require path, definition and lowercase SHA-256")
 					}
 				}
@@ -250,10 +250,8 @@ PolicyPlan :: [].{
 	}
 
 	selected : Plan, Rule, Str -> Bool
-	selected = |plan, rule, path| {
-		if plan.schema_version == 1 {
-			path == rule.legacy.scope or path.starts_with("${rule.legacy.scope}/")
-		} else if PolicyPlan.uses_entrypoints(rule) {
+	selected = |_plan, rule, path| {
+		if PolicyPlan.uses_entrypoints(rule) {
 			False
 		} else {
 			PathGlob.any_match(rule.include, path) and !PathGlob.any_match(rule.exclude, path)
@@ -337,7 +335,7 @@ valid_id = |s| !s.is_empty() and s.split_on("/").all(|part| !part.is_empty() and
 paths : ConstantData.Value -> Try(List(Str), Str)
 paths = |v| {
 	xs = strings(v)?
-	if (xs.is_empty() or !xs.all(PolicyConfig.safe_path)) Err("roots must be nonempty safe relative paths") else Ok(xs)
+	if (xs.is_empty() or !xs.all(PolicyPlan.safe_path)) Err("roots must be nonempty safe relative paths") else Ok(xs)
 }
 
 globs : ConstantData.Value -> Try(List(Str), Str)
@@ -360,7 +358,7 @@ level = |v| match ConstantData.unwrap(v).kind {
 	_ => Err("level must be Off, Warning or Error")
 }
 
-channels : ConstantData.Value -> Try(List(PolicyConfig.Channel), Str)
+channels : ConstantData.Value -> Try(List(PolicyPlan.Channel), Str)
 channels = |v| {
 	var $out = []
 	for x in items(v)? {
@@ -411,7 +409,6 @@ corrections = |v| {
 	Ok($out)
 }
 
-# Decode through the schema-2 validator so all rule kinds share one contract.
 decode_rules : ConstantData.Value, Str -> Try(List(PolicyPlan.Rule), Str)
 decode_rules = |v, origin| {
 	var $out = []
@@ -495,48 +492,24 @@ decode_rules = |v, origin| {
 		if !required_options.all(|key| contains_key(f, key)) {
 			return Err("missing required rule option")
 		}
-		legacy_kind = to_legacy_kind(kind)
-		legacy_name = if (kind == ForbiddenImport and contains_key(f, "pattern")) "import-pattern" else "roc"
-		legacy = { kind: legacy_kind, scope: "", name: legacy_name, value: "", channels: [Comments, Identifiers, Prose], allow: [], accepted_identifiers: [], words: [] }
 		default_include = if (kind == PublicDocs and contains_key(f, "entrypoints")) [] else ["**"]
 		include = optional_globs(f, "include", default_include)?
 		exclude = optional_globs(f, "exclude", [])?
 		rule_level = if (contains_key(f, "level")) level(required(f, "level")?)? else Error
 		require_match = optional_bool(f, "require_match", True)?
-		rule = default_rule(id, kind, legacy, include, exclude, rule_level, require_match, origin)
+		rule = default_rule(id, kind, include, exclude, rule_level, require_match, origin)
 		changes = f.keep_if(|(k, _)| !["id", "kind", "include", "exclude", "level", "require_match"].contains(k))
 		$out = $out.append(validate_rule(apply_fields(rule, changes, False)?)?)
 	}
 	Ok($out)
 }
 
-from_legacy_kind = |kind| match kind {
-	Dependency => Dependency
-	CompilerPin => CompilerPin
-	NoCompilerPin => NoCompilerPin
-	ForbiddenImport => ForbiddenImport
-	Spelling => Spelling
-	Phrase => Phrase
-	PublicDocs => PublicDocs
-	NoCrash => NoCrash
-}
-
-to_legacy_kind = |kind| match kind {
-	Dependency => Dependency
-	CompilerPin => CompilerPin
-	NoCompilerPin => NoCompilerPin
-	ForbiddenImport => ForbiddenImport
-	Spelling => Spelling
-	Phrase => Phrase
-	PublicDocs => PublicDocs
-	_ => NoCrash
-}
-
-default_rule : Str, PolicyPlan.RuleKind, PolicyConfig.Rule, List(Str), List(Str), [Off, Warning, Error], Bool, Str -> PolicyPlan.Rule
-default_rule = |id, kind, legacy, include, exclude, rule_level, require_match, origin| {
+default_rule : Str, PolicyPlan.RuleKind, List(Str), List(Str), [Off, Warning, Error], Bool, Str -> PolicyPlan.Rule
+default_rule = |id, kind, include, exclude, rule_level, require_match, origin| {
 	id,
 	kind,
-	legacy,
+	name: "roc",
+	value: "",
 	pattern: "",
 	replacement: "",
 	entrypoints: [],
@@ -544,6 +517,10 @@ default_rule = |id, kind, legacy, include, exclude, rule_level, require_match, o
 	allow: if (kind == BoolFunctionPrefix) ["not"] else [],
 	include_associated: True,
 	require_module: False,
+	channels: [Comments, Identifiers, Prose],
+	accepted_words: [],
+	accepted_identifiers: [],
+	corrections: [],
 	include,
 	exclude,
 	level: rule_level,
@@ -585,7 +562,6 @@ apply_fields = |rule, changes, operations| {
 		return Err("PublicDocs accepts either include or entrypoints, not both")
 	}
 	var $r = rule
-	var $leaf = rule.legacy
 	for (key, value) in changes {
 		match key {
 			"level" => {
@@ -608,24 +584,15 @@ apply_fields = |rule, changes, operations| {
 			"pattern" => {
 				pat = string(value)?
 				_ok = ImportGlob.validate(pat)?
-				$r = { ..$r, pattern: pat }
-				if $r.kind == ForbiddenImport {
-					$leaf = { ..$leaf, name: "import-pattern" }
-				}
+				$r = { ..$r, pattern: pat, name: if ($r.kind == ForbiddenImport) "import-pattern" else $r.name }
 			}
 			"name" | "phrase" => {
 				name_text = string(value)?
-				$leaf = { ..$leaf, name: name_text }
-				if $r.kind == ForbiddenImport {
-					$r = { ..$r, pattern: "" }
-				}
+				$r = { ..$r, name: name_text, pattern: if ($r.kind == ForbiddenImport) "" else $r.pattern }
 			}
 			"value" | "replacement" => {
 				val_text = string(value)?
-				$leaf = { ..$leaf, value: val_text }
-				if key == "replacement" {
-					$r = { ..$r, replacement: val_text }
-				}
+				$r = { ..$r, value: val_text, replacement: if (key == "replacement") val_text else $r.replacement }
 			}
 			"prefixes" => {
 				updated_prefixes = if (operations) update_exact_strings($r.prefixes, value, "prefixes")? else exact_strings(value, "prefixes")?
@@ -642,67 +609,66 @@ apply_fields = |rule, changes, operations| {
 				$r = { ..$r, require_module: boolean(value)? }
 			}
 			"accepted_words" => {
-				accepted = if (operations) update_strings($leaf.allow, value, True, False)? else words(value)?
+				accepted = if (operations) update_strings($r.accepted_words, value, True, False)? else words(value)?
 				if !accepted.all(|word| word.to_utf8().all(word_byte)) {
 					return Err("accepted_words entries must be single word components; use accepted_identifiers for whole identifiers")
 				}
-				$leaf = { ..$leaf, allow: accepted }
+				$r = { ..$r, accepted_words: accepted }
 			}
 			"accepted_identifiers" => {
-				$leaf = { ..$leaf, accepted_identifiers: if (operations) update_strings($leaf.accepted_identifiers, value, True, False)? else words(value)? }
+				$r = { ..$r, accepted_identifiers: if (operations) update_strings($r.accepted_identifiers, value, True, False)? else words(value)? }
 			}
 			"channels" => {
 				if operations {
 					f = operation(value)?
 					if contains_key(f, "replace") {
-						$leaf = { ..$leaf, channels: channels(required(f, "replace")?)? }
+						$r = { ..$r, channels: channels(required(f, "replace")?)? }
 					} else {
 						add = if (contains_key(f, "add")) channels(required(f, "add")?)? else []
 						remove = if (contains_key(f, "remove")) channels(required(f, "remove")?)? else []
 						if add.any(|x| remove.contains(x)) {
 							return Err("contradictory channel operations")
 						}
-						var $xs = $leaf.channels.keep_if(|x| !remove.contains(x))
+						var $xs = $r.channels.keep_if(|x| !remove.contains(x))
 						for x in add {
 							if !$xs.contains(x) {
 								$xs = $xs.append(x)
 							}
 						}
-
-						$leaf = { ..$leaf, channels: $xs }
+						$r = { ..$r, channels: $xs }
 					}
 				} else {
-					$leaf = { ..$leaf, channels: channels(value)? }
+					$r = { ..$r, channels: channels(value)? }
 				}
 			}
 			"corrections" => {
 				if operations {
 					f = operation(value)?
 					if contains_key(f, "replace") {
-						$leaf = { ..$leaf, words: corrections(required(f, "replace")?)? }
+						$r = { ..$r, corrections: corrections(required(f, "replace")?)? }
 					} else {
 						add = if (contains_key(f, "add")) corrections(required(f, "add")?)? else []
 						remove = if (contains_key(f, "remove")) words(required(f, "remove")?)?.map(fold) else []
 						if add.any(|(k, _)| remove.contains(fold(k))) {
 							return Err("contradictory correction operations")
 						}
-						xs = $leaf.words.keep_if(|(k, _)| !remove.contains(fold(k)) and !add.any(|(new, _)| fold(k) == fold(new)))
-						$leaf = { ..$leaf, words: xs.concat(add) }
+						xs = $r.corrections.keep_if(|(k, _)| !remove.contains(fold(k)) and !add.any(|(new, _)| fold(k) == fold(new)))
+						$r = { ..$r, corrections: xs.concat(add) }
 					}
 				} else {
-					$leaf = { ..$leaf, words: corrections(value)? }
+					$r = { ..$r, corrections: corrections(value)? }
 				}
 			}
 			_ => return Err("unknown change")
 		}
 	}
-	if ($r.kind == Dependency or $r.kind == ForbiddenReference or $r.kind == Phrase or ($r.kind == ForbiddenImport and $r.pattern.is_empty())) and $leaf.name.is_empty() {
+	if ($r.kind == Dependency or $r.kind == ForbiddenReference or $r.kind == Phrase or ($r.kind == ForbiddenImport and $r.pattern.is_empty())) and $r.name.is_empty() {
 		return Err("rule name/value must not be empty")
 	}
-	if ($r.kind == Dependency or $r.kind == CompilerPin) and $leaf.value.is_empty() {
+	if ($r.kind == Dependency or $r.kind == CompilerPin) and $r.value.is_empty() {
 		return Err("rule name/value must not be empty")
 	}
-	if $r.kind == Phrase and !$leaf.name.to_utf8().any(|b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or b >= 128) {
+	if $r.kind == Phrase and !$r.name.to_utf8().any(|b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or b >= 128) {
 		return Err("phrase must contain a word")
 	}
 	if $r.kind == ForbiddenFileImport and $r.pattern.is_empty() {
@@ -712,7 +678,7 @@ apply_fields = |rule, changes, operations| {
 		return Err("BoolFunctionPrefix prefixes must not be empty")
 	}
 
-	Ok({ ..$r, legacy: $leaf })
+	Ok($r)
 }
 
 operation : ConstantData.Value -> Try(List((Str, ConstantData.Value)), Str)
@@ -764,13 +730,13 @@ parse_u64 = |s| {
 validate_rule : PolicyPlan.Rule -> Try(PolicyPlan.Rule, Str)
 validate_rule = |rule| {
 	if PolicyPlan.uses_entrypoints(rule) {
-		if !rule.entrypoints.all(PolicyConfig.safe_path) {
+		if !rule.entrypoints.all(PolicyPlan.safe_path) {
 			return Err("entrypoints must be nonempty safe relative paths")
 		}
 	} else if rule.include.is_empty() {
 		return Err("rule include must not be empty")
 	}
-	if rule.legacy.channels.is_empty() {
+	if rule.channels.is_empty() {
 		return Err("channels must not be empty")
 	}
 	if rule.kind == BoolFunctionPrefix and rule.prefixes.is_empty() {

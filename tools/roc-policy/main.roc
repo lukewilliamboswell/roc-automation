@@ -13,7 +13,6 @@ import src/CompilerPins
 import src/HostPath
 import src/ImportScope
 import src/Lint
-import src/PolicyConfig
 import src/PolicyPlan
 import src/PathGlob
 import src/PublicDocs
@@ -125,7 +124,7 @@ execute! = |args| {
 					match Lint.parse_roc(file.source) {
 						Err(problem) => {
 							$file_checked = True
-							first_rule = roc_rules.first() ?? { id: "syntax", kind: NoCrash, legacy: { kind: NoCrash, scope: "", name: "", value: "", channels: [], allow: [], accepted_identifiers: [], words: [] }, pattern: "", replacement: "", entrypoints: [], prefixes: [], allow: [], include_associated: True, require_module: False, include: [], exclude: [], level: Error, require_match: True, origin: "runner", trace: [] }
+							first_rule = roc_rules.first() ?? { id: "syntax", kind: NoCrash, name: "", value: "", pattern: "", replacement: "", entrypoints: [], prefixes: [], allow: [], include_associated: True, require_module: False, channels: [], accepted_words: [], accepted_identifiers: [], corrections: [], include: [], exclude: [], level: Error, require_match: True, origin: "runner", trace: [] }
 							for rule in roc_rules {
 								$matched = $matched.append(rule.id)
 							}
@@ -134,7 +133,7 @@ execute! = |args| {
 						Ok(parsed) => {
 							scope = ImportScope.extract(parsed)
 							for rule in roc_rules {
-								required_header = if (config.schema_version == 1) file.path == rule.legacy.scope else rule.include.contains(file.path)
+								required_header = rule.include.contains(file.path)
 								if Lint.eligible_parsed(parsed, rule, required_header) {
 									$matched = $matched.append(rule.id)
 									$file_checked = True
@@ -327,7 +326,7 @@ list_child_names! = |directory| {
 }
 
 checked_path! = |root, relative| {
-	if !PolicyConfig.safe_path(relative) {
+	if !PolicyPlan.safe_path(relative) {
 		return Err(InvalidInput("unsafe relative path ${relative}"))
 	}
 	path = portable_path!(Path.canonicalize!(Path.join(root, relative))?)?
@@ -578,7 +577,7 @@ resolve_entrypoints! = |root, rule| {
 									$errors = $errors.append({ ..located(file, { rule: "documentation/incomplete", message: "cannot resolve exposed module ${exposed.name} from ${entrypoint}", start: exposed.node.start, end: exposed.node.end }), rule_id: rule.id, level: "error", origin: rule.origin, trace: rule.trace })
 								} else {
 									candidate = if (dir.is_empty()) "${exposed.name}.roc" else "${dir}/${exposed.name}.roc"
-									if !PolicyConfig.safe_path(candidate) {
+									if !PolicyPlan.safe_path(candidate) {
 										$errors = $errors.append({ ..located(file, { rule: "documentation/incomplete", message: "resolved module path ${candidate} is unsafe", start: exposed.node.start, end: exposed.node.end }), rule_id: rule.id, level: "error", origin: rule.origin, trace: rule.trace })
 									} else if !$paths.contains(candidate) {
 										$paths = $paths.append(candidate)
@@ -599,7 +598,7 @@ explain! = |root, config, options| {
 	config_file = options.config
 	definition : Str
 	definition = options.definition
-	if options.path != "" and (!PolicyConfig.safe_path(options.path) or !PathGlob.matches("**", options.path)) {
+	if options.path != "" and (!PolicyPlan.safe_path(options.path) or !PathGlob.matches("**", options.path)) {
 		return fail!("--path must be a safe relative path")
 	}
 	rules_result = if (options.path == "") PolicyPlan.global_rules(config) else PolicyPlan.effective_rules(config, options.path)
@@ -647,8 +646,8 @@ explain! = |root, config, options| {
 				origin: rule.origin,
 				trace: rule.trace,
 				options: {
-					name: rule.legacy.name,
-					value: rule.legacy.value,
+					name: rule.name,
+					value: rule.value,
 					pattern: rule.pattern,
 					replacement: rule.replacement,
 					entrypoints: rule.entrypoints,
@@ -656,10 +655,10 @@ explain! = |root, config, options| {
 					allow: rule.allow,
 					include_associated: rule.include_associated,
 					require_module: rule.require_module,
-					channels: rule.legacy.channels.map(Str.inspect),
-					accepted_words: rule.legacy.allow,
-					accepted_identifiers: rule.legacy.accepted_identifiers,
-					corrections: rule.legacy.words.map(|(word, replacement)| { word, replacement }),
+					channels: rule.channels.map(Str.inspect),
+					accepted_words: rule.accepted_words,
+					accepted_identifiers: rule.accepted_identifiers,
+					corrections: rule.corrections.map(|(word, replacement)| { word, replacement }),
 				},
 			}
 		},

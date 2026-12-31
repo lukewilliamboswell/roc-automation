@@ -40,20 +40,20 @@ expect plan("${spelling}, overrides: [{rule: \"spell\", include: [\"src/**\"], r
 expect selected("${spelling}, overrides: [{rule: \"spell\", reason: \"adopt slowly\", changes: {level: Warning}}, {rule: \"spell\", include: [\"src/fixtures/**\"], reason: \"fixtures\", changes: {level: Off}}]", "src/fixtures/x.roc").map_ok(|rs| rs.map(|r| (r.level, r.trace))) == Ok([(Off, ["local:config", "override spell [level]: adopt slowly", "override spell [level]: fixtures"])])
 expect selected("${spelling}, overrides: [{rule: \"spell\", include: [\"src/fixtures/**\"], reason: \"fixtures\", changes: {level: Off}}, {rule: \"spell\", reason: \"later wins\", changes: {level: Warning}}]", "src/fixtures/x.roc").map_ok(|rs| rs.map(|r| r.level)) == Ok([Warning])
 expect selected("rules: [{id: \"a\", kind: Phrase, phrase: \"very important\"}, {id: \"b\", kind: Phrase, phrase: \"obviously\"}], overrides: [{rule: \"a\", reason: \"allow one phrase\", changes: {level: Off}}]", "src/a.roc").map_ok(|rs| rs.map(|r| (r.id, r.level))) == Ok([("a", Off), ("b", Error)])
-expect selected("rules: [{id: \"spell\", kind: Spelling, accepted_words: [\"Alpha\", \"Beta\"]}], overrides: [{rule: \"spell\", reason: \"vocabulary\", changes: {accepted_words: {add: [\"Gamma\",\"ALPHA\"], remove: [\"beta\"]}}}]", "src/a.roc").map_ok(|rs| rs.map(|r| r.legacy.allow)) == Ok([["Alpha", "Gamma"]])
-expect selected("rules: [{id: \"spell\", kind: Spelling, accepted_words: [\"Alpha\"]}], overrides: [{rule: \"spell\", reason: \"replace\", changes: {accepted_words: {replace: [\"Beta\"]}}}]", "src/a.roc").map_ok(|rs| rs.map(|r| r.legacy.allow)) == Ok([["Beta"]])
+expect selected("rules: [{id: \"spell\", kind: Spelling, accepted_words: [\"Alpha\", \"Beta\"]}], overrides: [{rule: \"spell\", reason: \"vocabulary\", changes: {accepted_words: {add: [\"Gamma\",\"ALPHA\"], remove: [\"beta\"]}}}]", "src/a.roc").map_ok(|rs| rs.map(|r| r.accepted_words)) == Ok([["Alpha", "Gamma"]])
+expect selected("rules: [{id: \"spell\", kind: Spelling, accepted_words: [\"Alpha\"]}], overrides: [{rule: \"spell\", reason: \"replace\", changes: {accepted_words: {replace: [\"Beta\"]}}}]", "src/a.roc").map_ok(|rs| rs.map(|r| r.accepted_words)) == Ok([["Beta"]])
 expect plan("${spelling}, overrides: [{rule: \"spell\", reason: \"bad\", changes: {accepted_words: {replace: [], add: []}}}]").is_err()
 expect plan("${spelling}, overrides: [{rule: \"spell\", reason: \"bad\", changes: {accepted_words: {add: [\"Alpha\"], remove: [\"alpha\"]}}}]").is_err()
 expect plan("rules: [{id: \"spell\", kind: Spelling, accepted_words: [\"a\",\"A\"]}]").is_err()
-expect selected("rules: [{id: \"spell\", kind: Spelling, accepted_identifiers: [\"tehThing\"], accepted_words: [\"widget\"]}]", "src/a.roc").map_ok(|rs| rs.map(|r| (r.legacy.allow, r.legacy.accepted_identifiers))) == Ok([(["widget"], ["tehThing"])])
-expect selected("rules: [{id: \"spell\", kind: Spelling, corrections: [{word: \"teh\", replacement: \"the\"}]}], overrides: [{rule: \"spell\", reason: \"domain correction\", changes: {corrections: {add: [{word: \"TEH\", replacement: \"Teh\"}]}}}]", "src/a.roc").map_ok(|rs| rs.map(|r| r.legacy.words)) == Ok([[("TEH", "Teh")]])
+expect selected("rules: [{id: \"spell\", kind: Spelling, accepted_identifiers: [\"tehThing\"], accepted_words: [\"widget\"]}]", "src/a.roc").map_ok(|rs| rs.map(|r| (r.accepted_words, r.accepted_identifiers))) == Ok([(["widget"], ["tehThing"])])
+expect selected("rules: [{id: \"spell\", kind: Spelling, corrections: [{word: \"teh\", replacement: \"the\"}]}], overrides: [{rule: \"spell\", reason: \"domain correction\", changes: {corrections: {add: [{word: \"TEH\", replacement: \"Teh\"}]}}}]", "src/a.roc").map_ok(|rs| rs.map(|r| r.corrections)) == Ok([[("TEH", "Teh")]])
 expect plan("rules: [{id: \"spell\", kind: Spelling, corrections: [{word: \"teh\", replacement: \"the\"},{word: \"TEH\", replacement: \"Teh\"}]}]").is_err()
 expect plan("${spelling}, overrides: [{rule: \"spell\", reason: \"invalid\", changes: {channels: {remove: [Comments, Identifiers, Prose]}}}]").is_err()
 expect selected("${spelling}, overrides: [{rule: \"spell\", reason: \"limit\", changes: {include: {replace: [\"src/**/*.roc\"]}, exclude: {add: [\"src/generated/**\"]}}}]", "src/generated/x.roc").map_ok(List.len) == Ok(0)
 expect plan("${spelling}, overrides: [{rule: \"spell\", reason: \"temporary\", require_match: False, changes: {level: Off}}]").map_ok(|p| p.overrides.map(|o| o.require_match)) == Ok([False])
 expect PolicyPlan.decode("config = f(1)", "config").is_err()
 expect PolicyPlan.decode("import Foo\nconfig = Foo.config", "config").is_err()
-expect PolicyPlan.decode("config = {schema_version: 1, roots: [\"src\"], rules: [{kind: Spelling, scope: \"src\", allow: [\"tehThing\"]}]}", "config").map_ok(|p| p.rules.map(|r| (r.id, r.legacy.scope, r.legacy.accepted_identifiers))) == Ok([("legacy/1", "src", ["tehThing"])])
+expect PolicyPlan.decode("config = {schema_version: 1, roots: [\"src\"], rules: [{kind: Spelling, scope: \"src\", allow: [\"tehThing\"]}]}", "config").is_err()
 
 profile_plan = PolicyPlan.decode("config = {schema_version: 2, roots: [\"src\"], profiles: [{name: \"shared\", builtin: \"roc\", version: 1}], rules: [{id: \"local\", kind: PublicDocs}], overrides: [{rule: \"shared/spell\", reason: \"domain vocabulary\", changes: {accepted_words: {add: [\"widget\"]}}}]}", "config")
 expect {
@@ -78,8 +78,8 @@ expect {
 	p = plan("${spelling}, overrides: [{rule: \"spell\", reason: \"global\", changes: {level: Warning}}, {rule: \"spell\", include: [\"fixtures/**\"], reason: \"fixture\", changes: {level: Off}}]")?
 	PolicyPlan.global_rules(p).map_ok(|rs| rs.map(|r| r.level)) == Ok([Warning])
 }
-expect selected("${spelling}, overrides: [{rule: \"spell\", reason: \"add strings\", changes: {channels: {add: [Strings]}}}, {rule: \"spell\", reason: \"only strings\", changes: {channels: {remove: [Comments, Identifiers, Prose]}}}]", "src/a.roc").map_ok(|rs| rs.map(|r| r.legacy.channels)) == Ok([[Strings]])
-expect selected("${spelling}, overrides: [{rule: \"spell\", reason: \"clear\", changes: {channels: {replace: []}}}, {rule: \"spell\", reason: \"new selection\", changes: {channels: {add: [Strings]}}}]", "src/a.roc").map_ok(|rs| rs.map(|r| r.legacy.channels)) == Ok([[Strings]])
+expect selected("${spelling}, overrides: [{rule: \"spell\", reason: \"add strings\", changes: {channels: {add: [Strings]}}}, {rule: \"spell\", reason: \"only strings\", changes: {channels: {remove: [Comments, Identifiers, Prose]}}}]", "src/a.roc").map_ok(|rs| rs.map(|r| r.channels)) == Ok([[Strings]])
+expect selected("${spelling}, overrides: [{rule: \"spell\", reason: \"clear\", changes: {channels: {replace: []}}}, {rule: \"spell\", reason: \"new selection\", changes: {channels: {add: [Strings]}}}]", "src/a.roc").map_ok(|rs| rs.map(|r| r.channels)) == Ok([[Strings]])
 expect {
 	p = profile_plan?
 	d = p.profiles.first()?
@@ -100,10 +100,6 @@ expect plan("rules: [{id: \"spell\", kind: Spelling, accepted_words: [\"thing_na
 expect plan("${spelling}, overrides: [{rule: \"spell\", reason: \"bad words\", changes: {accepted_words: {add: [\"thing-name\"]}}}]").is_err()
 expect plan("${spelling}, overrides: [{rule: \"spell\", reason: \"bad words\", changes: {accepted_words: {replace: [\"123\"]}}}]").is_err()
 expect plan("rules: [{id: \"spell\", kind: Spelling, accepted_identifiers: [\"thing_name2\"]}]").is_ok()
-expect {
-	p = PolicyPlan.decode("config = {schema_version: 1, roots: [\"src\"], rules: [{kind: PublicDocs, scope: \"src/*\"}]}", "config")?
-	PolicyPlan.for_file(p, "src/ordinary/File.roc").map_ok(List.len) == Ok(0) and PolicyPlan.for_file(p, "src/*/File.roc").map_ok(List.len) == Ok(1)
-}
 expect {
 	p = plan(spelling)?
 	r = p.rules.first()?
@@ -153,7 +149,7 @@ expect plan("rules: [{id: \"a\", kind: BoolFunctionPrefix}]").map_ok(|p| p.rules
 expect plan("rules: [{id: \"a\", kind: BoolFunctionPrefix, prefixes: []}]").is_err()
 expect selected("rules: [{id: \"a\", kind: BoolFunctionPrefix}], overrides: [{rule: \"a\", reason: \"add predicate\", changes: {prefixes: {add: [\"can_\"]}, allow: {add: [\"valid\"]}}}]", "src/a.roc").map_ok(|rs| rs.map(|r| (r.prefixes, r.allow))) == Ok([(["is_", "has_", "can_"], ["not", "valid"])])
 expect selected("rules: [{id: \"a\", kind: NoDiscardedEffects, allow: [\"Stderr.line!\"]}], overrides: [{rule: \"a\", reason: \"cleanup\", changes: {allow: {add: [\"Tmp.rm!\"]}}}]", "src/a.roc").map_ok(|rs| rs.map(|r| r.allow)) == Ok([["Stderr.line!", "Tmp.rm!"]])
-expect plan("rules: [{id: \"a\", kind: ForbiddenReference, name: \"Str.from_utf8_lossy\", replacement: \"Str.from_utf8\"}]").map_ok(|p| p.rules.map(|r| (r.legacy.name, r.replacement))) == Ok([("Str.from_utf8_lossy", "Str.from_utf8")])
+expect plan("rules: [{id: \"a\", kind: ForbiddenReference, name: \"Str.from_utf8_lossy\", replacement: \"Str.from_utf8\"}]").map_ok(|p| p.rules.map(|r| (r.name, r.replacement))) == Ok([("Str.from_utf8_lossy", "Str.from_utf8")])
 expect plan("rules: [{id: \"a\", kind: ForbiddenReference}]").is_err()
 expect plan("rules: [{id: \"docs\", kind: PublicDocs, entrypoints: [\"src/main.roc\"]}]").map_ok(|p| p.rules.map(|r| r.entrypoints)) == Ok([["src/main.roc"]])
 expect plan("rules: [{id: \"docs\", kind: PublicDocs, include: [\"src/**\"], entrypoints: [\"src/main.roc\"]}]").is_err()
