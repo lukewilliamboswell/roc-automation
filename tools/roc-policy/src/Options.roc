@@ -1,7 +1,7 @@
 import CompilerPins
 import HostPath
 import PathGlob
-import PolicyConfig
+import PolicyPlan
 
 ## Explicit commands keep source checking independent of compiler execution.
 Options :: [].{
@@ -87,10 +87,10 @@ Options :: [].{
 			if $seen.contains("--definition") {
 				return Err("--definition is not valid for check-pins")
 			}
-			if !PolicyConfig.safe_path($value.blueprint) {
+			if !PolicyPlan.safe_path($value.blueprint) {
 				return Err("--blueprint must be a safe relative path")
 			}
-			if !PolicyConfig.safe_path($value.scripts_dir) {
+			if !PolicyPlan.safe_path($value.scripts_dir) {
 				return Err("--scripts-dir must be a safe relative path")
 			}
 			for pattern in $value.exclude {

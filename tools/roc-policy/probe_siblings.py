@@ -27,13 +27,13 @@ for repository, directory, alias in cases:
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-        rules = [f'{{kind: NoCompilerPin, scope: "{directory}"}}']
+        rules = [f'{{id: "no_pin", kind: NoCompilerPin, include: ["{directory}", "{directory}/**"]}}']
         if alias:
-            rules.append(f'{{kind: Dependency, scope: "{directory}", name: "{alias}", value: "../package/main.roc"}}')
+            rules.append(f'{{id: "dep", kind: Dependency, include: ["{directory}", "{directory}/**"], name: "{alias}", value: "../package/main.roc"}}')
         else:
-            rules.append('{kind: ForbiddenImport, scope: "blueprint-cli/main.roc", name: "nix.Locks"}')
+            rules.append('{id: "no_locks", kind: ForbiddenImport, include: ["blueprint-cli/main.roc"], name: "nix.Locks"}')
         (root / "Blueprint.roc").write_text(
-            f'repository_policy = {{schema_version: 1, roots: ["{directory}"], rules: ['
+            f'repository_policy = {{schema_version: 2, roots: ["{directory}"], rules: ['
             + ",".join(rules) + "]}\n"
         )
         result = subprocess.run([str(binary), "check", "--root", str(root)],

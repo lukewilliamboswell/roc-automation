@@ -35,7 +35,7 @@ repository_policy = {
     roots: ["package", "examples", "scripts", "docs"],
     exclude: ["**/generated/**"],
     test_roots: ["package"],
-    profiles: [{ name: "base", builtin: "roc-package", version: 1 }],
+    profiles: [{ name: "base", builtin: "roc-package", version: 2 }],
     rules: [
         { id: "project/compiler", kind: CompilerPin, include: ["scripts/**"], value: tooling.compiler },
         { id: "project/no_internal_imports", kind: ForbiddenImport, include: ["package/core/**"], name: "support/Internal" },
@@ -101,11 +101,17 @@ namespaced by the profile's `name` (`spelling` inside profile `base` becomes
 rules through an explicit override.
 
 Run `roc-policy list-profiles` to see profiles embedded in the binary. The
-immutable `roc-package` version 1 profile supplies `public_docs` for
-`package/**/*.roc` and `spelling` for supported Roc and prose extensions, both
-marked optional (`require_match: False`) across repository layouts. Embedded
-profiles need no sidecar files: the reviewed binary fixes their bytes, and
-`explain-config` reports their SHA-256. Unknown names and versions fail.
+immutable `roc-package` version 2 profile supplies `Error` defaults for
+`public_docs`, `spelling`, `no_debug`, `no_placeholders`,
+`tautological_expect` and `no_discarded_effects` (allowing `Stderr.line!`),
+plus `Warning` defaults for `unused_import`, `unused_declaration`,
+`require_top_level_annotation`, `no_str_error`, `no_generic_optional` and
+`crash_message_format` (`require_module: False`). Every rule sets
+`require_match: False` across repository layouts. `NoCrash`, `ExpectDocs`,
+`BoolFunctionPrefix` and repository-specific boundary/pin/phrase rules remain
+opt-in. Embedded profiles need no sidecar files: the reviewed binary fixes
+their bytes, and `explain-config` reports their SHA-256. Unknown names and
+versions fail.
 
 You can also load a repository-local profile file by specifying `name`,
 repository-relative `path`, `definition` and a reviewed lowercase 64-character
@@ -217,8 +223,10 @@ For configured commands, `--config` chooses a file relative to `--root` and
 `explain-config` reports profile digests, rule IDs, origins, effective options,
 selector decisions and ordered override traces. Omitting `--path` prints global
 settings; passing `--path` shows effective settings for that path and why each
-rule was selected, excluded or disabled, without needing to open the source
-file.
+rule was selected, excluded or disabled. File selection does not open source
+files unless a `PublicDocs` rule configures `entrypoints`, in which case
+`explain-config --path` reads those package headers to determine whether the
+queried path is derived from an entrypoint.
 
 `roots` and `test_roots` accept exact repository-relative files or directories.
 Schema 2 rule and override selectors use root-relative slash-separated globs:
@@ -259,25 +267,90 @@ entrypoints while permitting ordinary helper modules, failing configuration if
 no entrypoint matches. Dependency values match exact decoded strings, so
 alternate relative spellings remain distinct.
 
-`ForbiddenImport` matches the written module path or its dot/slash descendants,
-ignoring trivia and checking the original path behind aliases. It inspects
-direct import syntax without resolving reexports, bindings, indirect calls or a
-whole-program dependency graph.
+`ForbiddenImport` accepts either `name` (matching the written module path or
+its dot/slash descendants) or `pattern` (matched against the written module
+path using an import-specific glob that allows `.`, `..` and leading `/`,
+leaving selector `PathGlob` strict). `ForbiddenFileImport` requires `pattern`
+and matches the raw path string of compile-time file imports
+(`import "path" as name : ...`). Both report `architecture/import-boundary`
+without resolving symlinks, bindings, reexports or a whole-program dependency
+graph.
+
+`ForbiddenReference` requires `name` and accepts optional `replacement`. It
+matches qualified references (`FieldAccess` chains rooted at an uppercase
+identifier), resolving module aliases and `exposing` items declared in the same
+file. Two-segment names (`Path.delete!`) match builtins or the last segment of
+an import path; longer names (`cli.Path.delete!`) match the full import path.
+It does not match method calls (no type inference) or local rebindings.
 
 `NoCrash` reports every `crash` expression in the selected Roc files, including
 those in private helpers, inline tests and string interpolation. A package can
 then return typed errors and leave the failure policy to its application.
 Comments, literal text and names such as `crash_count` do not match. The rule
-reads each file's syntax: it does not detect a crash inside an imported
-dependency, or other runtime failures such as arithmetic overflow.
+covers `crash` expressions only; pair it with `NoPlaceholders` to also forbid
+`...` placeholder expressions. Neither detects runtime failures inside
+imported dependencies or arithmetic overflow.
+
+`NoPlaceholders` reports every `...` placeholder expression (`safety/placeholder`)
+and ignores comments, string text, `..` rest patterns, record updates and
+ranges. `NoDebug` reports every `dbg` expression or statement (`debug/dbg`).
+
+`CrashMessageFormat` requires `crash` messages to be string or multiline
+string literals starting with `name: reason` (dot-separated identifiers with
+optional trailing `!`, followed by `": "` and a nonempty or interpolated
+reason). Set `require_module: True` to require at least one dot
+(`Module.fn: reason`). Non-literal messages are reported. Enabling both
+`NoCrash` and `CrashMessageFormat` on the same scope is redundant.
 
 `PublicDocs` checks explicit module exposures and filename-based nominal
 modules, including nested public associated definitions, requiring nonempty
 attached `##` doc comments before either the annotation or the definition.
-Private helpers and local declarations are ignored. Because uppercase entries
-in a package header's exposure list name separate module files, include those
-source files in the checked paths. Unresolved imported, qualified or wildcard
-public surfaces report `documentation/incomplete`.
+Private helpers and local declarations are ignored. With `include`, uppercase
+entries in a package header name separate module files that must be included in
+the checked paths; with `entrypoints` (mutually exclusive with `include`),
+`roc-policy` reads each configured `package` header, derives sibling
+`<dir>/Module.roc` files through the same root, symlink and size checks,
+applies file-scoped overrides to derived modules, and reports
+`documentation/incomplete` for missing, unreadable, unsafe, non-`package` or
+qualified/wildcard exposures.
+
+`ExpectDocs` requires nonempty contiguous `##` documentation before each static
+file-level and associated-block `expect` (`documentation/missing-expect-doc`),
+matching the discovery used by `manifest`. `TautologicalExpect` reports static
+`expect` declarations ending in `True` (without an earlier `?`, `expect`,
+`crash` or `...` in an enclosing block) or comparing identical significant
+token sequences with `==` (`tests/tautological-expect`).
+
+`RequireTopLevelAnnotation` reports file-level (and, when
+`include_associated` is `True`, the default, `AssociatedBlock`) function
+literals missing a matching `TypeAnnotation` in the same scope
+(`types/missing-annotation`). Point-free aliases are outside its scope.
+`BoolFunctionPrefix` checks explicitly annotated functions (including curried
+and `=>` functions, excluding `Try(Bool, _)`, `PlatformRequires` and
+`WhereMethod`) returning `Bool`, requiring names to appear in `allow` (default
+`["not"]`) or start with one of `prefixes` (default `["is_", "has_"]`).
+
+`NoStrError` reports bare `Str` (or `Builtin.Str`) as the second type
+argument of `Try(ok, err)` (`errors/str-error`) without flagging tags such as
+`InvalidInput(Str)` or resolving type aliases. `NoGenericOptional` reports
+closed or open tag unions containing both `Some(...)` and bare `None`
+(`types/generic-optional`); optional record fields (`label ?: Str`) are
+unaffected.
+
+`NoDiscardedEffects` reports `_ =` and `_name =` bindings whose right-hand side
+is a direct call or pipe to a callee ending in `!` (`errors/discarded-effect`),
+accepting `?` and `??` handling. `allow` exempts calls by written name or
+alias-resolved module path.
+
+`UnusedDeclaration` reports private file-level value and type declarations not
+referenced elsewhere in the file (`code/unused-declaration`), excluding
+`_`-prefixed names, header exposures and mappings, a headerless module's
+namesake type, and each declaration's own `TypeAnnotation` binding name and
+body. `UnusedImport` reports unreferenced module imports, individual `exposing`
+items (checking aliases when present and skipping `.*` wildcards) and
+compile-time `FileImport` bindings (`code/unused-import`). Exclude test roots
+that import modules solely so `roc test` runs their `expect`s, and verify
+platform roots before enabling `UnusedImport` there.
 
 `Spelling` embeds the pinned typos v1.44.0 correction map (93,861 entries) at
 compile time through a Roc file import, needing no external dictionary file,
