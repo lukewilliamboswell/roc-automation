@@ -86,20 +86,19 @@ A release's `blueprint` binary must match the platform URL in `Blueprint.roc`.
 `actions/setup-blueprint` reads the release version directly from that URL,
 keeping version selection in one place:
 
-. Pick the latest `roc-blueprint` release (for example `0.16.0`).
+. Pick the latest `roc-blueprint` release (for example `0.17.0`).
 . Update the platform URL in the `Blueprint.roc` header.
-. Give `actions/setup-blueprint` the release's reviewed hashes. From Blueprint
-  `0.17.0`, run `blueprint update blueprint` with the new release and commit
-  `Blueprint.lock`. For `0.16.0`, pin a full SHA whose
-  `actions/setup-blueprint/releases.json` records it. See
-  xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`].
+. Record the release's reviewed hashes in `Blueprint.lock` by running
+  `blueprint update blueprint` with the new release and committing
+  `Blueprint.lock`. See xref:actions.adoc#setup-blueprint[`actions/setup-blueprint`].
 . If the repository generates SBOMs with `actions/sbom-sidecars`, also make
   sure the pinned revision records that release's SBOM tool in
-  `actions/setup-blueprint/sbom-tools.json`—the app bundle and compiler, the
-  reviewed SHA-256 of each `blueprint-sbom-<system>-<version>` binary. Recorded native binaries need no compiler;
-  otherwise update the fixed `blueprint compiler-version` recipe alongside it.
+  `actions/setup-blueprint/sbom-tools.json`: the app bundle, compiler, and
+  reviewed SHA-256 of each `blueprint-sbom-<system>-<version>` binary. Recorded
+  native binaries need no compiler; otherwise update the fixed
+  `blueprint compiler-version` recipe alongside it.
 . Migrate `Blueprint.roc` to the release's supported Spec (for example,
-  `Recipes.roc_release("0.1.0")` on Blueprint `0.16.0`) and run
+  `Recipes.roc_release("0.1.0")` on Blueprint `0.17.0`) and run
   `blueprint check`.
 . Run a full `blueprint update` if the release changes the lock format, review
   changed identities against the old lock and commit the new lock.
@@ -110,8 +109,8 @@ External tools should read `blueprint lock show --json`, validate its public
 report format and use `content_identity` plus namespaced provider metadata
 instead of parsing `Blueprint.lock` internals. Build-report consumers use
 `build_identity`, keeping report and package versions independent. Exercise both
-cold and warm provisioning plus corrupt-cache recovery—a clean lock migration
-alone never proves the selected programs actually run.
+cold and warm provisioning plus corrupt-cache recovery, since a clean lock
+migration alone never proves the selected programs actually run.
 
 == Update script dependencies
 

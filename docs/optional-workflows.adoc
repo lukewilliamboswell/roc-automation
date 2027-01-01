@@ -180,9 +180,11 @@ measurements and must not update baselines or fail a performance threshold.
 
 Use the same schedule/manual event and default-branch guard as `fuzz.yml`.
 Measured runs use `--opt=speed`, documented warmups, samples and runner
-conditions. Record source and compiler identities beside the baseline and raw
-measurements so a comparison is interpretable. Hosted-runner variance needs an
-explicit measurement policy; do not turn timing noise into a PR failure.
+conditions. Prefer asymptotic growth ceilings (`Constant`, `Linear`, `NLogN`
+across growing input sizes, scaling independent dimensions separately) over
+fragile millisecond budgets on hosted runners. Record source and compiler
+identities beside the baseline and raw measurements so a comparison is
+interpretable; do not turn timing noise into a PR failure.
 
 For a ceiling-based allocation ratchet, fail when the count exceeds the bound
 and lower the ceiling when it improves. roc-fuzz's accepted allocation baselines

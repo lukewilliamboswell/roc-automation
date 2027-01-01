@@ -43,8 +43,8 @@ non-regular entries fail closed. (Delete a corrupt remote entry in GitHub's
 cache UI if it causes repeated fallback downloads.)
 
 This executable cache is independent of the opt-in `cache: true` cache for
-Blueprint's `v1/artifacts` tool and package downloads (reported via `cache-hit`)
-and of Core source admission below. Neither cache auto-upgrades Blueprint.
+Blueprint's `v1/artifacts` tool and package downloads (reported via `cache-hit`).
+Neither cache auto-upgrades Blueprint.
 
 [source,yaml]
 ----
@@ -79,7 +79,7 @@ no `x86_64-windows`, then run `blueprint update blueprint` and commit the lock.
 | `install-nix` | Defaults to `false`. Enable for Nix-sourced tools and sandboxed builds.
 | `cache-binary` | Defaults to `true`. Reuse executable bytes only when they match the release, system and reviewed SHA-256.
 | `cache` | Defaults to `false`. Restore and save Blueprint `v1/artifacts` download bytes.
-| `cache-workload` | Required when `cache: 'true'`: logical tool-set name (distinct across jobs or matrix entries provisioning different subsets).
+| `cache-workload` | Required when `cache: 'true'`: logical tool-set name shared across workflows (use distinct names for jobs or matrix entries provisioning different subsets).
 | `version` | `roc-blueprint` release to install. Defaults to the release named by `Blueprint.roc`; set only in jobs with no checkout. `Blueprint.lock` is then not read.
 | `sha256-x86_64-linux` | Reviewed SHA-256 override for `x86_64-linux`.
 | `sha256-aarch64-linux` | Reviewed SHA-256 override for `aarch64-linux`.
@@ -94,7 +94,7 @@ Outputs are `blueprint-path` (absolute path), `system`, `version`, `sha256`,
 rebuilds derived trees; a cache hit never skips verification.
 
 `actions/setup-blueprint/releases.json` records the reviewed SHA-256 of every
-supported release binary (including `0.16.0`), copied from each release's
+supported release binary (currently `0.17.0`), copied from each release's
 `blueprint.sha256` file and pinned by the same full commit SHA as the action.
 A release recorded neither there nor in `Blueprint.lock` fails unless the
 caller passes `sha256-<system>`. Unsupported runner

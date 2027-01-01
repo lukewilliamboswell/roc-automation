@@ -44,6 +44,21 @@ Keep internal architecture and contributor workflows in their own chapters. Ask
 someone unfamiliar with the feature to walk through the first-use path and flag
 undefined terms or missing steps.
 
+== Write direct prose
+
+State what the system does, what the reader must pass in, and what fails in
+plain English. Prefer concrete actors and active verbs (`runs`, `checks`,
+`fails`, `is`, `has`) over nominalizations, copula avoidance (`serves as`,
+`features`), negative parallelisms (`not just X, but Y`), and filler leads
+(`it is important to note`).
+
+Keep markup native to the document: in AsciiDoc, use constrained `*bold*` and
+`Term::` definition lists instead of Markdown `**bold**` or bold-lead bullet
+walls. Reserve `[NOTE]` and `[WARNING]` blocks for real traps. Keep inline API
+doc comments (`##`) focused on caller-facing contracts (behavior, defaults,
+units, bounds, and errors); do not echo type signatures, leak private
+internals, or cite ephemeral plans or waves.
+
 == Show structure and behavior
 
 Use a Mermaid diagram when relationships, state transitions, trust boundaries
@@ -120,7 +135,7 @@ xref:optional-workflows.adoc#documentation-site[Documentation site] describes.
 The renderer owns the theme, navigation, syntax highlighting and validation
 policy; repositories supply content, metadata, entrypoints and prepared assets
 through CLI flags or action inputs. The source subset and preparation inventory
-remain experimental—see the
+remain experimental; see the
 xref:roc-docs.adoc#build-documentation-with-roc-docs[utility reference] for
 current boundaries.
 
@@ -156,7 +171,7 @@ Every paragraph must help a current user or contributor complete a task, look
 up a contract or understand a live design choice. Delete any paragraph whose
 removal leaves those readers just as able to use and maintain the project.
 
-Delete superseded instructions and implementation history—Git keeps them. Track
+Delete superseded instructions and implementation history; Git keeps them. Track
 investigation notes and pending work in issues, and put release-specific
 changes in the published release. Keep compatibility notes only while supported
 readers still need them, and preserve public anchors without narrating their

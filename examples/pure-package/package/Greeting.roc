@@ -6,4 +6,5 @@ Greeting := [].{
 	greeting = "Hello from a Roc package"
 }
 
+## The package greeting starts with "Hello".
 expect Greeting.greeting.starts_with("Hello")

@@ -13,9 +13,10 @@ import Format
 # depends on both packages this repository releases.
 #
 #     cd examples/greet && roc main.roc
+main! : List(_) => Try({}, _)
 main! = |_args| {
 	for name in Names.everyone {
-		Stdout.line!(Format.line(Greeting.greeting, name))?
+		Stdout.line!(Format.line({ greeting: Greeting.greeting, name }))?
 	}
 	Ok({})
 }

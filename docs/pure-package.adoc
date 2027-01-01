@@ -127,15 +127,15 @@ In a read-only build job, call the shared setup action after checkout:
 
 [source,yaml]
 ----
-- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+- uses: actions/checkout@REVIEWED_FULL_SHA
   with:
     persist-credentials: false
-- uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@b92da67d2e3722d2dff133073d9a0657aa25325b
+- uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@REVIEWED_FULL_SHA
   with:
     cache: 'true'
     cache-workload: docs
 - run: blueprint run docs
-- uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+- uses: actions/upload-artifact@REVIEWED_FULL_SHA
   with:
     name: website-and-manual
     path: .docs-out/site
@@ -144,9 +144,9 @@ In a read-only build job, call the shared setup action after checkout:
 
 The setup action installs a verified Blueprint binary without Nix by default.
 Set `install-nix: 'true'` when a selected environment takes tools from a Nix
-source or a sandboxed native build needs it. Existing configurations must follow
-xref:maintenance.adoc#upgrade-blueprint[the Blueprint upgrade procedure], including
-a full lock update when moving to Lock 2. Retain Nix while selected tools or
+source or a sandboxed native build needs it. Follow
+xref:maintenance.adoc#upgrade-blueprint[the Blueprint upgrade procedure] when
+advancing Blueprint releases. Retain Nix while selected tools or
 sandboxed builds depend on it. The privileged report/publisher actions retain their own reviewed tooling
 and do not run this candidate repository configuration.
 
@@ -170,13 +170,23 @@ default-branch cache, saves its own cache under the PR scope, and saves nothing
 when the job fails.
 
 Cache keys include system, Blueprint release, installer/registry identity,
-workflow, logical tool set and lock digest. `cache-workload` is required when
-caching is enabled. Give different tool subsets different names, including
-matrix variants that fetch different programs. For example, a docs job uses
-`docs` and a tooling-check job uses `fixed-tools`. Jobs intentionally sharing
-the same complete tool set may share that name. GitHub caches are immutable:
-a compiler-only job must not claim the key intended to contain the renderer.
-A changed lock or installer produces a new key.
+logical tool set and lock digest. Omitting the workflow name lets `CI`,
+`Release` and `Documentation` share one cache when they provision the same
+`cache-workload`. `cache-workload` is still required when caching is enabled
+because GitHub caches are immutable: give different tool subsets different
+names, including matrix variants that fetch different programs (for example
+`docs` vs `fixed-tools`), so a smaller job never claims the key a larger tool
+set expects. If parallel jobs miss the same cold key at once, the first job
+saves the entry and the others log a non-fatal save warning; warm the key in a
+single setup job if you want to avoid concurrent misses. A changed lock or
+installer produces a new key.
+
+`setup-blueprint` intentionally leaves Roc's package cache (`~/.cache/roc`, or
+`$XDG_CACHE_HOME/roc`) out of this cache because Blueprint reuses extracted
+package directories without rehashing them. Unprivileged read-only jobs that
+fetch many app or platform dependencies may cache `~/.cache/roc` separately
+keyed by their dependency URLs or lock file; privileged jobs must never restore
+a candidate package cache.
 
 The repository's `Blueprint adoption` workflow tests cold docs and fixed-tool
 jobs, then restores each exact cache on another fresh runner. It compares actual
@@ -195,13 +205,13 @@ use the example's `docs-path` task and the shared handoff action:
 [source,yaml]
 ----
 - id: renderer
-  uses: lukewilliamboswell/roc-automation/actions/blueprint-tool@b92da67d2e3722d2dff133073d9a0657aa25325b
+  uses: lukewilliamboswell/roc-automation/actions/blueprint-tool@REVIEWED_FULL_SHA
   with:
     task: docs-path
     label: roc-docs
     measure: 'true'
     output-directory: .docs-out
-- uses: lukewilliamboswell/roc-automation/actions/build-docs@b92da67d2e3722d2dff133073d9a0657aa25325b
+- uses: lukewilliamboswell/roc-automation/actions/build-docs@REVIEWED_FULL_SHA
   with:
     renderer-binary: ${{ steps.renderer.outputs.binary }}
     pdf-filename: example.pdf

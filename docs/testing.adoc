@@ -110,10 +110,15 @@ artifact. Benchmark smoke runs in pull-request CI still use `--opt=dev`.
 == Unit tests
 
 Run `roc test` once on the root (`package/main.roc` for a package,
-`platform/main.roc` for a platform). Roc runs `expect` tests across every
-transitively imported module, so you never need to list modules individually. If
-a module is unreachable from the root, it is either dead code or missing from the
-package, and either is worth catching.
+`platform/main.roc` for a platform), built with `--opt=dev`. Roc runs `expect`
+tests across every transitively imported module, so you never need to list
+modules individually. If a module is unreachable from the root, it is either
+dead code or missing from the package, and either is worth catching.
+
+Put a `##` doc comment directly before every top-level `expect` (`roc test`
+prints it with a failure, and `roc-policy`'s `ExpectDocs` rule checks it).
+Keep inline fixtures in code and move external sample files into dedicated test
+modules so production packages do not bundle test assets.
 
 Repositories with several roots run `roc test` once on each.
 
@@ -367,11 +372,12 @@ test = |initial| {
 
 	match Stack.pop(pushed) {
 		Ok({ value, rest }) if value == item and rest == initial => Fuzz.keep
-		Ok(_) => crash "pop did not undo push"
-		Err(Empty) => crash "the stack was empty after push"
+		Ok(_) => crash "test: pop did not undo push"
+		Err(Empty) => crash "test: stack was empty after push"
 	}
 }
 
+target : Fuzz.Target
 target = Fuzz.target_with({
 	examples: [
 		Fuzz.example({ name: "empty", revision: "1", make: || [] }),
@@ -380,7 +386,7 @@ target = Fuzz.target_with({
 	name: "stack-push-pop",
 	generator: Fuzz.list(Fuzz.u8, 8),
 	test,
-	show: |initial| Str.inspect(initial),
+	show: Str.inspect,
 })
 ----
 
@@ -422,7 +428,7 @@ test! = |initial| {
 	match popped {
 		Ok({ value: _, rest }) if rest.len() + 1 == initial.len() => Fuzz.keep
 		Err(Empty) if initial.is_empty() => Fuzz.keep
-		_ => crash "pop returned the wrong length"
+		_ => crash "test!: pop returned the wrong length"
 	}
 }
 ----
@@ -461,6 +467,14 @@ results and capture completeness distinct in the report.
 A weak property catches nothing, and a passing run is never a proof. The
 https://lukewilliamboswell.github.io/roc-fuzz/[roc-fuzz manual] covers writing
 generators and properties, running campaigns and inspecting saved failures.
+
+For packages that combine property fuzzing with stateful model checking,
+symbolic arithmetic proofs or asymptotic complexity checks,
+https://github.com/lukewilliamboswell/roc-star[roc-star] unifies them in one
+`Star.suite`: run deterministic replays, bounded `Model.check`,
+`Model.check_mutants`, `Solve.cross_check` and tiny `--opt=dev` benchmark smoke
+checks in fast PR CI, and move deep fuzz campaigns and `--opt=speed` scaling
+checks (`Constant`, `Linear`, `NLogN`) into scheduled runs.
 
 == Formatting
 

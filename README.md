@@ -41,7 +41,8 @@ SBOM sidecars for a bundle and per-system executables can start from
 
 | Utility | Purpose |
 | --- | --- |
-| [roc-docs](tools/roc-docs/README.adoc) | Build an HTML site and PDF from documentation sources |
+| [roc-docs](tools/roc-docs/README.adoc) | Build an HTML site, static Markdown and PDF from documentation sources |
+| [roc-policy](tools/roc-policy/README.adoc) | Check source policy, compiler pins, workflow pins and static test accounting without a compiler |
 | [release-package](https://lukewilliamboswell.github.io/roc-automation/actions.html#release-package) | Bundle, archive, test and describe a package release, behind the shared release workflow |
 | [roc-build-runner](tools/roc-build-runner/README.adoc) | Execute a versioned build specification with verified isolation and checked inputs and outputs |
 
