@@ -276,7 +276,8 @@ lookup.
 
 Optional artifact caching restores only `v1/artifacts`, never extracted trees or
 temporary task links. Cache keys separate logical tool subsets and include the
-lock, installer/registry identity, Blueprint release, system and workflow.
+lock, installer/registry identity, Blueprint release and system, so workflows
+provisioning the same tool set reuse one verified cache entry.
 Blueprint checks restored artifact bytes against their content identity and
 locked length before use, discarding and refetching corrupt artifacts while
 rebuilding derived trees fresh on every runner. GitHub's cache-hit flag is

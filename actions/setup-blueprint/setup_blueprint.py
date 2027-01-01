@@ -331,14 +331,13 @@ def cache_settings(env: dict[str, str], version: str, system: str) -> tuple[str,
         raise ValueError("Blueprint.lock exceeds cache-key byte limit")
     lock_digest = hashlib.sha256(content).hexdigest()
     installer_digest = hashlib.sha256(Path(__file__).read_bytes() + KNOWN_RELEASES.read_bytes()).hexdigest()
-    workflow = hashlib.sha256(env.get("GITHUB_WORKFLOW", "local").encode()).hexdigest()[:16]
     # Where Blueprint keeps its store: XDG_CACHE_HOME, then LOCALAPPDATA on
     # Windows, then .cache in HOME.
     cache_home = env.get("XDG_CACHE_HOME") or (windows(system) and env.get("LOCALAPPDATA")) or str(Path(env["HOME"]) / ".cache")
     if not Path(cache_home).is_absolute() or any(ord(c) < 32 or ord(c) == 127 for c in cache_home):
         raise ValueError("the Blueprint cache home must be an absolute path without control characters")
     artifacts = str(Path(cache_home) / "blueprint" / "v1" / "artifacts")
-    key = f"blueprint-artifacts-v1-{system}-{version}-{workflow}-{workload}-{installer_digest}-{lock_digest}"
+    key = f"blueprint-artifacts-v1-{system}-{version}-{workload}-{installer_digest}-{lock_digest}"
     return artifacts, key
 
 
