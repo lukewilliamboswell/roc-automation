@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
-  # The Roc release the Blueprint 0.16.0 SBOM tool was built for. It also
+  # The Roc release the Blueprint 0.17.0 SBOM tool was built for. It also
   # builds the native executables, so the composition names one compiler.
   SBOM_COMPILER: 0.1.0
 

@@ -1,6 +1,6 @@
 # Package testing uses the latest versioned Roc release supplied by CI as bare `roc`.
 # Fixed tooling and released utilities have separate names and locked bytes.
-app [config] { pf: platform "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/AaHvGQD7YiPWwCoFP2yodtMvyXCX7paXPngb6gCFCtG3.tar.zst" }
+app [config] { pf: platform "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.17.0/65W3jUctLRNGLqDkPbreLaCeKnngToAmsStFzRngzbYv.tar.zst" }
 
 import pf.Recipes
 

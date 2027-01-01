@@ -1,4 +1,29 @@
 (
+	(blueprint ((
+		(name "blueprint")
+		(obtained Published)
+		(served ())
+		(sha256 "4329d13a4d2ea4491ddae4093c1ea408a40c3131f310c0869a5aca0740394068")
+		(size 110912064)
+		(system "x86_64-linux")
+		(urls ("https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.17.0/blueprint-x86_64-linux-0.17.0"))
+		(witness "https://api.github.com/repos/lukewilliamboswell/roc-blueprint/releases/tags/0.17.0")) (
+		(name "blueprint")
+		(obtained Published)
+		(served ())
+		(sha256 "cbbb69de6d7462cd2b96e75075d0e54d001465e01d29738a0fd62958a1566945")
+		(size 104375744)
+		(system "aarch64-linux")
+		(urls ("https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.17.0/blueprint-aarch64-linux-0.17.0"))
+		(witness "https://api.github.com/repos/lukewilliamboswell/roc-blueprint/releases/tags/0.17.0")) (
+		(name "blueprint")
+		(obtained Both)
+		(served ())
+		(sha256 "5b9f0828e9f6edfb8923d8ec31842a384a04dc6f07a0dd49869607cebbae3180")
+		(size 104797536)
+		(system "aarch64-darwin")
+		(urls ("https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.17.0/blueprint-aarch64-darwin-0.17.0"))
+		(witness "https://api.github.com/repos/lukewilliamboswell/roc-blueprint/releases/tags/0.17.0"))))
 	(fetched ((
 		(name "roc-docs")
 		(obtained Published)
@@ -50,7 +75,7 @@
 		(witness "https://api.github.com/repos/roc-lang/roc/releases/tags/0.1.0"))))
 	(format (
 		(major 2)
-		(minor 0)))
+		(minor 2)))
 	(hints ())
 	(intent (
 		(build_sources ())
@@ -58,4 +83,5 @@
 		(overlays ())
 		(resolvers ())
 		(sources ())))
+	(releases ())
 	(sources ()))

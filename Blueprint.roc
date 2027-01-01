@@ -1,4 +1,4 @@
-# Development environment and tasks for roc-automation, realised by roc-blueprint with Nix.
+# Development environment and tasks for roc-automation, realized by roc-blueprint with Nix.
 #
 #     blueprint run check                           # what CI checks of the Roc scripts
 #     blueprint run check-settings -- owner/name    # compare a repository's settings with the manual
@@ -9,7 +9,7 @@
 #
 # `roc-stable` is the release named below; it runs the scripts under scripts/.
 # Nothing here provides a bare `roc`.
-app [config] { pf: platform "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/AaHvGQD7YiPWwCoFP2yodtMvyXCX7paXPngb6gCFCtG3.tar.zst" }
+app [config] { pf: platform "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.17.0/65W3jUctLRNGLqDkPbreLaCeKnngToAmsStFzRngzbYv.tar.zst" }
 
 import pf.Recipes
 

@@ -72,7 +72,7 @@ jobs:
         with:
           persist-credentials: false
       # A consumer that pins a supplier's release file by its published SHA-256;
-      # the supplier, roc-blueprint 0.16.0, publishes sidecars beside that file.
+      # the supplier, roc-blueprint 0.17.0, publishes sidecars beside that file.
       - name: Use the consumer fixture
         run: |
           cp examples/sbom-chain/Blueprint.roc examples/sbom-chain/Blueprint.lock .
