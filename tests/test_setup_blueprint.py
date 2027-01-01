@@ -312,6 +312,110 @@ class SetupBlueprintTests(unittest.TestCase):
         self.assertEqual(seen, [])
 
 
+def locked(version, *systems, sha256=DIGEST, name="blueprint", urls=None):
+    """A lock as Blueprint writes one, with an executable for each system."""
+    entries = " ".join(
+        f'((name "{name}") (obtained Published) (served ()) (sha256 "{sha256}") (size 3) (system "{system}")\n'
+        f'\t(urls ({urls or chr(34) + setup.asset_url(version, system) + chr(34)})) (witness ""))'
+        for system in systems)
+    return f'(\n\t(blueprint ({entries}))\n\t(fetched ())\n\t(format ((major 2) (minor 2))))\n'
+
+
+OLD_LOCK = '((fetched ()) (format ((major 2) (minor 0))))\n'
+
+
+class LockedExecutableTests(unittest.TestCase):
+    def main(self, lock, release="0.17.0", known=KNOWN, **extra):
+        """Run the action on a checkout; return its downloads, or raise with nothing installed."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "workspace").mkdir()
+            (root / "workspace" / "Blueprint.roc").write_text(config(release))
+            if lock is not None:
+                (root / "workspace" / "Blueprint.lock").write_bytes(lock if isinstance(lock, bytes) else lock.encode())
+            try:
+                return SetupBlueprintTests.run_main(self, root, extra, known=known)
+            except ValueError:
+                self.assertFalse((root / "path").exists())
+                raise
+
+    def test_lock_admits_a_release_the_action_does_not_record_on_every_runner(self):
+        lock = locked("0.17.0", *setup.SYSTEMS.values())
+        for (runner_os, runner_arch), system in setup.SYSTEMS.items():
+            with self.subTest(system=system):
+                self.assertEqual(self.main(lock, RUNNER_OS=runner_os, RUNNER_ARCH=runner_arch), [setup.asset_url("0.17.0", system)])
+
+    def test_supplied_then_locked_then_recorded(self):
+        known = {"0.17.0": {"x86_64-linux": "2" * 64}}
+        lock = locked("0.17.0", "x86_64-linux", sha256=OTHER)
+        find = lambda supplied, text: setup.expected_sha256(supplied, known, "0.17.0", "x86_64-linux", text)
+        self.assertEqual(find({"x86_64-linux": DIGEST}, lock), DIGEST)
+        self.assertEqual(find({}, lock), OTHER)
+        for text in (None, OLD_LOCK, locked("0.17.0")):
+            self.assertEqual(find({}, text), "2" * 64)
+
+    def test_a_system_missing_from_the_lock_says_how_to_add_it(self):
+        # Even when the action records the release: a fallback would hide the gap.
+        known = {"0.17.0": {"x86_64-windows": DIGEST}}
+        with self.assertRaises(ValueError) as raised:
+            self.main(locked("0.17.0", "x86_64-linux", "aarch64-darwin"), known=known, RUNNER_OS="Windows")
+        self.assertEqual(
+            str(raised.exception),
+            "Blueprint.lock records no blueprint executable for this runner's system, x86_64-windows; add \"x86_64-windows\" to "
+            "Systems in Blueprint.roc, then run `blueprint update blueprint` and commit Blueprint.lock")
+
+    def test_a_lock_for_another_release_or_url_is_stale(self):
+        for lock in (locked("0.16.0", "x86_64-linux"),
+                     locked("0.17.0", "x86_64-linux", urls='"https://example.test/blueprint"'),
+                     locked("0.17.0", "x86_64-linux", urls=f'"{setup.asset_url("0.17.0", "x86_64-linux")}" "https://example.test/blueprint"'),
+                     locked("0.17.0", "x86_64-linux", name="other")):
+            with self.subTest(lock=lock), self.assertRaisesRegex(ValueError, "executable of roc-blueprint 0.17.0 for x86_64-linux; run `blueprint update blueprint`"):
+                self.main(lock)
+
+    def test_a_locked_hash_must_match_the_download(self):
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            self.main(locked("0.17.0", "x86_64-linux", sha256=OTHER))
+
+    def test_malformed_and_conflicting_locks_fail_closed(self):
+        good = locked("0.17.0", "x86_64-linux")
+        for lock in ("", "(", ")", good + ")", good[:-3], good + good, '("unterminated)', '("bad \\q")', "{}", "(a)", "(())",
+                     good.replace("(fetched ())", "(fetched ()) (fetched ())"),
+                     good.replace("(fetched ())", "(blueprint ())"),
+                     good.replace("(major 2)", "(major 3)"),
+                     "((fetched ()))",
+                     "((blueprint x) (format ((major 2) (minor 2))))",
+                     locked("0.17.0", "x86_64-linux", "x86_64-linux"),
+                     locked("0.17.0", "x86_64-linux", sha256=DIGEST.upper()),
+                     b"\xff" + good.encode(),
+                     "(" * 100_000,
+                     good + ";" * setup.MAX_CONFIG_BYTES):
+            with self.subTest(lock=lock[:80]), self.assertRaisesRegex(ValueError, "^Blueprint.lock "):
+                self.main(lock, known={"0.17.0": {"x86_64-linux": DIGEST}})
+
+    def test_comments_and_escapes_are_read_as_blueprint_reads_them(self):
+        lock = '; reviewed (by hand)\n' + locked("0.17.0", "x86_64-linux").replace('(witness "")', '(witness "a \\"(\\\\ ; b")')
+        self.assertEqual(self.main(lock), [setup.asset_url("0.17.0", "x86_64-linux")])
+
+    def test_inputs_leave_the_lock_unread(self):
+        for extra in ({"INPUT_VERSION": "0.4.0"}, {"INPUT_SHA256_X86_64_LINUX": DIGEST}):
+            with self.subTest(extra=extra):
+                self.assertEqual(len(self.main("malformed", **extra)), 1)
+
+    def test_a_symlinked_lock_is_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "target"
+            target.write_text(locked("0.17.0", "x86_64-linux"))
+            link = Path(temporary) / "Blueprint.lock"
+            link.symlink_to(target)
+            with self.assertRaisesRegex(ValueError, "never a symlink"):
+                setup.read_lock(link)
+
+    def test_an_unrecorded_release_without_a_locked_executable_names_the_lock(self):
+        for lock in (None, OLD_LOCK):
+            with self.subTest(lock=lock), self.assertRaisesRegex(ValueError, "records no SHA-256 for roc-blueprint 0.17.0; record it in Blueprint.lock"):
+                self.main(lock)
+
+
 class ArtifactCacheTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
