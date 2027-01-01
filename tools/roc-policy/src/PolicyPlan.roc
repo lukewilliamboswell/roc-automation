@@ -28,6 +28,9 @@ PolicyPlan :: [].{
 		UnusedDeclaration,
 		UnusedImport,
 		ForbiddenReference,
+		WorkflowActionPin,
+		WorkflowInputPin,
+		WorkflowEnvPin,
 	]
 	Profile : { name : Str, builtin : Str, version : U64, path : Str, definition : Str, sha256 : Str }
 	Rule : {
@@ -35,6 +38,9 @@ PolicyPlan :: [].{
 		kind : RuleKind,
 		name : Str,
 		value : Str,
+		action : Str,
+		input : Str,
+		require_present : Bool,
 		pattern : Str,
 		replacement : Str,
 		entrypoints : List(Str),
@@ -134,6 +140,9 @@ PolicyPlan :: [].{
 						"require_match",
 						"name",
 						"value",
+						"action",
+						"input",
+						"require_present",
 						"pattern",
 						"phrase",
 						"replacement",
@@ -428,6 +437,9 @@ decode_rules = |v, origin| {
 				"require_match",
 				"name",
 				"value",
+				"action",
+				"input",
+				"require_present",
 				"pattern",
 				"phrase",
 				"replacement",
@@ -469,6 +481,9 @@ decode_rules = |v, origin| {
 			Tag("UnusedDeclaration") => UnusedDeclaration
 			Tag("UnusedImport") => UnusedImport
 			Tag("ForbiddenReference") => ForbiddenReference
+			Tag("WorkflowActionPin") => WorkflowActionPin
+			Tag("WorkflowInputPin") => WorkflowInputPin
+			Tag("WorkflowEnvPin") => WorkflowEnvPin
 			_ => return Err("unknown rule kind")
 		}
 		if kind == ForbiddenImport {
@@ -487,6 +502,9 @@ decode_rules = |v, origin| {
 			ForbiddenFileImport => ["pattern"]
 			ForbiddenReference => ["name"]
 			Phrase => ["phrase"]
+			WorkflowActionPin => ["action", "value"]
+			WorkflowInputPin => ["action", "input", "value"]
+			WorkflowEnvPin => ["name", "value"]
 			_ => []
 		}
 		if !required_options.all(|key| contains_key(f, key)) {
@@ -510,6 +528,9 @@ default_rule = |id, kind, include, exclude, rule_level, require_match, origin| {
 	kind,
 	name: "roc",
 	value: "",
+	action: "",
+	input: "",
+	require_present: True,
 	pattern: "",
 	replacement: "",
 	entrypoints: [],
@@ -551,6 +572,9 @@ apply_fields = |rule, changes, operations| {
 		NoDiscardedEffects => ["allow"]
 		Spelling => ["channels", "accepted_words", "accepted_identifiers", "corrections"]
 		Phrase => ["channels", "phrase", "replacement"]
+		WorkflowActionPin => ["action", "value"]
+		WorkflowInputPin => ["action", "input", "value", "require_present"]
+		WorkflowEnvPin => ["name", "value"]
 	}
 	if changes.any(|(k, _)| !["level", "include", "exclude", "require_match"].contains(k) and !allowed.contains(k)) {
 		return Err("irrelevant field for rule kind")
@@ -593,6 +617,15 @@ apply_fields = |rule, changes, operations| {
 			"value" | "replacement" => {
 				val_text = string(value)?
 				$r = { ..$r, value: val_text, replacement: if (key == "replacement") val_text else $r.replacement }
+			}
+			"action" => {
+				$r = { ..$r, action: string(value)? }
+			}
+			"input" => {
+				$r = { ..$r, input: string(value)? }
+			}
+			"require_present" => {
+				$r = { ..$r, require_present: boolean(value)? }
 			}
 			"prefixes" => {
 				updated_prefixes = if (operations) update_exact_strings($r.prefixes, value, "prefixes")? else exact_strings(value, "prefixes")?
@@ -662,11 +695,17 @@ apply_fields = |rule, changes, operations| {
 			_ => return Err("unknown change")
 		}
 	}
-	if ($r.kind == Dependency or $r.kind == ForbiddenReference or $r.kind == Phrase or ($r.kind == ForbiddenImport and $r.pattern.is_empty())) and $r.name.is_empty() {
+	if ($r.kind == Dependency or $r.kind == ForbiddenReference or $r.kind == Phrase or $r.kind == WorkflowEnvPin or ($r.kind == ForbiddenImport and $r.pattern.is_empty())) and $r.name.is_empty() {
 		return Err("rule name/value must not be empty")
 	}
-	if ($r.kind == Dependency or $r.kind == CompilerPin) and $r.value.is_empty() {
+	if ($r.kind == Dependency or $r.kind == CompilerPin or $r.kind == WorkflowActionPin or $r.kind == WorkflowInputPin or $r.kind == WorkflowEnvPin) and $r.value.is_empty() {
 		return Err("rule name/value must not be empty")
+	}
+	if ($r.kind == WorkflowActionPin or $r.kind == WorkflowInputPin) and ($r.action.is_empty() or $r.action.contains("@") or $r.action.to_utf8().any(|b| b <= ' ')) {
+		return Err("workflow action must be a nonempty action path without @ or whitespace")
+	}
+	if $r.kind == WorkflowInputPin and $r.input.is_empty() {
+		return Err("WorkflowInputPin requires a nonempty input name")
 	}
 	if $r.kind == Phrase and !$r.name.to_utf8().any(|b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or b >= 128) {
 		return Err("phrase must contain a word")

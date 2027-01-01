@@ -31,37 +31,37 @@ Blueprint platform header:
 tooling = { compiler: "0.1.0" }
 
 repository_policy = {
-    schema_version: 2,
-    roots: ["package", "examples", "scripts", "docs"],
-    exclude: ["**/generated/**"],
-    test_roots: ["package"],
-    profiles: [{ name: "base", builtin: "roc-package", version: 2 }],
-    rules: [
-        { id: "project/compiler", kind: CompilerPin, include: ["scripts/**"], value: tooling.compiler },
-        { id: "project/no_internal_imports", kind: ForbiddenImport, include: ["package/core/**"], name: "support/Internal" },
-        { id: "project/no_crash", kind: NoCrash, include: ["package/**"] },
-        { id: "prose/worth_noting", kind: Phrase, include: ["docs/**"], channels: [Prose], phrase: "it is worth noting" },
-    ],
-    overrides: [
-        {
-            rule: "base/spelling",
-            reason: "Published ecosystem name",
-            changes: { accepted_words: { add: ["rocpkgs"] } },
-        },
-        {
-            rule: "base/public_docs",
-            include: ["package/fixtures/**"],
-            reason: "Imported fixtures preserve upstream source",
-            changes: { level: Off },
-        },
-        {
-            rule: "prose/worth_noting",
-            include: ["docs/quotations/**"],
-            require_match: False,
-            reason: "Quoted source retains its original wording",
-            changes: { level: Warning },
-        },
-    ],
+	schema_version: 2,
+	roots: ["package", "examples", "scripts", "docs"],
+	exclude: ["**/generated/**"],
+	test_roots: ["package"],
+	profiles: [{ name: "base", builtin: "roc-package", version: 2 }],
+	rules: [
+		{ id: "project/compiler", kind: CompilerPin, include: ["scripts/**"], value: tooling.compiler },
+		{ id: "project/no_internal_imports", kind: ForbiddenImport, include: ["package/core/**"], name: "support/Internal" },
+		{ id: "project/no_crash", kind: NoCrash, include: ["package/**"] },
+		{ id: "prose/worth_noting", kind: Phrase, include: ["docs/**"], channels: [Prose], phrase: "it is worth noting" },
+	],
+	overrides: [
+		{
+			rule: "base/spelling",
+			reason: "Published ecosystem name",
+			changes: { accepted_words: { add: ["rocpkgs"] } },
+		},
+		{
+			rule: "base/public_docs",
+			include: ["package/fixtures/**"],
+			reason: "Imported fixtures preserve upstream source",
+			changes: { level: Off },
+		},
+		{
+			rule: "prose/worth_noting",
+			include: ["docs/quotations/**"],
+			require_match: False,
+			reason: "Quoted source retains its original wording",
+			changes: { level: Warning },
+		},
+	],
 }
 ----
 
@@ -120,10 +120,10 @@ repository-relative `path`, `definition` and a reviewed lowercase 64-character
 [source,roc]
 ----
 profile = {
-    schema_version: 2,
-    rules: [
-        { id: "spelling", kind: Spelling, channels: [Comments, Prose] },
-    ],
+	schema_version: 2,
+	rules: [
+		{ id: "spelling", kind: Spelling, channels: [Comments, Prose] },
+	],
 }
 ----
 
@@ -158,9 +158,9 @@ Collection edits use explicit operations:
 [source,roc]
 ----
 changes: {
-    accepted_words: { add: ["rocpkgs"], remove: ["oldterm"] },
-    channels: { replace: [Comments, Prose] },
-    corrections: { add: [{ word: "mispeling", replacement: "misspelling" }] },
+	accepted_words: { add: ["rocpkgs"], remove: ["oldterm"] },
+	channels: { replace: [Comments, Prose] },
+	corrections: { add: [{ word: "mispeling", replacement: "misspelling" }] },
 }
 ----
 
@@ -246,7 +246,9 @@ too, though they never bypass explicit config or profile reads and integrity
 checks.
 
 Discovery is deterministic and deduplicates overlapping roots. Supported source
-extensions are `.roc`, `.md`, `.markdown`, `.adoc`, `.txt` and `.rst`; test
+extensions are `.roc`, `.md`, `.markdown`, `.adoc`, `.txt`, `.rst`, `.yml` and
+`.yaml` (workflow pin rules apply only to `.yml` and `.yaml`, while prose rules
+apply only to documentation extensions and `.roc`); test
 accounting inspects `.roc` files only. Symlinks and special files are rejected.
 Input files are capped at 8 MiB and traversal at 100,000 paths.
 
@@ -375,6 +377,54 @@ Whole-word matching folds ASCII case and normalizes whitespace across adjacent
 comment or documentation lines while requiring internal and surrounding
 punctuation to match. Every pattern must contain at least one matchable word;
 there are no built-in banned phrases.
+
+`WorkflowActionPin`, `WorkflowInputPin` and `WorkflowEnvPin` check GitHub
+Actions workflow `.yml` and `.yaml` files against `Blueprint.roc` constants
+without spawning external YAML tools. Add `.github/workflows` to `roots` and
+select workflows with `include` / `exclude` and standard overrides (for
+example, excluding a nightly workflow with a `reason`):
+
+[source,roc]
+----
+tooling = {
+	compiler: "0.1.0",
+	zig: "0.16.0",
+	automation_sha: "REVIEWED_FULL_SHA",
+}
+
+repository_policy = {
+	schema_version: 2,
+	roots: ["package", ".github/workflows"],
+	rules: [
+		{ id: "workflow/automation", kind: WorkflowActionPin, include: [".github/workflows/*.yml"], action: "lukewilliamboswell/roc-automation", value: tooling.automation_sha },
+		{ id: "workflow/zig", kind: WorkflowInputPin, include: [".github/workflows/*.yml"], action: "mlugg/setup-zig", input: "version", value: tooling.zig },
+		{ id: "workflow/compiler-env", kind: WorkflowEnvPin, include: [".github/workflows/*.yml"], name: "ROC_RELEASE_VERSION", value: tooling.compiler },
+	],
+	overrides: [
+		{
+			rule: "workflow/compiler-env",
+			include: [".github/workflows/nightly.yml"],
+			reason: "Nightly workflow tracks floating nightlies",
+			changes: { level: Off },
+		},
+	],
+}
+----
+
+`WorkflowActionPin` requires `action` (without `@` or whitespace) and `value`,
+and checks every step or reusable-workflow `uses:` reference matching `action`
+exactly or under `action/...` (`workflow/action-pin`). `WorkflowInputPin`
+requires `action`, `input` and `value`, checks matching `with.<input>` values
+(resolving literal `${{ env.KEY }}` references from step, job or workflow `env`
+blocks), and flags missing inputs unless `require_present: False`
+(`workflow/input-pin`). `WorkflowEnvPin` requires `name` and `value` and checks
+matching keys in workflow, job and step `env:` blocks (`workflow/env-pin`).
+Block scalars such as `run: |` are skipped cleanly, while tabs, unterminated
+quotes, YAML anchors/aliases/merge keys and unsupported flow collections inside
+workflow structure fail closed with `workflow/incomplete` (exit 2). Each rule
+counts as matched only when at least one selected workflow declares a matching
+`uses:` or `env:` entry, so `require_match: True` (the default) catches stale
+or misspelled pins.
 
 == Test accounting
 
