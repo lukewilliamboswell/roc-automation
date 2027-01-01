@@ -15,22 +15,22 @@ inputs:
     description: Logical tool-set identity; choose distinct names for jobs or matrix workloads that provision different subsets
     default: ''
   version:
-    description: roc-blueprint release to install; by default the release named by the platform URL in the checked-out Blueprint.roc
+    description: roc-blueprint release to install, without reading Blueprint.lock; by default the release named by the platform URL in the checked-out Blueprint.roc
     default: ''
   sha256-x86_64-linux:
-    description: Reviewed SHA-256 of the blueprint-x86_64-linux binary, for a release this action does not record
+    description: Reviewed SHA-256 of the blueprint-x86_64-linux binary; overrides Blueprint.lock and the releases this action records
     default: ''
   sha256-aarch64-linux:
-    description: Reviewed SHA-256 of the blueprint-aarch64-linux binary, for a release this action does not record
+    description: Reviewed SHA-256 of the blueprint-aarch64-linux binary; overrides Blueprint.lock and the releases this action records
     default: ''
   sha256-aarch64-darwin:
-    description: Reviewed SHA-256 of the blueprint-aarch64-darwin binary, for a release this action does not record
+    description: Reviewed SHA-256 of the blueprint-aarch64-darwin binary; overrides Blueprint.lock and the releases this action records
     default: ''
   sha256-x86_64-darwin:
-    description: Reviewed SHA-256 of the blueprint-x86_64-darwin binary, for a release this action does not record
+    description: Reviewed SHA-256 of the blueprint-x86_64-darwin binary; overrides Blueprint.lock and the releases this action records
     default: ''
   sha256-x86_64-windows:
-    description: Reviewed SHA-256 of the blueprint-x86_64-windows.exe binary, for a release this action does not record
+    description: Reviewed SHA-256 of the blueprint-x86_64-windows.exe binary; overrides Blueprint.lock and the releases this action records
     default: ''
 
 outputs:

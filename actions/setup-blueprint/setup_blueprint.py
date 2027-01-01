@@ -37,6 +37,10 @@ PLATFORM_URL = re.compile(r"\bplatform\s+\"" + re.escape(RELEASES) + r"/([^/\s\"
 MAX_CONFIG_BYTES = 1024 * 1024
 # Reviewed SHA-256 of every released binary this revision of the action installs without further input.
 KNOWN_RELEASES = Path(__file__).with_name("releases.json")
+# Blueprint.lock is an S-expression: lists, quoted strings, bare symbols and ';' comments.
+LOCK_TOKEN = re.compile(r'[ \t\r\n]+|;[^\n]*|(?P<list>[()])|"(?P<text>(?:[^"\\]|\\[nt"\\])*)"|(?P<symbol>[^()\s";]+)')
+LOCK_ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
+UPDATE_LOCK = "run `blueprint update blueprint` and commit Blueprint.lock"
 
 Fetch = Callable[[str, Path], None]
 
@@ -93,17 +97,111 @@ def known_releases(path: Path = KNOWN_RELEASES) -> dict[str, dict[str, str]]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def expected_sha256(supplied: dict[str, str], known: dict[str, dict[str, str]], version: str, system: str) -> str:
-    """A SHA-256 the caller supplied for this system wins; otherwise the one this action records for the release."""
+def read_lock(path: Path) -> str | None:
+    """The committed Blueprint.lock, or None when the repository has none."""
+    if path.is_symlink():
+        raise ValueError("Blueprint.lock must be a regular file, never a symlink")
+    if not path.exists():
+        return None
+    if not path.is_file():
+        raise ValueError("Blueprint.lock must be a regular file")
+    with path.open("rb") as source:
+        content = source.read(MAX_CONFIG_BYTES + 1)
+    if len(content) > MAX_CONFIG_BYTES:
+        raise ValueError("Blueprint.lock is larger than expected")
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError("Blueprint.lock is not UTF-8") from error
+
+
+def parse_lock(text: str) -> dict[str, object]:
+    """The top-level fields of a Blueprint.lock: each list a list, each string and symbol a str."""
+    malformed = ValueError("Blueprint.lock is malformed")
+    root: list = []
+    open_lists = [root]
+    position = 0
+    while position < len(text):
+        token = LOCK_TOKEN.match(text, position)
+        if token is None:
+            raise malformed
+        position = token.end()
+        if token["list"] == "(":
+            nested: list = []
+            open_lists[-1].append(nested)
+            open_lists.append(nested)
+        elif token["list"] == ")":
+            open_lists.pop()
+            if not open_lists:
+                raise malformed
+        elif token["text"] is not None:
+            open_lists[-1].append(re.sub(r"\\(.)", lambda escape: LOCK_ESCAPES[escape[1]], token["text"]))
+        elif token["symbol"] is not None:
+            open_lists[-1].append(token["symbol"])
+    if len(open_lists) != 1 or len(root) != 1:
+        raise malformed
+    return lock_record(root[0])
+
+
+def lock_record(value: object) -> dict[str, object]:
+    """A list of (name value) pairs, each name given once."""
+    if not isinstance(value, list):
+        raise ValueError("Blueprint.lock is malformed")
+    fields: dict[str, object] = {}
+    for pair in value:
+        if not isinstance(pair, list) or len(pair) != 2 or not isinstance(pair[0], str) or pair[0] in fields:
+            raise ValueError("Blueprint.lock is malformed")
+        fields[pair[0]] = pair[1]
+    return fields
+
+
+def locked_sha256(lock: str, version: str, system: str) -> str | None:
+    """The SHA-256 Blueprint.lock records for this release's executable on this system.
+
+    None when the lock records no executable at all. A lock that records some
+    must record this one: falling back would hide that it is out of date.
+    """
+    fields = parse_lock(lock)
+    if lock_record(fields.get("format")).get("major") != "2":
+        raise ValueError("Blueprint.lock has a format this revision of setup-blueprint does not read")
+    executables = fields.get("blueprint", [])
+    if not isinstance(executables, list):
+        raise ValueError("Blueprint.lock is malformed")
+    if not executables:
+        return None
+    matching = [entry for entry in map(lock_record, executables) if entry.get("system") == system]
+    if not matching:
+        raise ValueError(
+            f"Blueprint.lock records no blueprint executable for this runner's system, {system}; "
+            f"add \"{system}\" to Systems in Blueprint.roc, then {UPDATE_LOCK}"
+        )
+    if len(matching) > 1:
+        raise ValueError(f"Blueprint.lock records more than one blueprint executable for {system}")
+    entry = matching[0]
+    if entry.get("name") != "blueprint" or entry.get("urls") != [asset_url(version, system)]:
+        raise ValueError(f"Blueprint.lock does not record the blueprint executable of roc-blueprint {version} for {system}; {UPDATE_LOCK}")
+    expected = entry.get("sha256")
+    if not isinstance(expected, str) or not SHA256.fullmatch(expected):
+        raise ValueError(f"Blueprint.lock records a malformed SHA-256 for the blueprint executable on {system}")
+    return expected
+
+
+def expected_sha256(supplied: dict[str, str], known: dict[str, dict[str, str]], version: str, system: str,
+                    lock: str | None = None) -> str:
+    """A SHA-256 the caller supplied for this system wins, then the one in Blueprint.lock, then the one this action records."""
     expected = supplied.get(system, "")
     if expected:
         if not SHA256.fullmatch(expected):
             raise ValueError(f"sha256-{system} must be 64 lowercase hexadecimal characters")
         return expected
+    locked = None if lock is None else locked_sha256(lock, version, system)
+    if locked is not None:
+        return locked
     release = known.get(version)
     if release is None:
         raise ValueError(
             f"this revision of setup-blueprint records no SHA-256 for roc-blueprint {version}; "
+            f"record it in Blueprint.lock (with Blueprint 0.17.0 or later, {UPDATE_LOCK}), "
             f"use a revision that does, or set the sha256-{system} input"
         )
     expected = release.get(system, "")
@@ -259,12 +357,17 @@ def main(prepare: bool = False) -> None:
     system = system_for(env.get("RUNNER_OS", ""), env.get("RUNNER_ARCH", ""))
     supplied = {name: env.get("INPUT_SHA256_" + name.replace("-", "_").upper(), "").strip() for name in SYSTEMS.values()}
     version = env.get("INPUT_VERSION", "").strip()
+    lock = None
     if version:
+        # A release chosen here need not be the one Blueprint.roc uses, which
+        # is the only one Blueprint.lock speaks for.
         checked_version(version)
     else:
-        version = version_in(read_config(Path(env.get("GITHUB_WORKSPACE", ".")) / "Blueprint.roc"))
-    reviewed = known_releases()
-    expected = expected_sha256(supplied, reviewed, version, system)
+        workspace = Path(env.get("GITHUB_WORKSPACE", "."))
+        version = version_in(read_config(workspace / "Blueprint.roc"))
+        if not supplied[system]:
+            lock = read_lock(workspace / "Blueprint.lock")
+    expected = expected_sha256(supplied, known_releases(), version, system, lock)
     artifacts, cache_key = cache_settings(env, version, system)
     binary_directory, binary_key = binary_cache_settings(env, version, system, expected)
     if prepare:

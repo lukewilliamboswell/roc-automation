@@ -57,9 +57,20 @@ and of Core source admission below. Neither cache auto-upgrades Blueprint.
 
 You rarely need to pass `version` explicitly: the action reads the
 `roc-blueprint` version straight from the platform URL in the checked-out
-`Blueprint.roc` and looks up its reviewed SHA-256 in
-`actions/setup-blueprint/releases.json`. That keeps `Blueprint.roc` as the
-single source of truth. Each revision records the current Blueprint release.
+`Blueprint.roc`, which stays the single source of truth. The reviewed SHA-256
+comes from the first of these that has one:
+
+. The `sha256-<system>` input for the runner's system.
+. The `blueprint` entries of the checked-out `Blueprint.lock`, which
+  `blueprint update` writes from Blueprint `0.17.0` on. Changing the release
+  then needs no change to the workflow or to this action's pinned revision.
+. `actions/setup-blueprint/releases.json`, when there is no lock or it has no
+  such entries.
+
+A lock that has `blueprint` entries must have one for the runner's system and
+for the release `Blueprint.roc` names; otherwise the step fails before any
+download. List every runner's system in `Systems`, since the default list has
+no `x86_64-windows`, then run `blueprint update blueprint` and commit the lock.
 
 [cols="2,4",options="header"]
 |===
@@ -69,7 +80,7 @@ single source of truth. Each revision records the current Blueprint release.
 | `cache-binary` | Defaults to `true`. Reuse executable bytes only when they match the release, system and reviewed SHA-256.
 | `cache` | Defaults to `false`. Restore and save Blueprint `v1/artifacts` download bytes.
 | `cache-workload` | Required when `cache: 'true'`: logical tool-set name (distinct across jobs or matrix entries provisioning different subsets).
-| `version` | `roc-blueprint` release to install. Defaults to the release named by `Blueprint.roc`; set only in jobs with no checkout.
+| `version` | `roc-blueprint` release to install. Defaults to the release named by `Blueprint.roc`; set only in jobs with no checkout. `Blueprint.lock` is then not read.
 | `sha256-x86_64-linux` | Reviewed SHA-256 override for `x86_64-linux`.
 | `sha256-aarch64-linux` | Reviewed SHA-256 override for `aarch64-linux`.
 | `sha256-aarch64-darwin` | Reviewed SHA-256 override for `aarch64-darwin`.
@@ -85,8 +96,8 @@ rebuilds derived trees; a cache hit never skips verification.
 `actions/setup-blueprint/releases.json` records the reviewed SHA-256 of every
 supported release binary (including `0.16.0`), copied from each release's
 `blueprint.sha256` file and pinned by the same full commit SHA as the action.
-An unrecorded release fails unless the caller passes `sha256-<system>` (useful
-for testing a release candidate ahead of an action update). Unsupported runner
+A release recorded neither there nor in `Blueprint.lock` fails unless the
+caller passes `sha256-<system>`. Unsupported runner
 systems also fail.
 
 The installer downloads the binary into a private temporary file, checks its

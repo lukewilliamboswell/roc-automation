@@ -230,21 +230,27 @@ reviewed SHA-256 and fails on any mismatch. Routine CI checks that reviewed
 hash locally without calling a remote attestation service; the hash fixes which
 bytes run, while build provenance is checked separately on adoption.
 
-Reviewed hashes live in `releases.json` inside the action, grouped by
-roc-blueprint release and reviewed in the pull request that adds each release.
-Pinning the action by full commit SHA pins both the verifier and its trusted
-hash table. A caller can override the recorded hash for its runner by passing
-the system-specific SHA-256 input.
+The reviewed hash comes from the repository's `Blueprint.lock`, where
+`blueprint update` records one for each system, or from `releases.json` inside
+the action when the lock has none. Pinning the action by full commit SHA pins
+the verifier and that table. A caller can override both for its runner by
+passing the system-specific SHA-256 input. A lock that has hashes but not the
+one this runner needs fails the step: falling back to the table would hide a
+stale lock.
 
 Because a release's binary must match the platform URL in `Blueprint.roc`, the
 action reads the release version from that file by default. Reading candidate
-pull-request content here is safe because the parsed version can only select a
-release whose hash is already recorded in the action; an unknown version with
-no caller-supplied hash fails the step.
+pull-request content here gives it no authority it lacks: the version and the
+lock can only select an asset of a `roc-blueprint` release and the hash it must
+have, and a pull request that can change them can already change the tasks the
+job runs. Review a changed `blueprint` entry as you would a changed action pin.
+A privileged job must not install from a candidate's checkout. A version with
+no hash from any of these sources fails the step.
 
 The action accepts only a valid release version (from `version` or
 `Blueprint.roc`) and constructs the download URL itself under
-`roc-blueprint` releases. Neither input can redirect the download. The binary lands
+`roc-blueprint` releases. A lock entry must name that same URL. Nothing read
+can redirect the download. The binary lands
 in a private temporary file and becomes executable on `PATH` only after its
 SHA-256 matches. Any hash mismatch, unrecorded release or unsupported runner
 fails the step and installs nothing.
