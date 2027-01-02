@@ -1,4 +1,5 @@
 import GitHub
+import parser.Yaml
 
 ## Read-only downstream inventory. A SHA is a shared-code version; tool release
 ## tags are a separate version scheme. Unknown evidence never becomes current.
@@ -29,153 +30,85 @@ DownstreamStatus := [].{
 
 	unknown = |repository, detail| { message: "not verified · investigate", color: "lightgrey", url: "https://github.com/${repository}/actions", date: "", detail }
 
-	## Check every scalar, including metadata outside jobs, before interpreting
-	## indentation. A multiline quoted/flow scalar can contain root-looking text.
-	## Quoted values must close on this line; quoted escapes retain YAML meaning.
-	## Flow mappings/lists are deliberately restricted to empty {} and [].
-	single_line_scalar : Str -> Bool
-	single_line_scalar = |value| {
-		trimmed = value.trim()
-		if ["|", ">", "&", "*", "!"].any(|marker| trimmed.starts_with(marker)) {
-			return Bool.False
-		}
-		if trimmed.starts_with("[") or trimmed.starts_with("{") {
-			return ["[]", "{}"].contains(trimmed)
-		}
-		match Str.to_utf8(trimmed) {
-			[39, .. as rest] => quoted_end(rest, 39)
-			[34, .. as rest] => quoted_end(rest, 34)
-			_ => Bool.True
-		}
-	}
-
-	quoted_end : List(U8), U8 -> Bool
-	quoted_end = |bytes, quote| match bytes {
-		[] => Bool.False
-		[39, 39, .. as rest] if quote == 39 => quoted_end(rest, quote)
-		[92, _, .. as rest] if quote == 34 => quoted_end(rest, quote)
-		[first, .. as rest] if first == quote => {
-			tail = Str.from_utf8_lossy(rest).trim()
-			tail == "" or tail.starts_with("#")
-		}
-		[_, .. as rest] => quoted_end(rest, quote)
-	}
-
-	## A deliberately restricted caller has exactly one reusable-workflow job.
-	## Without origin metadata on individual REST jobs, allowing arbitrary local
-	## jobs would let their display names impersonate the shared verdict. Other
-	## valid YAML shapes are unknown, never evidence of a compatibility pass.
+	## A deliberately restricted caller has exactly one reusable-workflow job,
+	## parsed with `roc-parser`'s `Yaml` module. Without origin metadata on
+	## individual REST jobs, allowing arbitrary local jobs would let their
+	## display names impersonate the shared verdict. Other valid YAML shapes
+	## are unknown, never evidence of a compatibility pass.
 	caller_job : Str, Reference -> Try(Str, Str)
 	caller_job = |source, ref| {
-		var $in_jobs = Bool.False
-		var $seen_jobs = Bool.False
-		var $job = ""
-		var $keys = []
-		var $seen_uses = Bool.False
-		var $section = ""
-		for raw in Str.split_on(source, "\n") {
-			line = raw.trim()
-			if line != "" and !line.starts_with("#") {
-				if raw.contains("\t") {
-					return Err("unsupported caller indentation")
-				}
-				candidate = line.drop_prefix("- ")
-				scalar = if (["'", "\"", "[", "{", "&", "*", "!"].any(|marker| candidate.starts_with(marker))) candidate else match Str.split_first(line, ":") {
-					Ok({ after, .. }) => after
-					Err(_) => candidate
-				}
-				if !single_line_scalar(scalar) {
-					return Err("caller scalar must finish on one line")
-				}
-				indent = Str.to_utf8(raw).len() - Str.to_utf8(raw.trim_start()).len()
-				if indent == 0 {
-					if line == "jobs:" {
-						if $seen_jobs {
-							return Err("duplicate jobs mapping")
-						}
-						$in_jobs = Bool.True
-						$seen_jobs = Bool.True
-					} else {
-						$in_jobs = Bool.False
-						root = match Str.split_first(line, ":") {
-							Ok(value) => value
-							Err(_) => return Err("unsupported caller root")
-						}
-						key = root.before
-						if !["name", "on", "permissions", "concurrency", "run-name"].contains(key) or $keys.contains(key) {
-							return Err("unsupported or duplicate caller root")
-						}
-						$keys = $keys.append(key)
-					}
-				} else if $in_jobs {
-					if indent == 2 {
-						id = line.drop_suffix(":")
-						if $job != "" or !line.ends_with(":") or !identifier(id) {
-							return Err("caller requires one literal reusable-workflow job")
-						}
-						$job = id
-					} else {
-						if $job == "" {
-							return Err("missing caller job")
-						}
-						if indent == 4 {
-							pair = match Str.split_first(line, ":") {
-								Ok(value) => value
-								Err(_) => return Err("unsupported caller job field")
-							}
-							if !["uses", "with", "permissions"].contains(pair.before) or $keys.contains("job:${pair.before}") {
-								return Err("unsupported or duplicate caller job field")
-							}
-							$keys = $keys.append("job:${pair.before}")
-							$section = pair.before
-							if pair.before == "uses" {
-								if !literal_reference(pair.after.trim(), "${ref.target}@${ref.revision}") {
-									return Err("caller workflow revision changed")
-								}
-								$seen_uses = Bool.True
-							} else if pair.after.trim() != "" and !(pair.before == "permissions" and pair.after.trim() == "{}") {
-								return Err("unsupported caller mapping")
-							}
-						} else {
-							if indent != 6 or !["with", "permissions"].contains($section) {
-								return Err("unsupported caller mapping depth")
-							}
-							pair = match Str.split_first(line, ":") {
-								Ok(value) => value
-								Err(_) => return Err("unsupported caller value")
-							}
-							if !identifier(pair.before) or pair.after.trim() == "" or !single_line_scalar(pair.after) {
-								return Err("caller values must be literal single lines")
-							}
-							field = "${$section}:${pair.before}"
-							if $keys.contains(field) {
-								return Err("duplicate caller value")
-							}
-							$keys = $keys.append(field)
-						}
-					}
-				}
+		if source.contains("\t") {
+			return Err("unsupported caller indentation")
+		}
+		tokenized = Yaml.tokenize_str(source)
+		if tokenized.status != Complete or !tokenized.diagnostics.is_empty() {
+			return Err("caller scalar must finish on one line")
+		}
+		_ = validate_caller_tokens(tokenized.source, tokenized.tokens)?
+		tree = Yaml.parse_str(source, {}).map_err(|_| "unsupported caller YAML")?
+		root = match tree {
+			Mapping(entries) => entries
+			_ => return Err("unsupported caller root")
+		}
+		if has_duplicate_keys(root) {
+			return Err("duplicate caller root")
+		}
+		for entry in root {
+			if !["name", "on", "permissions", "concurrency", "run-name", "jobs"].contains(entry.key) {
+				return Err("unsupported caller root")
 			}
 		}
-		if $seen_jobs and $seen_uses and $job != "" {
-			Ok($job)
+		jobs_node = match find_yaml_field(root, "jobs") {
+			Ok(value) => value
+			Err(_) => return Err("missing reusable-workflow caller")
+		}
+		(job_id, job_value) = match jobs_node {
+			Mapping([only]) if identifier(only.key) => (only.key, only.value)
+			_ => return Err("caller requires one literal reusable-workflow job")
+		}
+		job_fields = match job_value {
+			Mapping(fields) => fields
+			_ => return Err("unsupported caller job field")
+		}
+		if has_duplicate_keys(job_fields) {
+			return Err("duplicate caller job field")
+		}
+		var $seen_uses = Bool.False
+		for field in job_fields {
+			if field.key == "uses" {
+				match field.value {
+					Text(actual) if actual == "${ref.target}@${ref.revision}" => {
+						$seen_uses = Bool.True
+					}
+					_ => return Err("caller workflow revision changed")
+				}
+			} else if field.key == "with" or field.key == "permissions" {
+				match field.value {
+					Mapping(entries) => {
+						if has_duplicate_keys(entries) {
+							return Err("duplicate caller value")
+						}
+						for sub in entries {
+							if !identifier(sub.key) or !is_nonempty_scalar(sub.value) {
+								return Err("caller values must be literal single lines")
+							}
+						}
+					}
+					Null if field.key == "permissions" => return Err("unsupported caller mapping")
+					_ => return Err("unsupported caller mapping")
+				}
+			} else {
+				return Err("unsupported caller job field")
+			}
+		}
+		if $seen_uses {
+			Ok(job_id)
 		} else {
 			Err("missing reusable-workflow caller")
 		}
 	}
 
 	identifier = |value| value != "" and Str.to_utf8(value).all(|byte| (byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z') or (byte >= '0' and byte <= '9') or byte == '_' or byte == '-')
-	literal = |value| value.drop_prefix("\"").drop_suffix("\"").drop_prefix("'").drop_suffix("'")
-	literal_reference = |value, expected| [expected, "\"${expected}\"", "'${expected}'"].any(
-		|candidate| {
-			if !value.starts_with(candidate) {
-				Bool.False
-			} else {
-				tail = value.drop_prefix(candidate)
-				tail == "" or (tail.starts_with(" ") and tail.trim_start().starts_with("#"))
-			}
-		},
-	)
 
 	## Both immutable caller structure and GitHub's resolved reusable-workflow
 	## identity bind display-name verdicts to the only executable job origin.
@@ -325,47 +258,42 @@ DownstreamStatus := [].{
 	get_args : Str, Str, Str -> List(Str)
 	get_args = |path, accept, jq| ["api", "--method", "GET", "-H", "Accept: ${accept}", path].concat(if (jq == "") [] else ["--jq", jq])
 
-	## A deliberately narrow reader of literal block-style uses lines. Unhandled
-	## syntax mentioning this repository makes the snapshot unknown, not current.
+	## A deliberately narrow reader of literal block-style uses lines, backed by
+	## `roc-parser`'s lossless YAML tokenizer. Unhandled syntax mentioning this
+	## repository makes the snapshot unknown, not current.
 	references : Str, Str -> Try(List(Reference), Str)
 	references = |file, source| {
+		tokenized = Yaml.tokenize_str(source)
+		tokens = tokenized.tokens
 		var $found = []
-		var $block_indent = 0
-		var $in_block = Bool.False
-		var $structural = []
-		for raw in Str.split_on(source, "\n") {
-			line = raw.trim()
-			indent = Str.to_utf8(raw).len() - Str.to_utf8(raw.trim_start()).len()
-			if !($in_block and (line == "" or indent > $block_indent)) and !line.starts_with("#") {
-				$in_block = Bool.False
-				match Str.split_first(line, ":") {
-					Ok({ after, .. }) if after.trim().starts_with("|") or after.trim().starts_with(">") or after.trim().starts_with("&") and (after.contains(" |") or after.contains(" >")) => {
-						$block_indent = indent
-						$in_block = Bool.True
+		var $flow_depth = 0.U64
+		var $i = 0.U64
+		while $i < tokens.len() {
+			match tokens.get($i) {
+				Ok(tok) => {
+					if tok.kind == FlowMappingStart or tok.kind == FlowSequenceStart {
+						$flow_depth = $flow_depth + 1
+					} else if (tok.kind == FlowMappingEnd or tok.kind == FlowSequenceEnd) and $flow_depth > 0 {
+						$flow_depth = $flow_depth - 1
+					} else if tok.kind != Comment and tok.kind != Whitespace and tok.kind != BlockScalarHeader and tok.kind != BlockScalarContent {
+						slice = token_slice(tokenized.source, tok)
+						if lower(slice).contains("${upstream}/") {
+							if $flow_depth > 0 or !is_scalar_value(tok) or !preceded_by_uses_key(tokenized.source, tokens, $i) {
+								return Err("unsupported reference syntax in ${file}")
+							}
+							decoded = decode_scalar(slice, tok.kind).map_err(|_| "unreadable reference in ${file}")?
+							match Str.split_last(decoded, "@") {
+								Ok({ before, after }) if lower(before).starts_with("${upstream}/") and safe_path(before) and after != "" and !after.contains(" ") and !after.contains("\t") => {
+									$found = $found.append({ file, target: before, revision: after })
+								}
+								_ => return Err("unreadable reference in ${file}")
+							}
+						}
 					}
-					_ => {}
 				}
-				$structural = $structural.append(line)
+				Err(_) => {}
 			}
-		}
-		lines = $structural.keep_if(|line| !line.starts_with("#")).map(
-			|line| match Str.split_first(line, " #") {
-				Ok({ before, .. }) => before
-				Err(_) => line
-			},
-		).keep_if(|line| lower(line).contains("${upstream}/"))
-		for uncommented in lines {
-			value = match Str.split_first(uncommented, "uses:") {
-				Ok({ before, after }) if ["", "-"].contains(before.trim()) => after.trim()
-				_ => return Err("unsupported reference syntax in ${file}")
-			}
-			unquoted = literal(value)
-			match Str.split_last(unquoted, "@") {
-				Ok({ before, after }) if lower(before).starts_with("${upstream}/") and safe_path(before) and after != "" and !after.contains(" ") and !after.contains("\t") => {
-					$found = $found.append({ file, target: before, revision: after })
-				}
-				_ => return Err("unreadable reference in ${file}")
-			}
+			$i = $i + 1
 		}
 		Ok($found)
 	}
@@ -430,6 +358,124 @@ DownstreamStatus := [].{
 		"<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Supported downstream status</title><h1>Supported downstream status</h1><p>Checked ${html(checked)} UTC against roc-automation main: <a href=\"https://github.com/${upstream}/commit/${html(latest)}\"><code>${html(latest)}</code></a>.</p><p>Compatibility means the latest eligible scheduled or default-selector manual run passed the central published-release gate on every target. Historical manual probes are excluded. This snapshot marks passes over 48 hours old stale. If the check date is over 48 hours old, investigate Documentation publication before relying on green: static badges retain their last color when publication stops. Legacy updater results are excluded. Open the run for the exact release/compiler pair, per-target raw diagnostics and summary.json. A warning-only compiler exit fails the published-examples gate; a passing result means every check and build command exited successfully, and diagnostic artifacts preserve compiler output and warnings without claiming absence of advisory text. Missing evidence requires investigation, not an assumption of compatibility.</p><p>Automation revisions are direct references in default-branch workflows and composite actions. All SHAs must match the observed main commit, including documentation-only changes. Review upgrades manually; matching main is not a security-compliance claim. Nested dependencies inside pinned shared code are outside this inventory. A newer check timestamp requires a successful Documentation deployment.</p><table><thead><tr><th>Repository</th><th>Published-release compatibility / action</th><th>Automation revision / action</th></tr></thead><tbody>${rows}</tbody></table></html>"
 	}
 }
+
+token_slice : List(U8), Yaml.Token -> Str
+token_slice = |source, tok| Str.from_utf8_lossy(source.sublist({ start: tok.start, len: tok.end - tok.start }))
+
+validate_caller_tokens : List(U8), List(Yaml.Token) -> Try({}, Str)
+validate_caller_tokens = |source, tokens| {
+	var $i = 0.U64
+	while $i < tokens.len() {
+		match tokens.get($i) {
+			Ok(tok) =>
+				match tok.kind {
+					Anchor | Alias | Tag | BlockScalarHeader | BlockScalarContent | Directive | DocumentStart | DocumentEnd | ExplicitKey | Invalid =>
+						return Err("caller scalar must finish on one line")
+					FlowMappingStart => {
+						if !next_non_trivia_is(tokens, $i + 1, FlowMappingEnd) {
+							return Err("caller scalar must finish on one line")
+						}
+					}
+					FlowSequenceStart => {
+						if !next_non_trivia_is(tokens, $i + 1, FlowSequenceEnd) {
+							return Err("caller scalar must finish on one line")
+						}
+					}
+					PlainScalar | SingleQuotedScalar | DoubleQuotedScalar => {
+						if token_slice(source, tok).contains("\n") {
+							return Err("caller scalar must finish on one line")
+						}
+					}
+					_ => {}
+				}
+			Err(_) => {}
+		}
+		$i = $i + 1
+	}
+	Ok({})
+}
+
+next_non_trivia_is : List(Yaml.Token), U64, Yaml.TokenKind -> Bool
+next_non_trivia_is = |tokens, start, expected| {
+	var $i = start
+	while $i < tokens.len() {
+		match tokens.get($i) {
+			Ok(tok) if tok.kind == Whitespace or tok.kind == Comment => {
+				$i = $i + 1
+			}
+			Ok(tok) => return tok.kind == expected
+			Err(_) => return Bool.False
+		}
+	}
+	Bool.False
+}
+
+find_yaml_field : List({ key : Str, value : Yaml }), Str -> Try(Yaml, [Missing])
+find_yaml_field = |entries, wanted|
+	entries.find_first(|entry| entry.key == wanted).map_ok(|entry| entry.value).map_err(|_| Missing)
+
+has_duplicate_keys : List({ key : Str, value : Yaml }) -> Bool
+has_duplicate_keys = |entries| Set.from_list(entries.map(|entry| entry.key)).len() != entries.len()
+
+is_nonempty_scalar : Yaml -> Bool
+is_nonempty_scalar = |value|
+	match value {
+		Text(s) => s != ""
+		Bool(_) | Int(_) | Float(_) => Bool.True
+		_ => Bool.False
+	}
+
+is_scalar_value : Yaml.Token -> Bool
+is_scalar_value = |tok|
+	tok.role == Value and (tok.kind == PlainScalar or tok.kind == SingleQuotedScalar or tok.kind == DoubleQuotedScalar)
+
+preceded_by_uses_key : List(U8), List(Yaml.Token), U64 -> Bool
+preceded_by_uses_key = |source, tokens, value_index| {
+	colon_index = match prev_non_trivia(tokens, value_index) {
+		Ok(idx) => idx
+		Err(_) => return Bool.False
+	}
+	is_colon = match tokens.get(colon_index) {
+		Ok(tok) => tok.kind == MappingValue
+		Err(_) => Bool.False
+	}
+	if !is_colon {
+		return Bool.False
+	}
+	key_index = match prev_non_trivia(tokens, colon_index) {
+		Ok(idx) => idx
+		Err(_) => return Bool.False
+	}
+	match tokens.get(key_index) {
+		Ok(tok) if tok.role == Key => decode_scalar(token_slice(source, tok), tok.kind) == Ok("uses")
+		_ => Bool.False
+	}
+}
+
+prev_non_trivia : List(Yaml.Token), U64 -> Try(U64, [None])
+prev_non_trivia = |tokens, before| {
+	var $i = before
+	while $i > 0 {
+		$i = $i - 1
+		match tokens.get($i) {
+			Ok(tok) if tok.kind == Whitespace or tok.kind == Comment => {}
+			Ok(_) => return Ok($i)
+			Err(_) => return Err(None)
+		}
+	}
+	Err(None)
+}
+
+decode_scalar : Str, Yaml.TokenKind -> Try(Str, [Invalid])
+decode_scalar = |raw, kind|
+	if kind == SingleQuotedScalar or kind == DoubleQuotedScalar {
+		match Yaml.parse_str(raw, {}) {
+			Ok(Text(decoded)) => Ok(decoded)
+			_ => Err(Invalid)
+		}
+	} else {
+		Ok(raw)
+	}
 
 current = Str.repeat("a", 40)
 
@@ -572,15 +618,6 @@ expect DownstreamStatus.compatibility({ ..monitored, problem: "incomplete tree" 
 
 ## Every scalar must terminate before indentation can be trusted, including
 ## scalar fields in on/permissions/concurrency and escaped quote endings.
-expect DownstreamStatus.single_line_scalar("'quoted value'")
-expect DownstreamStatus.single_line_scalar("'can''t split structure'")
-expect DownstreamStatus.single_line_scalar("\"a \\\"quoted\\\" value\"")
-expect DownstreamStatus.single_line_scalar("'[]' # inline comment")
-expect !DownstreamStatus.single_line_scalar("\"unterminated")
-expect !DownstreamStatus.single_line_scalar("\"escaped final quote\\\"")
-expect !DownstreamStatus.single_line_scalar("'doubled final quote''")
-expect !DownstreamStatus.single_line_scalar("[ 'flow continuation'")
-expect !DownstreamStatus.single_line_scalar("{ key: 'flow continuation'")
 expect DownstreamStatus.caller_job(caller_source.replace_each("      runners:", "      setup-command: \"[]\nrun-name: hidden\n      end: value\"\n    if: false\n      runners:"), release_ref).is_err()
 expect DownstreamStatus.caller_job(caller_source.replace_each("      runners:", "      setup-command: \"[]\\\"\nrun-name: hidden\n      end: value\"\n    if: false\n      runners:"), release_ref).is_err()
 expect DownstreamStatus.caller_job(caller_source.replace_each("      runners:", "      setup-command: '[]''\nrun-name: hidden\n      end: value'\n    if: false\n      runners:"), release_ref).is_err()

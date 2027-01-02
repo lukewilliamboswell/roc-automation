@@ -16,7 +16,6 @@ import src/Lint
 import src/PolicyPlan
 import src/PathGlob
 import src/PublicDocs
-import src/Sha256
 import src/EmbeddedProfiles
 import src/Options
 import src/TestAccounting
@@ -77,7 +76,7 @@ execute! = |args| {
 		if bytes.len() > 1024 * 1024 {
 			return fail!("profile ${profile.name} exceeds 1 MiB")
 		}
-		digest = Sha256.hex(bytes)
+		digest = Crypto.SHA256.hash(bytes).to_hex()
 		if profile.builtin == "" and digest != profile.sha256 {
 			return fail!("profile ${profile.name}: SHA-256 mismatch")
 		}

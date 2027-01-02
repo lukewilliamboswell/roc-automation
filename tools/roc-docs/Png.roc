@@ -1,4 +1,5 @@
 import BoundedInflate
+import crc32.Crc32
 
 ## Bounded native PNG reader for the documented RGB/RGBA8 non - interlaced
 ## authoring subset. Checks chunk CRCs, zlib framing/Adler32 and exact pixels.
@@ -32,7 +33,7 @@ Png :: [].{
 				return Err("Invalid PNG chunk type")
 			}
 			payload = data.sublist({ start: $offset + 8, len: length })
-			if crc(data.sublist({ start: $offset + 4, len: length + 4 })).to_u64() != big(data, end - 4) {
+			if Crc32.checksum(data.sublist({ start: $offset + 4, len: length + 4 })).to_u64() != big(data, end - 4) {
 				return Err("PNG CRC mismatch")
 			}
 			if kind == [73, 72, 68, 82] {
@@ -133,17 +134,6 @@ byte : List(U8), U64 -> U8
 byte = |data, index| data.get(index) ?? 0
 
 big = |data, index| byte(data, index).to_u64() * 16777216 + byte(data, index + 1).to_u64() * 65536 + byte(data, index + 2).to_u64() * 256 + byte(data, index + 3).to_u64()
-
-crc = |data| {
-	var $crc = 0xFFFFFFFF.U32
-	for item in data {
-		$crc = $crc.bitwise_xor(item.to_u32())
-		for _bit in 0..<8.U64 {
-			$crc = if ($crc.bitwise_and(1) == 1) $crc.shr_zf_wrap(1).bitwise_xor(0xEDB88320) else $crc.shr_zf_wrap(1)
-		}
-	}
-	$crc.bitwise_xor(0xFFFFFFFF)
-}
 
 adler = |data| {
 	var $a = 1.U64

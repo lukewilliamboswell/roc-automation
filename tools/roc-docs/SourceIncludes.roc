@@ -1,7 +1,6 @@
 import cli.Path
 import BuildFiles
 import BuildOptions
-import Sha256
 import parser.AsciiDoc
 
 ## Expand checked local listings before parsing, keeping their original bytes
@@ -65,7 +64,7 @@ SourceIncludes :: [].{
 						if selected.split_on("\n").any(|l| l == $delimiter or l.starts_with("include::")) {
 							return Err("${location}: include contains a closing delimiter or nested include")
 						}
-						$origins = $origins.append({ document: file.path, line: entry.index + 1, path: relative, options: settings, source_sha256: Sha256.hex(bytes), selected_sha256: Sha256.hex(selected.to_utf8()) })
+						$origins = $origins.append({ document: file.path, line: entry.index + 1, path: relative, options: settings, source_sha256: Crypto.SHA256.hash(bytes).to_hex(), selected_sha256: Crypto.SHA256.hash(selected.to_utf8()).to_hex() })
 						$lines = $lines.append(selected.drop_suffix("\n"))
 					} else {
 						if line == $delimiter {

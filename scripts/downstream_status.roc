@@ -1,6 +1,7 @@
 #!/usr/bin/env roc-stable
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/10.0.0/9aBn5scsUBbtojAT2c8n6wmHDuJCBMscWSL1JnbKfy4P.tar.zst",
 	roc: "0.1.0",
 }
 
@@ -8,6 +9,7 @@ import cli.Cmd
 import cli.OsStr
 import cli.Path
 import cli.Stderr
+import cli.Utc
 import src/DownstreamStatus
 
 ## blueprint run downstream-status -- <site-directory>
@@ -27,15 +29,9 @@ main! = |args| {
 		Ok(value) if DownstreamStatus.sha(value.trim()) => value.trim()
 		_ => ""
 	}
-	date = Cmd.new("date").args([OsStr.from_str("-u"), OsStr.from_str("+%Y-%m-%dT%H:%MZ")]).stdout(Capture).run!()?
-	if date.status != Exited(0) {
-		return Err(Exit(1))
-	}
-	checked = Str.from_utf8_lossy(date.stdout_bytes).trim()
-	# GNU date in Blueprint, with a macOS fallback for the standalone utility.
-	cutoff_gnu = Cmd.new("date").args(["-u", "-d", "48 hours ago", "+%Y-%m-%dT%H:%M:%SZ"].map(OsStr.from_str)).stdout(Capture).stderr(Capture).run!()?
-	cutoff_output = if (cutoff_gnu.status == Exited(0)) cutoff_gnu else Cmd.new("date").args(["-u", "-v-2d", "+%Y-%m-%dT%H:%M:%SZ"].map(OsStr.from_str)).stdout(Capture).stderr(Capture).run!()?
-	cutoff = if (cutoff_output.status == Exited(0)) Str.from_utf8_lossy(cutoff_output.stdout_bytes).trim() else ""
+	now = Utc.now!()
+	checked = "${Str.from_utf8_lossy(Str.to_utf8(Utc.to_iso_8601(now)).take_first(16))}Z"
+	cutoff = Utc.to_iso_8601(Utc.from_nanos_since_epoch(now.to_nanos_since_epoch() - 48 * 3_600_000_000_000))
 	var $snapshots = []
 	for name in DownstreamStatus.repositories {
 		repository = "${DownstreamStatus.owner}/${name}"

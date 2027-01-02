@@ -1,93 +1,45 @@
-## Admit the canonical application header subset used by published examples.
-## Comments and string contents never become fields. Unsupported or ambiguous
-## header syntax fails closed; the compiler still checks the application itself.
-## An application names at most one platform: the compiler supplies a default
-## platform to an application that names none.
-AppHeader := [].{
-	valid = |source, dependencies| {
-		tokens = match lex(Str.to_utf8(source), [], []) {
-			Ok(value) => value
-			Err(_) => return Bool.False
-		}
-		match tokens {
-			[Word("app"), Mark('['), .. as rest] => entrypoints(rest, dependencies)
-			_ => Bool.False
-		}
-	}
+import header.Header
 
-	lex = |bytes, word, tokens| match bytes {
-		[] => Err(Invalid)
-		[byte, .. as rest] if (byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z') or (byte >= '0' and byte <= '9') or byte == '_' => lex(rest, word.append(byte), tokens)
-		_ if !word.is_empty() => lex(bytes, [], tokens.append(Word(Str.from_utf8_lossy(word))))
-		[byte, .. as rest] if [9, 10, 13, 32].contains(byte) => lex(rest, [], tokens)
-		['#', .. as rest] => comment(rest, tokens)
-		['"', .. as rest] => quoted(rest, [], tokens)
-		['}', ..] => Ok(tokens.append(Mark('}')))
-		[byte, .. as rest] if ['[', ']', '{', ':', ',', '!'].contains(byte) => lex(rest, [], tokens.append(Mark(byte)))
-		_ => Err(Invalid)
-	}
-	comment = |bytes, tokens| match bytes {
-		[10, .. as rest] => lex(rest, [], tokens)
-		[_, .. as rest] => comment(rest, tokens)
-		[] => Err(Invalid)
-	}
-	quoted = |bytes, value, tokens| match bytes {
-		['"', .. as rest] => lex(rest, [], tokens.append(Text(Str.from_utf8_lossy(value))))
-		[byte, .. as rest] if byte >= 32 and byte != '\\' => quoted(rest, value.append(byte), tokens)
-		_ => Err(Invalid)
-	}
-	entrypoints = |tokens, dependencies| match tokens {
-		[Mark(']'), Mark('{'), .. as rest] => bindings(rest, dependencies, [], Bool.False, 0)
-		[Word(_), .. as rest] => entrypoint_end(rest, dependencies)
-		_ => Bool.False
-	}
-	entrypoint_end = |tokens, dependencies| match tokens {
-		[Mark('!'), .. as rest] => entrypoint_separator(rest, dependencies)
-		_ => entrypoint_separator(tokens, dependencies)
-	}
-	entrypoint_separator = |tokens, dependencies| match tokens {
-		[Mark(','), .. as rest] => entrypoints(rest, dependencies)
-		[Mark(']'), Mark('{'), .. as rest] => bindings(rest, dependencies, [], Bool.False, 0)
-		_ => Bool.False
-	}
-	bindings = |tokens, dependencies, names, found, platforms| match tokens {
-		[Mark('}')] => found and platforms <= 1
-		[Word(name), Mark(':'), .. as rest] if name != "roc" and !names.contains(name) => match rest {
-			[Word("platform"), Text(url), .. as after] => separator(after, dependencies, names.append(name), found or dependencies.contains(url), platforms + 1)
-			[Text(url), .. as after] => separator(after, dependencies, names.append(name), found or dependencies.contains(url), platforms)
+## Admit the canonical application header subset used by published examples,
+## backed by `roc-app-header`. Comments and string contents never become fields.
+## Unsupported or ambiguous header syntax fails closed; the compiler still
+## checks the application itself. An application names at most one platform:
+## the compiler supplies a default platform to an application that names none.
+AppHeader := [].{
+	valid : Str, List(Str) -> Bool
+	valid = |source, dependencies|
+		match Header.parse(source) {
+			Ok(parsed) if parsed.kind() == App => {
+				entries = parsed.entries()
+				names = entries.map(|entry| entry.name)
+				unique_names = Set.from_list(names).len() == names.len()
+				platforms = entries.count_if(|entry| entry.is_platform)
+				no_roc_pin = !names.contains("roc")
+				all_plain = entries.all(|entry| plain_value(entry.value))
+				has_dependency = entries.any(|entry| dependencies.contains(entry.value))
+				unique_names and platforms <= 1 and no_roc_pin and all_plain and has_dependency
+			}
 			_ => Bool.False
 		}
-		_ => Bool.False
-	}
-	separator = |tokens, dependencies, names, found, platforms| match tokens {
-		[Mark(','), .. as rest] => bindings(rest, dependencies, names, found, platforms)
-		[Mark('}')] => found and platforms <= 1
-		_ => Bool.False
-	}
 
 	## Every `name: "source"` field of an app or package header, in order, with
-	## whether it is the platform. Fails closed on anything the lexer rejects.
+	## whether it is the platform. Fails closed on anything the header parser
+	## rejects.
 	fields : Str -> Try(List({ name : Str, source : Str, is_platform : Bool }), [Invalid])
-	fields = |source| {
-		tokens = lex(Str.to_utf8(source), [], [])?
-		match tokens {
-			[Word("app"), .. as rest] => after_brace(rest, [])
-			[Word("package"), .. as rest] => after_brace(rest, [])
-			_ => Err(Invalid)
+	fields = |source|
+		match Header.parse(source) {
+			Ok(parsed) =>
+				match parsed.kind() {
+					App | Package =>
+						if parsed.entries().all(|entry| plain_value(entry.value)) {
+							Ok(parsed.entries().map(|entry| { name: entry.name, source: entry.value, is_platform: entry.is_platform }))
+						} else {
+							Err(Invalid)
+						}
+					Platform(_) => Err(Invalid)
+				}
+			Err(_) => Err(Invalid)
 		}
-	}
-	after_brace = |tokens, found| match tokens {
-		[Mark('{'), .. as rest] => field_list(rest, found)
-		[_, .. as rest] => after_brace(rest, found)
-		[] => Err(Invalid)
-	}
-	field_list = |tokens, found| match tokens {
-		[Mark('}')] => Ok(found)
-		[Mark(','), .. as rest] => field_list(rest, found)
-		[Word(name), Mark(':'), Word("platform"), Text(source), .. as rest] => field_list(rest, found.append({ name, source, is_platform: Bool.True }))
-		[Word(name), Mark(':'), Text(source), .. as rest] => field_list(rest, found.append({ name, source, is_platform: Bool.False }))
-		_ => Err(Invalid)
-	}
 
 	## Whether a header declares a `roc` compiler pin.
 	has_roc_pin : Str -> Bool
@@ -97,9 +49,9 @@ AppHeader := [].{
 	## without an `app` header is a module the examples share.
 	is_app : Str -> Bool
 	is_app = |source|
-		match lex(Str.to_utf8(source), [], []) {
-			Ok([Word("app"), ..]) => Bool.True
-			_ => Bool.False
+		match Header.parse(source) {
+			Ok(parsed) => parsed.kind() == App
+			Err(_) => Bool.False
 		}
 
 	## The field whose declared source is `declared`, such as the shorthand an
@@ -116,39 +68,22 @@ AppHeader := [].{
 
 	## The same source with the field `shorthand`, currently `declared`,
 	## pointing at `replacement`; a platform field keeps its `platform`
-	## keyword. Nothing else changes. The header must be formatted by
-	## `roc fmt`, so that `shorthand: "declared"` or
-	## `shorthand: platform "declared"` is found inside the header; the body
-	## may mention the same text afterwards.
+	## keyword. Nothing else changes: only the value span inside the header is
+	## spliced, so preceding comments and body text remain untouched.
 	with_dependency : Str, Str, Str, Str -> Try(Str, [UnformattedDependency(Str)])
-	with_dependency = |source, shorthand, declared, replacement| {
-		forms = ["${shorthand}: \"", "${shorthand}: platform \""]
-		replaced = forms.keep_oks(
-			|prefix|
-				match Str.split_first(source, "${prefix}${declared}\"") {
-					Ok({ before, after }) if opens_header(before) => Ok("${before}${prefix}${replacement}\"${after}")
-					_ => Err(NotFound)
-				},
-		)
-		match replaced {
-			[one] => Ok(one)
-			_ => Err(UnformattedDependency(shorthand))
+	with_dependency = |source, shorthand, declared, replacement|
+		match Header.parse(source) {
+			Ok(parsed) =>
+				match parsed.entries().keep_if(|entry| entry.name == shorthand and entry.value == declared) {
+					[_] => Header.set_value(source, shorthand, replacement).map_err(|_| UnformattedDependency(shorthand))
+					_ => Err(UnformattedDependency(shorthand))
+				}
+			Err(_) => Err(UnformattedDependency(shorthand))
 		}
-	}
 }
 
-# Whether `text` ends inside the braces of an app or package header.
-opens_header = |text| {
-	header = header_onwards(Str.split_on(text, "\n"))
-	header.contains("{") and !header.contains("}")
-}
-
-header_onwards = |lines|
-	match lines {
-		[line, ..] if line.starts_with("app ") or line.starts_with("package ") => Str.join_with(lines, "\n")
-		[_, .. as rest] => header_onwards(rest)
-		[] => ""
-	}
+plain_value : Str -> Bool
+plain_value = |value| Str.to_utf8(value).all(|byte| byte >= 32 and byte != '\\')
 
 url = "https://github.com/o/pkg/releases/download/1.0.0/hash.tar.zst"
 expect AppHeader.valid("app [main!] { pf: platform \"${url}\" }", [url])
@@ -177,7 +112,9 @@ expect AppHeader.shorthand_of(example, "../package/main.roc") == Ok("ansi")
 expect AppHeader.shorthand_of(example, "../other/main.roc") == Err(MissingDependency("../other/main.roc"))
 expect AppHeader.shorthand_of("app [main!] { a: \"x\", b: \"x\", pf: platform \"p\" }", "x") == Err(DuplicateDependency("x"))
 expect AppHeader.with_dependency(example, "ansi", "../package/main.roc", "https://example.com/abc.tar.zst") == Ok("app [main!] {\n\tansi: \"https://example.com/abc.tar.zst\",\n\tpf: platform \"https://example.com/cli.tar.zst\",\n}\n\nmain! = |_| { ansi: \"../package/main.roc\" }\n")
-expect AppHeader.with_dependency("app [main!] { ansi : \"../package/main.roc\" }\n", "ansi", "../package/main.roc", "x") == Err(UnformattedDependency("ansi"))
-expect AppHeader.with_dependency("# ansi: \"x\"\napp [main!] { ansi: \"x\" }\n", "ansi", "x", "y") == Err(UnformattedDependency("ansi"))
+expect AppHeader.with_dependency("app [main!] { ansi : \"../package/main.roc\" }\n", "ansi", "../package/main.roc", "x") == Ok("app [main!] { ansi : \"x\" }\n")
+expect AppHeader.with_dependency("# ansi: \"x\"\napp [main!] { ansi: \"x\" }\n", "ansi", "x", "y") == Ok("# ansi: \"x\"\napp [main!] { ansi: \"y\" }\n")
 expect AppHeader.with_dependency("app [main!] {\n\tpf: platform \"../../platform/main.roc\",\n}\n", "pf", "../../platform/main.roc", "https://example.com/abc.tar.zst") == Ok("app [main!] {\n\tpf: platform \"https://example.com/abc.tar.zst\",\n}\n")
-expect AppHeader.with_dependency("app [main!] { pf : platform \"../platform/main.roc\" }\n", "pf", "../platform/main.roc", "x") == Err(UnformattedDependency("pf"))
+expect AppHeader.with_dependency("app [main!] { pf : platform \"../platform/main.roc\" }\n", "pf", "../platform/main.roc", "x") == Ok("app [main!] { pf : platform \"x\" }\n")
+expect AppHeader.with_dependency("app [main!] { ansi: \"other\" }\n", "ansi", "../package/main.roc", "x") == Err(UnformattedDependency("ansi"))
+expect AppHeader.with_dependency("app [main!] { ansi: \"x\", ansi: \"x\" }\n", "ansi", "x", "y") == Err(UnformattedDependency("ansi"))

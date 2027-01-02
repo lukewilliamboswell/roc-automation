@@ -1,3 +1,5 @@
+import parser.Yaml
+
 ## What the "Repository settings" chapter of the manual asks of a repository,
 ## decided from GitHub's answers to read-only API requests.
 ##
@@ -596,51 +598,35 @@ dependabot = |name, answer| {
 }
 
 # Whether the text of a dependabot.yml has an update entry for github-actions
-# with a weekly schedule. It reads the layout Dependabot documents, a block
-# list of entries, and no more of YAML than that.
+# with a weekly schedule, parsed with `roc-parser`'s `Yaml` module.
 weekly_actions : Str -> Bool
-weekly_actions = |text| {
-	lines = Str.split_on(text, "\n").map(|line| line.drop_suffix("\r")).keep_if(|line| line.trim() != "" and !line.trim().starts_with("#"))
-	starts = lines.keep_if(|line| line.trim().starts_with("- ")).map(indent)
-	entries(lines, smallest(starts), [], []).any(
-		|entry| entry.any(|line| yaml_value(line, "package-ecosystem") == Ok("github-actions")) and entry.any(|line| yaml_value(line, "interval") == Ok("weekly")),
-	)
-}
-
-# Split the lines into list entries, each starting at a `- ` with `depth` spaces before it.
-entries : List(Str), U64, List(Str), List(List(Str)) -> List(List(Str))
-entries = |lines, depth, current, done|
-	match lines {
-		[] => done.append(current)
-		[line, .. as rest] if line.trim().starts_with("- ") and indent(line) == depth => entries(rest, depth, [line.trim().drop_prefix("- ")], done.append(current))
-		[line, .. as rest] => entries(rest, depth, current.append(line.trim()), done)
+weekly_actions = |text|
+	match Yaml.parse_str(text, {}) {
+		Ok(Mapping(root)) =>
+			match find_yaml_field(root, "updates") {
+				Ok(Sequence(items)) =>
+					items.any(
+						|item|
+							match item {
+								Mapping(fields) => {
+									ecosystem = find_yaml_field(fields, "package-ecosystem") == Ok(Text("github-actions"))
+									weekly = match find_yaml_field(fields, "schedule") {
+										Ok(Mapping(schedule)) => find_yaml_field(schedule, "interval") == Ok(Text("weekly"))
+										_ => Bool.False
+									}
+									ecosystem and weekly
+								}
+								_ => Bool.False
+							},
+					)
+				_ => Bool.False
+			}
+		_ => Bool.False
 	}
 
-yaml_value : Str, Str -> Try(Str, [OtherKey])
-yaml_value = |line, key|
-	if line.starts_with("${key}:") {
-		uncommented = match Str.split_first(line.drop_prefix("${key}:"), " #") {
-			Ok({ before, .. }) => before
-			Err(_) => line.drop_prefix("${key}:")
-		}
-		Ok(Str.replace_each(Str.replace_each(uncommented, "\"", ""), "'", "").trim())
-	} else {
-		Err(OtherKey)
-	}
-
-indent : Str -> U64
-indent = |line| Str.to_utf8(line).len() - Str.to_utf8(line.trim_start()).len()
-
-smallest : List(U64) -> U64
-smallest = |numbers|
-	match numbers {
-		[] => 0
-		[only] => only
-		[first, .. as rest] => {
-			other = smallest(rest)
-			if (first < other) first else other
-		}
-	}
+find_yaml_field : List({ key : Str, value : Yaml }), Str -> Try(Yaml, [Missing])
+find_yaml_field = |entries, wanted|
+	entries.find_first(|entry| entry.key == wanted).map_ok(|entry| entry.value).map_err(|_| Missing)
 
 # == Reporting
 

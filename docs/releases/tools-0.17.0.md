@@ -11,7 +11,13 @@ This release upgrades Blueprint support to 0.17.0, shares Blueprint artifact cac
   - `WorkflowInputPin` (`workflow/input-pin`): checks `with.<input>` values for a named action or workflow, resolving literal `${{ env.KEY }}` references in scope and flagging missing inputs unless `require_present: False`.
   - `WorkflowEnvPin` (`workflow/env-pin`): checks workflow, job, and step `env:` keys against `Blueprint.roc` constants.
   - Parsed with `roc-parser` 10.0.0's `Yaml` module; invalid or unsupported YAML (tabs, unterminated quotes, duplicate keys, anchors, aliases, tags, directives, and multi-document streams) fails closed with `workflow/incomplete` (exit 2).
-- Updated manual chapters (`docs/policy.adoc`, `docs/testing.adoc`, `docs/optional-workflows.adoc`, `docs/documentation.adoc`, `docs/actions.adoc`, `docs/pure-package.adoc`, `docs/environment.adoc`, `docs/maintenance.adoc`), `README.md`, and starter examples to remove stale references and align Roc snippets with the style and writing guidelines.
+- Replaced duplicate private implementations across `tools/` and `scripts/` with Roc built-ins and mature pure Roc packages:
+  - Replaced both hand-rolled `Sha256.roc` modules in `roc-docs` and `roc-policy` with Roc 0.1.0's built-in `Crypto.SHA256`.
+  - Replaced bit-by-bit CRC-32 in `tools/roc-docs/Png.roc` with `niclas-ahden/roc-crc32` 2.0.1.
+  - Replaced hand-rolled semver parsing in `ReleasePackage.roc` and `PublishRelease.roc` with `Karakatiza666/roc-semver` 0.2.1.
+  - Replaced hand-rolled app/package header parsing and splicing in `AppHeader.roc` and `Pins.roc` with `Karakatiza666/roc-app-header` 0.2.0.
+  - Replaced hand-rolled YAML parsing in `Settings.roc` and `DownstreamStatus.roc` with `roc-parser` 10.0.0's `Yaml` module, and replaced OS-specific `date` subprocess calls in `scripts/downstream_status.roc` with `basic-cli`'s `Utc`.
+- Added the `Prefer mature pure Roc packages` principle to `docs/overview.adoc`, `docs/contributing.adoc`, and `AGENTS.md`, and updated manual chapters (`docs/policy.adoc`, `docs/testing.adoc`, `docs/optional-workflows.adoc`, `docs/documentation.adoc`, `docs/actions.adoc`, `docs/pure-package.adoc`, `docs/environment.adoc`, `docs/maintenance.adoc`, `docs/maintain-roc-docs.adoc`), `README.md`, and starter examples to remove stale references and align Roc snippets with the style and writing guidelines.
 
 ## Upgrade
 

@@ -16,7 +16,6 @@ import DiagramSvg
 import Html
 import WebAssets
 import parser.Markdown
-import Sha256
 import pdf.Layout
 
 ## The native repository driver. Parsing, image preparation and rendering use
@@ -270,19 +269,20 @@ write_prepared! = |stage, prepared, metadata, assets, sources, includes| {
 	for asset in assets {
 		match asset.data {
 			Vector(vector) => {
-				path = "assets/${Sha256.hex(vector.svg)}.svg"
+				svg_sha = Crypto.SHA256.hash(vector.svg).to_hex()
+				path = "assets/${svg_sha}.svg"
 				BuildFiles.write_bytes!(stage, path, vector.svg)?
-				$inventory = $inventory.append({ kind: "vector", href: asset.href, svg: path, svg_sha256: Sha256.hex(vector.svg), png: "", rgb: "", width: 0.U64, height: 0.U64, png_sha256: "", rgb_sha256: "" })
+				$inventory = $inventory.append({ kind: "vector", href: asset.href, svg: path, svg_sha256: svg_sha, png: "", rgb: "", width: 0.U64, height: 0.U64, png_sha256: "", rgb_sha256: "" })
 			}
 			Raster(raster) => {
-				stem = Sha256.hex(raster.png)
+				stem = Crypto.SHA256.hash(raster.png).to_hex()
 				BuildFiles.write_bytes!(stage, "assets/${stem}.png", raster.png)?
 				BuildFiles.write_bytes!(stage, "assets/${stem}.rgb", raster.original.pixels)?
-				$inventory = $inventory.append({ kind: "raster", href: asset.href, svg: "", svg_sha256: "", png: "assets/${stem}.png", rgb: "assets/${stem}.rgb", width: raster.original.width, height: raster.original.height, png_sha256: Sha256.hex(raster.png), rgb_sha256: Sha256.hex(raster.original.pixels) })
+				$inventory = $inventory.append({ kind: "raster", href: asset.href, svg: "", svg_sha256: "", png: "assets/${stem}.png", rgb: "assets/${stem}.rgb", width: raster.original.width, height: raster.original.height, png_sha256: stem, rgb_sha256: Crypto.SHA256.hash(raster.original.pixels).to_hex() })
 			}
 		}
 	}
-	manifest = { schema_version: 3.U64, includes, metadata, pages: prepared.pages.map(|p| { input: "pages/${p.route.drop_suffix(".html")}.md", output: p.route }), manual: { input: "manual.md", output: metadata.pdf_filename }, assets: $inventory, sources: sources.map(|s| { path: s.path, sha256: Sha256.hex(s.source.to_utf8()) }) }
+	manifest = { schema_version: 3.U64, includes, metadata, pages: prepared.pages.map(|p| { input: "pages/${p.route.drop_suffix(".html")}.md", output: p.route }), manual: { input: "manual.md", output: metadata.pdf_filename }, assets: $inventory, sources: sources.map(|s| { path: s.path, sha256: Crypto.SHA256.hash(s.source.to_utf8()).to_hex() }) }
 	BuildFiles.write_text!(stage, "manifest.json", Json.to_str(manifest))
 }
 

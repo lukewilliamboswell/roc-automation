@@ -7,7 +7,6 @@ import mermaid.EntityRelationship
 import mermaid.ClassDiagram
 import mermaid.StateDiagram
 import parser.Markdown
-import Sha256
 
 ## Pure admission, bounded layout and source-addressed caching shared by all commands.
 DiagramAdapter :: [].{
@@ -51,7 +50,7 @@ DiagramAdapter :: [].{
 		if input.source.count_utf8_bytes() > max_source_bytes {
 			return Err(context(SourceTooLarge))
 		}
-		digest = Sha256.hex(input.source.to_utf8())
+		digest = Crypto.SHA256.hash(input.source.to_utf8()).to_hex()
 		match find_digest(input.cache, digest) {
 			Ok(diagram) => return Ok({ diagram, cache: input.cache })
 			Err(NotFound) => {}

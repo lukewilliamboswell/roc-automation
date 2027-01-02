@@ -1,6 +1,7 @@
 #!/usr/bin/env roc-stable
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	header: "https://github.com/Karakatiza666/roc-app-header/releases/download/0.2.0/FzQMiNUEVVqPzCqcXZjQvnYUEFJUshLZK63tCPytRyNU.tar.zst",
 	roc: "0.1.0",
 }
 
@@ -42,8 +43,21 @@ main! = |_args| {
 	Stdout.line!("\n== Scripts")?
 	# The modules without effects carry the tests of the scripts' logic.
 	# Check without cached IR so module tests do not poison subsequent app checks.
-	for module_name in ["AppHeader", "Compatibility", "CompilerContracts", "DownstreamStatus", "GitHub", "CompatibilityReport", "Pins", "PlatformProfiles", "PublishRelease", "ReleaseNotes", "ReleasePackage", "Settings"] {
-		run!(["test", "--no-cache", "scripts/src/${module_name}.roc"])?
+	for target in [
+		{ main: "scripts/release_package.roc", module_name: "AppHeader" },
+		{ main: "scripts/release_compatibility.roc", module_name: "Compatibility" },
+		{ main: "scripts/release_package.roc", module_name: "CompilerContracts" },
+		{ main: "scripts/downstream_status.roc", module_name: "DownstreamStatus" },
+		{ main: "scripts/publish_release.roc", module_name: "GitHub" },
+		{ main: "scripts/compatibility_report.roc", module_name: "CompatibilityReport" },
+		{ main: "scripts/check_all.roc", module_name: "Pins" },
+		{ main: "scripts/release_package.roc", module_name: "PlatformProfiles" },
+		{ main: "scripts/publish_release.roc", module_name: "PublishRelease" },
+		{ main: "scripts/release_package.roc", module_name: "ReleaseNotes" },
+		{ main: "scripts/release_package.roc", module_name: "ReleasePackage" },
+		{ main: "scripts/check_settings.roc", module_name: "Settings" },
+	] {
+		run!(["test", "--no-cache", "--main=${target.main}", "scripts/src/${target.module_name}.roc"])?
 	}
 	for script in scripts {
 		run!(["check", "--no-cache", script])?
