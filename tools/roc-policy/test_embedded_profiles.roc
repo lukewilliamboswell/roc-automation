@@ -1,11 +1,10 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/7.0.0/AQYo9jyEyvvZDqbburZzjF2v1H2Ei1PSsipXYeQypWyh.tar.zst",
+	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/10.0.0/9aBn5scsUBbtojAT2c8n6wmHDuJCBMscWSL1JnbKfy4P.tar.zst",
 }
 
 import src/EmbeddedProfiles
 import src/PolicyPlan
-import src/Sha256
 
 main! = |_| Ok({})
 
@@ -26,4 +25,4 @@ expect {
 }
 # Immutable profile identity includes exact embedded bytes. Compute independently
 # using Python hashlib when deliberately adding a new version.
-expect Sha256.hex(EmbeddedProfiles.get("roc-package", 2)?.to_utf8()) == "793f1a8dc1f36fb3c348b4fe128ddb00640c51fea4e74bf93b5e2a90713db359"
+expect Crypto.SHA256.hash(EmbeddedProfiles.get("roc-package", 2)?.to_utf8()).to_hex() == "793f1a8dc1f36fb3c348b4fe128ddb00640c51fea4e74bf93b5e2a90713db359"

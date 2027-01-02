@@ -12,7 +12,7 @@ inputs:
     description: Restore and save Blueprint v1/artifacts download bytes; requires cache-workload and Blueprint.lock
     default: 'false'
   cache-workload:
-    description: Logical tool-set identity; choose distinct names for jobs or matrix workloads that provision different subsets
+    description: Logical tool-set identity shared across workflows; choose distinct names for jobs or matrix workloads that provision different subsets
     default: ''
   version:
     description: roc-blueprint release to install, without reading Blueprint.lock; by default the release named by the platform URL in the checked-out Blueprint.roc
@@ -50,7 +50,7 @@ outputs:
     description: Whether the exact artifact cache key was restored
     value: ${{ steps.downloads.outputs.cache-hit || 'false' }}
   cache-key:
-    description: Artifact cache key for the selected release, installer, workflow, workload and lock
+    description: Artifact cache key for the selected release, installer, workload and lock
     value: ${{ steps.install.outputs.cache-key }}
   artifacts-directory:
     description: Directory containing only Blueprint download artifacts, never extracted trees or task PATH links

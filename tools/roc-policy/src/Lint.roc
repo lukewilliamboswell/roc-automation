@@ -36,6 +36,9 @@ Lint :: [].{
 	## True when a rule applies to a parsed Roc file.
 	eligible_parsed : RocSyntax.Parsed, PolicyPlan.Rule, Bool -> Bool
 	eligible_parsed = |p, rule, require_header| {
+		if rule.kind == WorkflowActionPin or rule.kind == WorkflowInputPin or rule.kind == WorkflowEnvPin {
+			return False
+		}
 		if rule.kind == Spelling or rule.kind == Phrase {
 			return rule.channels.any(|channel| channel != Prose)
 		}
@@ -81,6 +84,7 @@ Lint :: [].{
 			ForbiddenImport => SyntaxRules.forbidden_import(p, path, rule.name, rule.pattern)
 			ForbiddenFileImport => SyntaxRules.forbidden_file_import(scope, path, rule.pattern)
 			Dependency | CompilerPin | NoCompilerPin => check_header_rule(p, rule, path, require_header)
+			WorkflowActionPin | WorkflowInputPin | WorkflowEnvPin => []
 		}
 	}
 }

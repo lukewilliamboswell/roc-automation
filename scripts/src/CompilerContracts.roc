@@ -1,5 +1,8 @@
 import GitHub
 import ReleasePackage
+import weaver.Cli
+import weaver.Opt
+import weaver.Param
 
 ## Pure specification validation, classification and report generation for
 ## compiler rejection contract checks. Every positive control and negative
@@ -112,12 +115,22 @@ CompilerContracts := [].{
 	## Parse arguments for `release-package check-compiler-contracts`:
 	##   SPEC --output DIR
 	parse_args : List(Str) -> Try(CliArgs, Str)
-	parse_args = |args| {
-		parsed = parse_arg_loop(args, { spec: Err(Missing), output: Err(Missing) })?
-		spec = parsed.spec.map_err(|_| "check-compiler-contracts requires a SPEC path")?
-		raw_output = parsed.output.map_err(|_| "check-compiler-contracts requires --output DIR")?
-		output = normalize_output_dir(raw_output)?
-		Ok({ spec, output })
+	parse_args = |args|
+		match Cli.parse_or_display_message(contracts_cli_parser, args, |arg| Utf8(arg)) {
+			Ok(raw) => validate_cli_args(raw)
+			Err(Help(text)) => Err(text)
+			Err(Version(text)) => Err(text)
+			Err(InvalidUsage(text)) => Err(text)
+		}
+
+	## Validate parsed CLI fields from Weaver.
+	validate_cli_args : { spec : Str, output : Str } -> Try(CliArgs, Str)
+	validate_cli_args = |raw| {
+		if raw.spec == "" or raw.spec.contains("\n") or raw.spec.contains("\r") or Str.to_utf8(raw.spec).contains(0) {
+			return Err("SPEC must be a non-empty single-line path")
+		}
+		output = normalize_output_dir(raw.output)?
+		Ok({ spec: raw.spec, output })
 	}
 
 	## Whether `name` is a safe single-component identifier usable in artifact
@@ -400,32 +413,32 @@ RawSpec : {
 	cases : List(RawCaseSpec),
 }
 
-ArgAcc : {
-	spec : Try(Str, [Missing]),
-	output : Try(Str, [Missing]),
-}
-
-parse_arg_loop : List(Str), ArgAcc -> Try(ArgAcc, Str)
-parse_arg_loop = |args, acc|
-	match args {
-		[] => Ok(acc)
-		["--output", value, .. as rest] =>
-			if acc.output.is_ok() {
-				Err("duplicate --output flag")
-			} else {
-				parse_arg_loop(rest, { ..acc, output: Ok(value) })
-			}
-		["--output"] => Err("--output requires a directory path")
-		[flag, ..] if flag.starts_with("-") => Err("unknown check-compiler-contracts option ${flag}")
-		[value, .. as rest] =>
-			if acc.spec.is_ok() {
-				Err("unexpected extra argument ${value}")
-			} else if value == "" or value.contains("\n") or value.contains("\r") or Str.to_utf8(value).contains(0) {
-				Err("SPEC must be a non-empty single-line path")
-			} else {
-				parse_arg_loop(rest, { ..acc, spec: Ok(value) })
-			}
-	}
+contracts_cli_parser : Cli.CliParser({ spec : Str, output : Str })
+contracts_cli_parser =
+	Cli.assert_valid(
+		Cli.finish(
+			{
+				output: Opt.str({
+					short: "",
+					long: "output",
+					help: "Relative output directory for preserved contract diagnostics.",
+					default: NoDefault,
+				}),
+				spec: Param.str({
+					name: "spec",
+					help: "Path to the compiler-contracts JSON specification.",
+					default: NoDefault,
+				}),
+			}.Cli,
+			{
+				name: "check-compiler-contracts",
+				version: "",
+				authors: [],
+				description: "Verify positive controls and negative compiler rejection cases with preserved diagnostics.",
+				text_style: Plain,
+			},
+		),
+	)
 
 indent_json : List(U8), U64, [Inside, Outside], List(U8) -> List(U8)
 indent_json = |bytes, depth, state, out|

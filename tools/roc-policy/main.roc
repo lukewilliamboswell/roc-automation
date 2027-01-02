@@ -1,6 +1,7 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/7.0.0/AQYo9jyEyvvZDqbburZzjF2v1H2Ei1PSsipXYeQypWyh.tar.zst",
+	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/10.0.0/9aBn5scsUBbtojAT2c8n6wmHDuJCBMscWSL1JnbKfy4P.tar.zst",
+	weaver: "https://github.com/lukewilliamboswell/weaver/releases/download/0.11.0/7CdYzjBAJmprmnK45oTpmH6BXt76ZASN2Ck5uZQEoWsK.tar.zst",
 }
 
 import cli.Cmd
@@ -16,11 +17,11 @@ import src/Lint
 import src/PolicyPlan
 import src/PathGlob
 import src/PublicDocs
-import src/Sha256
 import src/EmbeddedProfiles
 import src/Options
 import src/TestAccounting
 import src/TypoData
+import src/WorkflowPins
 
 main! = |args| {
 	match execute!(args.map(OsStr.display)) {
@@ -34,18 +35,12 @@ main! = |args| {
 }
 
 execute! = |args| {
-	if args == ["list-profiles"] {
-		return Stdout.line!(Json.to_str(EmbeddedProfiles.list))
-	}
-	if args == ["--licenses"] {
-		return Stdout.line!("typos correction dictionary (MIT):\n${TypoData.license}")
-	}
-	if args == ["--help"] {
-		return Stdout.line!(Options.usage)
-	}
-	options = match Options.parse(args) {
-		Ok(found) => found
-		Err(message) => return fail!("${message}\n${Options.usage}")
+	options = match Options.parse_cli(args) {
+		Ok(ListProfiles) => return Stdout.line!(Json.to_str(EmbeddedProfiles.list))
+		Ok(Licenses) => return Stdout.line!("typos correction dictionary (MIT):\n${TypoData.license}")
+		Ok(Run(found)) => found
+		Err(Help(message)) => return Stdout.line!(message)
+		Err(Invalid(message)) => return fail!(message)
 	}
 	root = portable_path!(Path.canonicalize!(Path.utf8(options.root))?)?
 	if options.command == "check-pins" {
@@ -76,7 +71,7 @@ execute! = |args| {
 		if bytes.len() > 1024 * 1024 {
 			return fail!("profile ${profile.name} exceeds 1 MiB")
 		}
-		digest = Sha256.hex(bytes)
+		digest = Crypto.SHA256.hash(bytes).to_hex()
 		if profile.builtin == "" and digest != profile.sha256 {
 			return fail!("profile ${profile.name}: SHA-256 mismatch")
 		}
@@ -114,9 +109,9 @@ execute! = |args| {
 			}
 			var $file_checked = False
 			if file.path.ends_with(".roc") {
-				roc_rules = selected.keep_if(|r| r.level != Off)
+				roc_rules = selected.keep_if(|r| !WorkflowPins.is_workflow_rule(r.kind) and r.level != Off)
 				for rule in selected {
-					if rule.level == Off {
+					if !WorkflowPins.is_workflow_rule(rule.kind) and rule.level == Off {
 						$matched = $matched.append(rule.id)
 					}
 				}
@@ -124,7 +119,7 @@ execute! = |args| {
 					match Lint.parse_roc(file.source) {
 						Err(problem) => {
 							$file_checked = True
-							first_rule = roc_rules.first() ?? { id: "syntax", kind: NoCrash, name: "", value: "", pattern: "", replacement: "", entrypoints: [], prefixes: [], allow: [], include_associated: True, require_module: False, channels: [], accepted_words: [], accepted_identifiers: [], corrections: [], include: [], exclude: [], level: Error, require_match: True, origin: "runner", trace: [] }
+							first_rule = roc_rules.first() ?? { id: "syntax", kind: NoCrash, name: "", value: "", action: "", input: "", require_present: True, pattern: "", replacement: "", entrypoints: [], prefixes: [], allow: [], include_associated: True, require_module: False, channels: [], accepted_words: [], accepted_identifiers: [], corrections: [], include: [], exclude: [], level: Error, require_match: True, origin: "runner", trace: [] }
 							for rule in roc_rules {
 								$matched = $matched.append(rule.id)
 							}
@@ -142,6 +137,38 @@ execute! = |args| {
 										severity = if (issue.rule.ends_with("/incomplete")) "error" else level_name(rule.level)
 										$issues = $issues.append({ ..located(file, issue), rule_id: rule.id, level: severity, origin: rule.origin, trace: rule.trace })
 									}
+								}
+							}
+						}
+					}
+				}
+			} else if file.path.ends_with(".yml") or file.path.ends_with(".yaml") {
+				workflow_rules = selected.keep_if(|r| WorkflowPins.is_workflow_rule(r.kind) and r.level != Off)
+				for rule in selected {
+					if WorkflowPins.is_workflow_rule(rule.kind) and rule.level == Off {
+						$matched = $matched.append(rule.id)
+					}
+				}
+				if !workflow_rules.is_empty() {
+					match WorkflowPins.parse(file.source) {
+						Err(problem) => {
+							$file_checked = True
+							first_rule = workflow_rules.first() ?? { id: "workflow", kind: WorkflowEnvPin, name: "", value: "", action: "", input: "", require_present: True, pattern: "", replacement: "", entrypoints: [], prefixes: [], allow: [], include_associated: True, require_module: False, channels: [], accepted_words: [], accepted_identifiers: [], corrections: [], include: [], exclude: [], level: Error, require_match: True, origin: "runner", trace: [] }
+							for rule in workflow_rules {
+								$matched = $matched.append(rule.id)
+							}
+							$issues = $issues.append({ ..located(file, problem), rule_id: first_rule.id, level: "error", origin: first_rule.origin, trace: first_rule.trace })
+						}
+						Ok(workflow) => {
+							for rule in workflow_rules {
+								checked_rule = WorkflowPins.check_rule(workflow, rule)
+								if checked_rule.matched {
+									$matched = $matched.append(rule.id)
+									$file_checked = True
+								}
+								for issue in checked_rule.issues {
+									severity = if (issue.rule.ends_with("/incomplete")) "error" else level_name(rule.level)
+									$issues = $issues.append({ ..located(file, issue), rule_id: rule.id, level: severity, origin: rule.origin, trace: rule.trace })
 								}
 							}
 						}
@@ -366,7 +393,7 @@ collect! = |root, roots, roc_only, exclude| {
 					for name in list_child_names!(path)? {
 						$queue = $queue.append("${relative}/${name}")
 					}
-				} else if relative.ends_with(".roc") or (!roc_only and [".md", ".markdown", ".adoc", ".txt", ".rst"].any(|suffix| relative.ends_with(suffix))) {
+				} else if relative.ends_with(".roc") or (!roc_only and [".md", ".markdown", ".adoc", ".txt", ".rst", ".yml", ".yaml"].any(|suffix| relative.ends_with(suffix))) {
 					$files = $files.append({ path: relative, source: read_file!(root, relative)? })
 				}
 			}
@@ -648,6 +675,9 @@ explain! = |root, config, options| {
 				options: {
 					name: rule.name,
 					value: rule.value,
+					action: rule.action,
+					input: rule.input,
+					require_present: rule.require_present,
 					pattern: rule.pattern,
 					replacement: rule.replacement,
 					entrypoints: rule.entrypoints,

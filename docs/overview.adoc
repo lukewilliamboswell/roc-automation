@@ -26,6 +26,22 @@ surface a missed risk, while satisfying a checklist is never reason enough to ad
 a control. Pick a shared, testable mechanism that fixes a concrete failure over
 an extra service, permission, or mandatory check.
 
+[#prefer-pure-roc-packages]
+=== Prefer mature pure Roc packages
+
+Use mature pure Roc packages, and contribute fixes or missing features back to
+them, before rolling a private implementation. Reusing shared packages avoids
+duplicate code, edge-case bugs and maintenance drift, and every upstream fix
+helps every repository that depends on the package.
+
+Pure Roc packages carry far less supply-chain risk than dependencies in impure
+ecosystems. A pure package has no ambient filesystem, network, process or
+install-hook access; it can only transform the values passed to it, and every
+release URL pins its bytes by content hash. Review updates and test behavior as
+usual (pure code can still return wrong answers, crash or use excessive
+memory), and treat platforms with native host code as a separate trust
+boundary, while leaning toward mature pure packages whenever one fits.
+
 == Why a shared baseline helps
 
 Keeping a Roc project in good shape means juggling several things that move at

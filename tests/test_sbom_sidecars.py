@@ -13,9 +13,9 @@ spec = importlib.util.spec_from_file_location("sbom_sidecars", ROOT / "actions/s
 sidecars = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sidecars)
 
-TOOL = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/roc-blueprint-sbom-9ujAwAvJsi72uP2YwNrHFFZSRfSw5Xrs8V59ohGsE9WC.tar.zst"
+TOOL = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.17.0/roc-blueprint-sbom-HjzKhiwj1vrnbMgNcXNx4a93q1Wnrzg9KZnZNbh4uS7y.tar.zst"
 COMPILER = "0.1.0"
-PLATFORM = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/2zwBq8cAkEPfRNMaWgtwCsVwxSJ3z9FncazjNofBXspG.tar.zst"
+PLATFORM = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.17.0/65W3jUctLRNGLqDkPbreLaCeKnngToAmsStFzRngzbYv.tar.zst"
 
 # A pretend tool: every subcommand records its arguments, and `bind` and
 # `check` behave as the real tool's filesystem contract says they do.
@@ -136,7 +136,7 @@ class PureTests(unittest.TestCase):
                 self.assertIsNone(sidecars.VERSION.fullmatch(value))
 
     def test_current_released_tool_has_every_native_system(self):
-        current = sidecars.sbom_tool("0.16.0")
+        current = sidecars.sbom_tool("0.17.0")
         self.assertEqual(set(current["binaries"]), set(sidecars.setup_blueprint.SYSTEMS.values()))
         self.assertEqual(current["compiler"], "0.1.0")
         self.assertEqual(current["payload_bytes"], 16 * sidecars.MAX_JSON_BYTES)
@@ -144,17 +144,17 @@ class PureTests(unittest.TestCase):
     def test_recorded_binaries_map_released_systems_to_digests(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "tools.json"
-            good = {"0.16.0": {"url": TOOL, "compiler": COMPILER, "generator": "Tool: blueprint-sbom-0.16.0", "binaries": {"x86_64-linux": "a" * 64}}}
+            good = {"0.17.0": {"url": TOOL, "compiler": COMPILER, "generator": "Tool: blueprint-sbom-0.17.0", "binaries": {"x86_64-linux": "a" * 64}}}
             path.write_text(json.dumps(good))
-            self.assertEqual(sidecars.sbom_tool("0.16.0", path)["binaries"], {"x86_64-linux": "a" * 64})
-            path.write_text(json.dumps({"0.16.0": {**good["0.16.0"], "binaries": {}}}))
-            self.assertEqual(sidecars.sbom_tool("0.16.0", path)["binaries"], {})
+            self.assertEqual(sidecars.sbom_tool("0.17.0", path)["binaries"], {"x86_64-linux": "a" * 64})
+            path.write_text(json.dumps({"0.17.0": {**good["0.17.0"], "binaries": {}}}))
+            self.assertEqual(sidecars.sbom_tool("0.17.0", path)["binaries"], {})
             for binaries in ({"x86_64-freebsd": "a" * 64}, {"x86_64-linux": "A" * 64}, {"x86_64-linux": "a" * 63}, ["a" * 64]):
-                path.write_text(json.dumps({"0.16.0": {**good["0.16.0"], "binaries": binaries}}))
+                path.write_text(json.dumps({"0.17.0": {**good["0.17.0"], "binaries": binaries}}))
                 with self.subTest(binaries=binaries), self.assertRaisesRegex(ValueError, "released systems to 64 lowercase"):
-                    sidecars.sbom_tool("0.16.0", path)
+                    sidecars.sbom_tool("0.17.0", path)
         base = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download"
-        self.assertEqual(sidecars.binary_url("0.16.0", "aarch64-linux"), f"{base}/0.16.0/blueprint-sbom-aarch64-linux-0.16.0")
+        self.assertEqual(sidecars.binary_url("0.17.0", "aarch64-linux"), f"{base}/0.17.0/blueprint-sbom-aarch64-linux-0.17.0")
         self.assertEqual(sidecars.binary_url("0.17.0-rc.1", "x86_64-windows"), f"{base}/0.17.0-rc.1/blueprint-sbom-x86_64-windows-0.17.0-rc.1.exe")
 
     def test_a_binary_is_admitted_only_by_its_reviewed_digest(self):
@@ -167,16 +167,16 @@ class PureTests(unittest.TestCase):
                 seen.append(url)
                 destination.write_bytes(content)
 
-            installed = sidecars.install_binary("0.16.0", "x86_64-linux", hashlib.sha256(content).hexdigest(), directory, serving)
+            installed = sidecars.install_binary("0.17.0", "x86_64-linux", hashlib.sha256(content).hexdigest(), directory, serving)
             self.assertEqual(installed, directory / "blueprint-sbom-x86_64-linux")
             self.assertTrue(os.access(installed, os.X_OK))
-            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/blueprint-sbom-x86_64-linux-0.16.0"])
+            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.17.0/blueprint-sbom-x86_64-linux-0.17.0"])
             seen.clear()
-            installed_versioned = sidecars.install_binary("0.16.0", "x86_64-windows", hashlib.sha256(content).hexdigest(), Path(temporary) / "win", serving)
+            installed_versioned = sidecars.install_binary("0.17.0", "x86_64-windows", hashlib.sha256(content).hexdigest(), Path(temporary) / "win", serving)
             self.assertEqual(installed_versioned, Path(temporary) / "win" / "blueprint-sbom-x86_64-windows.exe")
-            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/blueprint-sbom-x86_64-windows-0.16.0.exe"])
+            self.assertEqual(seen, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.17.0/blueprint-sbom-x86_64-windows-0.17.0.exe"])
             with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
-                sidecars.install_binary("0.16.0", "x86_64-linux", "0" * 64, Path(temporary) / "other", serving)
+                sidecars.install_binary("0.17.0", "x86_64-linux", "0" * 64, Path(temporary) / "other", serving)
             self.assertEqual(list((Path(temporary) / "other").iterdir()), [])
 
     def test_an_unrecorded_release_is_refused_with_the_remedy(self):
@@ -185,14 +185,14 @@ class PureTests(unittest.TestCase):
 
     def test_a_tool_record_that_could_redirect_the_download_is_refused(self):
         with tempfile.TemporaryDirectory() as temporary:
-            for url in ("https://example.org/tool.tar.zst", "http://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/roc-blueprint-sbom-abc.tar.zst", TOOL + "?x=1", TOOL.replace("0.16.0/", "0.16.0/../")):
+            for url in ("https://example.org/tool.tar.zst", "http://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.17.0/roc-blueprint-sbom-abc.tar.zst", TOOL + "?x=1", TOOL.replace("0.17.0/", "0.17.0/../")):
                 path = Path(temporary) / "tools.json"
-                path.write_text(json.dumps({"0.16.0": {"url": url, "compiler": COMPILER, "generator": "Tool: blueprint-sbom-0.16.0"}}))
+                path.write_text(json.dumps({"0.17.0": {"url": url, "compiler": COMPILER, "generator": "Tool: blueprint-sbom-0.17.0"}}))
                 with self.subTest(url=url), self.assertRaisesRegex(ValueError, "not an immutable roc-blueprint release bundle"):
-                    sidecars.sbom_tool("0.16.0", path)
-            path.write_text(json.dumps({"0.16.0": {"url": TOOL, "compiler": "latest", "generator": "Tool: blueprint-sbom-0.16.0"}}))
+                    sidecars.sbom_tool("0.17.0", path)
+            path.write_text(json.dumps({"0.17.0": {"url": TOOL, "compiler": "latest", "generator": "Tool: blueprint-sbom-0.17.0"}}))
             with self.assertRaisesRegex(ValueError, "not a Roc release tag"):
-                sidecars.sbom_tool("0.16.0", path)
+                sidecars.sbom_tool("0.17.0", path)
 
     def test_the_compiler_must_be_the_release_the_tool_was_built_for(self):
         self.assertTrue(sidecars.compiler_matches(f"Roc compiler version {COMPILER}\n", COMPILER))
@@ -250,7 +250,7 @@ class PureTests(unittest.TestCase):
                 sidecars.created_from_commit(value)
 
     def test_namespace_and_subject_follow_blueprints_own_release(self):
-        context = sidecars.context_for("https://github.com/o/r/sbom", "a" * 40, "app", "2", "2026-10-21T00:00:00Z", "Organization: O", "Tool: blueprint-sbom-0.16.0")
+        context = sidecars.context_for("https://github.com/o/r/sbom", "a" * 40, "app", "2", "2026-10-21T00:00:00Z", "Organization: O", "Tool: blueprint-sbom-0.17.0")
         self.assertEqual(context["namespace"], "https://github.com/o/r/sbom/" + "a" * 40 + "/app/revision-2")
         self.assertEqual(context["revision"], "2")
         subject = sidecars.subject_for("app", "1.0.0", "x86_64-linux", "https://github.com/o/r/releases/download/1.0.0")
@@ -372,7 +372,7 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(values["created"], "2026-10-21T01:02:03Z")
         document = json.loads((self.workspace / "dist/app.spdx.json").read_text())
         self.assertEqual(document["subject"], {"filename": "app", "version": "1.2.0", "target": "x86_64-linux", "sha256": hashlib.sha256(b"final app bytes").hexdigest(), "url": "https://github.com/owner/repo/releases/download/1.2.0/app"})
-        self.assertEqual(document["context"], {"namespace": f"https://github.com/owner/repo/sbom/{self.commit}/app/revision-1", "revision": "1", "created": "2026-10-21T01:02:03Z", "author": "Organization: Example Ltd", "generator": "Tool: blueprint-sbom-0.16.0"})
+        self.assertEqual(document["context"], {"namespace": f"https://github.com/owner/repo/sbom/{self.commit}/app/revision-1", "revision": "1", "created": "2026-10-21T01:02:03Z", "author": "Organization: Example Ltd", "generator": "Tool: blueprint-sbom-0.17.0"})
         bundle = json.loads((self.workspace / "dist/bundle.tar.zst.cdx.json").read_text())
         self.assertEqual(bundle["context"]["namespace"], f"https://github.com/owner/repo/sbom/{self.commit}/bundle.tar.zst/revision-1")
         commands = [call["args"][2] if call["args"][0] == "run" else call["args"][0] for call in self.calls()]
@@ -396,7 +396,7 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(evidence["source"], {"server": "https://github.com", "repository": "owner/repo", "commit": self.commit})
         self.assertEqual(evidence["producer"], {"workflow": "owner/repo/.github/workflows/release.yml@refs/heads/main", "run_id": "77", "run_attempt": "2"})
         self.assertEqual(evidence["generator"]["tool"], TOOL)
-        self.assertEqual(evidence["generator"]["blueprint"], "0.16.0")
+        self.assertEqual(evidence["generator"]["blueprint"], "0.17.0")
         self.assertEqual([subject["name"] for subject in evidence["subjects"]], ["app", "bundle.tar.zst"])
         app = evidence["subjects"][0]
         self.assertEqual((app["path"], app["size"], app["sha256"], app["target"], app["version"], app["url"]), ("dist/app", len(b"final app bytes"), hashlib.sha256(b"final app bytes").hexdigest(), "x86_64-linux", "1.2.0", "https://github.com/owner/repo/releases/download/1.2.0/app"))
@@ -439,7 +439,7 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(list(self.runner_temp.iterdir()), [])
 
     def test_the_blueprint_release_must_record_a_tool(self):
-        (self.workspace / "Blueprint.roc").write_text(f'app [config] {{ pf: platform "{PLATFORM.replace("0.16.0", "0.6.0")}" }}\n')
+        (self.workspace / "Blueprint.roc").write_text(f'app [config] {{ pf: platform "{PLATFORM.replace("0.17.0", "0.6.0")}" }}\n')
         with self.assertRaisesRegex(ValueError, "records no SBOM tool for roc-blueprint 0.6.0"):
             self.run_action()
         self.assertFalse(self.log.exists())
@@ -476,7 +476,7 @@ class EndToEndTests(unittest.TestCase):
         binary = FAKE_ROC.replace('assert args[:2] == ["run", os.environ["EXPECTED_TOOL"]], args\ncommand, rest = args[2], args[3:]', 'command, rest = args[0], args[1:]').encode()
         digest = hashlib.sha256(binary).hexdigest()
         tools = self.root / "tools.json"
-        tools.write_text(json.dumps({"0.16.0": {"url": TOOL, "compiler": COMPILER, "generator": "Tool: blueprint-sbom-0.16.0", "binaries": {"x86_64-linux": digest}}}))
+        tools.write_text(json.dumps({"0.17.0": {"url": TOOL, "compiler": COMPILER, "generator": "Tool: blueprint-sbom-0.17.0", "binaries": {"x86_64-linux": digest}}}))
         served = []
 
         def serving(url, destination):
@@ -486,7 +486,7 @@ class EndToEndTests(unittest.TestCase):
         with patch.object(sidecars, "SBOM_TOOLS", tools), patch.object(sidecars, "source_tool_command", side_effect=AssertionError("native preference must not enter the source path")), patch.dict(os.environ, {**self.env, "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64", "INPUT_ROC_BINARY": str(self.root / "no-such-roc"), "INPUT_FILES": "dist/app"}, clear=False):
             sidecars.main(download=serving)
         values = self.outputs()
-        self.assertEqual(served, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/blueprint-sbom-x86_64-linux-0.16.0"])
+        self.assertEqual(served, ["https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.17.0/blueprint-sbom-x86_64-linux-0.17.0"])
         self.assertEqual(values["tool-url"], served[0])
         self.assertEqual(values["tool-sha256"], digest)
         self.assertEqual(values["assets"].splitlines(), ["dist/app", *("dist/app" + suffix for suffix in SUFFIXES)])
@@ -495,7 +495,7 @@ class EndToEndTests(unittest.TestCase):
 
     def test_a_binary_with_the_wrong_digest_never_runs(self):
         tools = self.root / "tools.json"
-        tools.write_text(json.dumps({"0.16.0": {"url": TOOL, "compiler": COMPILER, "generator": "Tool: blueprint-sbom-0.16.0", "binaries": {"aarch64-darwin": "1" * 64}}}))
+        tools.write_text(json.dumps({"0.17.0": {"url": TOOL, "compiler": COMPILER, "generator": "Tool: blueprint-sbom-0.17.0", "binaries": {"aarch64-darwin": "1" * 64}}}))
         with patch.object(sidecars, "SBOM_TOOLS", tools), patch.dict(os.environ, {**self.env, "RUNNER_OS": "macOS", "RUNNER_ARCH": "ARM64"}, clear=False), self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             sidecars.main(download=lambda url, destination: destination.write_bytes(b"other"))
         self.assertFalse(self.log.exists())

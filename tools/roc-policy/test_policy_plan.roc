@@ -1,6 +1,6 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/7.0.0/AQYo9jyEyvvZDqbburZzjF2v1H2Ei1PSsipXYeQypWyh.tar.zst",
+	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/10.0.0/9aBn5scsUBbtojAT2c8n6wmHDuJCBMscWSL1JnbKfy4P.tar.zst",
 }
 
 import src/PolicyPlan
@@ -156,3 +156,14 @@ expect plan("rules: [{id: \"docs\", kind: PublicDocs, include: [\"src/**\"], ent
 expect plan("rules: [{id: \"docs\", kind: PublicDocs, entrypoints: [\"../escape.roc\"]}]").is_err()
 expect plan("rules: [{id: \"docs\", kind: PublicDocs, entrypoints: [\"src/main.roc\"]}], overrides: [{rule: \"docs\", include: [\"src/Gen.roc\"], reason: \"bad\", changes: {entrypoints: {replace: [\"src/other.roc\"]}}}]").is_err()
 expect selected("rules: [{id: \"docs\", kind: PublicDocs, entrypoints: [\"src/main.roc\"]}]", "src/main.roc").map_ok(List.len) == Ok(0)
+
+# Schema 2 workflow pin rules (#210).
+expect plan("rules: [{id: \"wf/action\", kind: WorkflowActionPin, include: [\".github/workflows/*.yml\"], action: \"lukewilliamboswell/roc-automation\", value: \"abc123\"}]").map_ok(|p| p.rules.map(|r| (r.action, r.value))) == Ok([("lukewilliamboswell/roc-automation", "abc123")])
+expect plan("rules: [{id: \"wf/action\", kind: WorkflowActionPin, action: \"owner/repo@v1\", value: \"abc\"}]").is_err()
+expect plan("rules: [{id: \"wf/action\", kind: WorkflowActionPin, action: \"owner/repo\"}]").is_err()
+expect plan("rules: [{id: \"wf/input\", kind: WorkflowInputPin, action: \"mlugg/setup-zig\", input: \"version\", value: \"0.16.0\"}]").map_ok(|p| p.rules.map(|r| (r.action, r.input, r.value, r.require_present))) == Ok([("mlugg/setup-zig", "version", "0.16.0", True)])
+expect plan("rules: [{id: \"wf/input\", kind: WorkflowInputPin, action: \"mlugg/setup-zig\", input: \"version\", value: \"0.16.0\", require_present: False}]").map_ok(|p| p.rules.map(|r| r.require_present)) == Ok([False])
+expect plan("rules: [{id: \"wf/input\", kind: WorkflowInputPin, action: \"mlugg/setup-zig\", value: \"0.16.0\"}]").is_err()
+expect plan("rules: [{id: \"wf/env\", kind: WorkflowEnvPin, name: \"ROC_RELEASE_VERSION\", value: \"0.1.0\"}]").map_ok(|p| p.rules.map(|r| (r.name, r.value))) == Ok([("ROC_RELEASE_VERSION", "0.1.0")])
+expect plan("rules: [{id: \"wf/env\", kind: WorkflowEnvPin, name: \"ROC_RELEASE_VERSION\"}]").is_err()
+expect selected("rules: [{id: \"wf/env\", kind: WorkflowEnvPin, include: [\".github/workflows/*.yml\"], name: \"ROC_RELEASE_VERSION\", value: \"0.1.0\"}], overrides: [{rule: \"wf/env\", include: [\".github/workflows/nightly.yml\"], reason: \"nightly tracks floating compiler\", changes: {level: Off}}]", ".github/workflows/nightly.yml").map_ok(|rs| rs.map(|r| r.level)) == Ok([Off])

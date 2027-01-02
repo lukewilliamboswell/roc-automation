@@ -1,4 +1,9 @@
+import weaver.Cli
+import weaver.Opt
+import weaver.SubCmd
+
 ## Native repository-publication options. All filesystem authority is explicit.
+## Parsed with `lukewilliamboswell/weaver`.
 BuildOptions :: [].{
 	Options : { mode : [Build, Prepare], markdown : Bool, workspace : Str, docs_directory : Str, entrypoint : Str, output_directory : Str, pdf_filename : Str, docs_version : Str, pdf_image_dpi : U64, title : Str, author : Str, language : Str, api_entrypoint : Str, roc_command : Str, site_url : Str, repository_url : Str }
 	usage : Str
@@ -6,54 +11,36 @@ BuildOptions :: [].{
 
 	parse : List(Str) -> Try(Options, Str)
 	parse = |args| {
-		(mode, remaining) = match args {
-			["build", .. as rest] => (Build, rest)
-			["prepare", .. as rest] => (Prepare, rest)
-			_ => return Err(usage)
+		parsed = match Cli.parse_or_display_message(build_cli_parser, args, |arg| Utf8(arg)) {
+			Ok(value) => value
+			Err(Help(text)) => return Err(text)
+			Err(Version(text)) => return Err(text)
+			Err(InvalidUsage(text)) => return Err(text)
 		}
-		initial : Options
-		initial = { mode, markdown: mode == Build, workspace: ".", docs_directory: "docs", entrypoint: "index.adoc", output_directory: if (mode == Prepare) ".docs-prepared" else ".docs-out", pdf_filename: "manual.pdf", docs_version: "unreleased", pdf_image_dpi: 144, title: "", author: "", language: "", api_entrypoint: "", roc_command: "roc", site_url: "", repository_url: "" }
-		var $options = initial
-		var $rest = remaining
-		var $seen = []
-		while !$rest.is_empty() {
-			match $rest {
-				[key, value, .. as tail] => {
-					if $seen.contains(key) {
-						return Err("duplicate option: ${key}")
-					}
-					$seen = $seen.append(key)
-					$options = match key {
-						"--markdown" => {
-							..$options,
-							markdown: match value {
-								"true" => True
-								"false" => False
-								_ => return Err("markdown must be true or false")
-							},
-						}
-						"--workspace" => { ..$options, workspace: value }
-						"--docs-directory" => { ..$options, docs_directory: value }
-						"--entrypoint" => { ..$options, entrypoint: value }
-						"--output-directory" => { ..$options, output_directory: value }
-						"--pdf-filename" => { ..$options, pdf_filename: value }
-						"--docs-version" => { ..$options, docs_version: value }
-						"--pdf-image-dpi" => { ..$options, pdf_image_dpi: U64.from_str(value).map_err(|_| "pdf-image-dpi must be an integer")? }
-						"--title" => { ..$options, title: value }
-						"--author" => { ..$options, author: value }
-						"--language" => { ..$options, language: value }
-						"--api-entrypoint" => { ..$options, api_entrypoint: value }
-						"--site-url" => { ..$options, site_url: value }
-						"--repository-url" => { ..$options, repository_url: value }
-						"--roc-command" => { ..$options, roc_command: value }
-						_ => return Err("unknown option: ${key}")
-					}
-					$rest = tail
-				}
-				_ => return Err("option requires a value")
-			}
+		markdown = match parsed.markdown {
+			"true" => True
+			"false" => False
+			_ => return Err("markdown must be true or false")
 		}
-		options = $options
+		options : Options
+		options = {
+			mode: parsed.mode,
+			markdown,
+			workspace: parsed.workspace,
+			docs_directory: parsed.docs_directory,
+			entrypoint: parsed.entrypoint,
+			output_directory: parsed.output_directory,
+			pdf_filename: parsed.pdf_filename,
+			docs_version: parsed.docs_version,
+			pdf_image_dpi: parsed.pdf_image_dpi,
+			title: parsed.title,
+			author: parsed.author,
+			language: parsed.language,
+			api_entrypoint: parsed.api_entrypoint,
+			roc_command: parsed.roc_command,
+			site_url: parsed.site_url,
+			repository_url: parsed.repository_url,
+		}
 		if options.site_url != "" and !https_url(options.site_url) {
 			return Err("site-url must be an absolute HTTPS publication directory without query or fragment")
 		}
@@ -108,3 +95,84 @@ BuildOptions :: [].{
 	safe_path = |path| !path.is_empty() and safe_text(path) and !path.starts_with("/") and !path.contains("\\") and !path.contains(":") and path.split_on("/").all(|part| part != "" and part != "." and part != ".." and part != ".git")
 	overlaps = |a, b| a == b or a.starts_with("${b}/") or b.starts_with("${a}/")
 }
+
+RawOptions : {
+	mode : [Build, Prepare],
+	markdown : Str,
+	workspace : Str,
+	docs_directory : Str,
+	entrypoint : Str,
+	output_directory : Str,
+	pdf_filename : Str,
+	docs_version : Str,
+	pdf_image_dpi : U64,
+	title : Str,
+	author : Str,
+	language : Str,
+	api_entrypoint : Str,
+	roc_command : Str,
+	site_url : Str,
+	repository_url : Str,
+}
+
+build_cli_parser : Cli.CliParser(RawOptions)
+build_cli_parser =
+	Cli.assert_valid(
+		Cli.finish(
+			SubCmd.required([
+				mode_subcommand(Build, "build", "Build HTML, PDF, and optional Markdown publication.", ".docs-out", "true"),
+				mode_subcommand(Prepare, "prepare", "Prepare intermediate Markdown, assets, and manifest.", ".docs-prepared", "false"),
+			]),
+			{
+				name: "roc-docs",
+				version: "",
+				authors: [],
+				description: "Native Roc documentation renderer and publisher.",
+				text_style: Plain,
+			},
+		),
+	)
+
+mode_subcommand : [Build, Prepare], Str, Str, Str, Str -> SubCmd.SubcommandParserConfig(RawOptions)
+mode_subcommand = |mode, name, description, default_output, default_markdown|
+	SubCmd.finish(
+		{
+			workspace: Opt.str({ short: "", long: "workspace", help: "Workspace root directory.", default: Value(".") }),
+			docs_directory: Opt.str({ short: "", long: "docs-directory", help: "Documentation source directory.", default: Value("docs") }),
+			entrypoint: Opt.str({ short: "", long: "entrypoint", help: "Top-level .adoc or .md entrypoint.", default: Value("index.adoc") }),
+			output_directory: Opt.str({ short: "", long: "output-directory", help: "Output directory relative to workspace.", default: Value(default_output) }),
+			pdf_filename: Opt.str({ short: "", long: "pdf-filename", help: "PDF filename.", default: Value("manual.pdf") }),
+			docs_version: Opt.str({ short: "", long: "docs-version", help: "Documentation version.", default: Value("unreleased") }),
+			pdf_image_dpi: Opt.u64({ short: "", long: "pdf-image-dpi", help: "Target DPI for PDF images (72..300).", default: Value(144) }),
+			title: Opt.str({ short: "", long: "title", help: "Document title override.", default: Value("") }),
+			author: Opt.str({ short: "", long: "author", help: "Document author override.", default: Value("") }),
+			language: Opt.str({ short: "", long: "language", help: "BCP-47 language tag override.", default: Value("") }),
+			api_entrypoint: Opt.str({ short: "", long: "api-entrypoint", help: "Optional Roc API docs entrypoint.", default: Value("") }),
+			roc_command: Opt.str({ short: "", long: "roc-command", help: "Roc executable for API docs.", default: Value("roc") }),
+			site_url: Opt.str({ short: "", long: "site-url", help: "Published HTTPS site URL.", default: Value("") }),
+			repository_url: Opt.str({ short: "", long: "repository-url", help: "Source repository HTTPS URL.", default: Value("") }),
+			markdown: Opt.str({ short: "", long: "markdown", help: "Whether to publish static Markdown (true|false).", default: Value(default_markdown) }),
+		}.Cli,
+		{
+			name,
+			description,
+			mapper: |parsed| {
+				mode,
+				markdown: parsed.markdown,
+				workspace: parsed.workspace,
+				docs_directory: parsed.docs_directory,
+				entrypoint: parsed.entrypoint,
+				output_directory: parsed.output_directory,
+				pdf_filename: parsed.pdf_filename,
+				docs_version: parsed.docs_version,
+				pdf_image_dpi: parsed.pdf_image_dpi,
+				title: parsed.title,
+				author: parsed.author,
+				language: parsed.language,
+				api_entrypoint: parsed.api_entrypoint,
+				roc_command: parsed.roc_command,
+				site_url: parsed.site_url,
+				repository_url: parsed.repository_url,
+			},
+		},
+	)

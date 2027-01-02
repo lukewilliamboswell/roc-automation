@@ -54,7 +54,7 @@ class TransferredTests(unittest.TestCase):
         path = self.root / path
         path.write_text(json.dumps(value, sort_keys=True))
 
-    def make_candidate(self, blueprint="0.16.0", spdx_2_3=True):
+    def make_candidate(self, blueprint="0.17.0", spdx_2_3=True):
         for path in (self.root / "dist").iterdir():
             if path.is_file() or path.is_symlink():
                 path.unlink()

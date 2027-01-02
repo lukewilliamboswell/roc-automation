@@ -1,5 +1,6 @@
 import GitHub
 import ReleaseNotes
+import semver.Semver
 
 ## Names, URLs and notes of what a Roc package release publishes. This module
 ## has no effects, so every rule here is covered by the `expect` tests below
@@ -45,33 +46,32 @@ ReleasePackage := [].{
 		if (name.starts_with(prefix)) Ok(name.drop_prefix(prefix)) else Err(OutsideDirectory)
 	}
 
-	## `x.y.z`, optionally with a `-prerelease` suffix of letters, digits,
-	## dots and hyphens.
+	## `x.y.z`, optionally with a `-prerelease` suffix, without build metadata.
 	valid_version : Str -> Bool
-	valid_version = |value|
-		match Str.split_first(value, "-") {
-			Ok({ before, after }) => final_version(before) and GitHub.is_plain(after, ".-")
-			Err(_) => final_version(value)
-		}
+	valid_version = |value| parse_release_version(value).is_ok()
 
 	## Whether `version` can appear in a package URL.
 	publishable_version : Str -> Bool
-	publishable_version = |version| valid_version(version) and version != "0.0.0" and !version.starts_with("0.0.0-")
+	publishable_version = |version|
+		match parse_release_version(version) {
+			Ok(v) => !(v.major() == 0 and v.minor() == 0 and v.patch() == 0)
+			Err(_) => Bool.False
+		}
 
 	## A final release, exactly `x.y.z`. Only final releases have API
 	## documentation on the site and are "the latest release".
 	final_version : Str -> Bool
 	final_version = |value|
-		match Str.split_on(value, ".") {
-			[major, minor, patch] => [major, minor, patch].all(GitHub.is_digits)
-			_ => Bool.False
+		match parse_release_version(value) {
+			Ok(v) => v.pre_release().is_empty()
+			Err(_) => Bool.False
 		}
 
 	## The `x.y.z` that `version` is a release or a prerelease of.
 	base_version : Str -> Str
 	base_version = |version|
-		match Str.split_first(version, "-") {
-			Ok({ before, .. }) => before
+		match parse_release_version(version) {
+			Ok(v) => "${v.major().to_str()}.${v.minor().to_str()}.${v.patch().to_str()}"
 			Err(_) => version
 		}
 
@@ -80,26 +80,12 @@ ReleasePackage := [].{
 	## proves a bump, and releases within a boundary still need API comparison.
 	breaking_suffices : Str, Str -> Try(Bool, Str)
 	breaking_suffices = |requested, previous| {
-		if !publishable_version(requested) or !final_version(previous) {
+		next = parse_release_version(requested).map_err(|_| "requested version must be a semantic version")?
+		old = parse_release_version(previous).map_err(|_| "latest-final version must be a semantic version")?
+		if (next.major() == 0 and next.minor() == 0 and next.patch() == 0) or !old.pre_release().is_empty() {
 			return Err("requested and latest-final versions must be semantic versions")
 		}
-		for version in [requested, previous] {
-			if !base_version(version).split_on(".").all(|part| part == "0" or !part.starts_with("0")) {
-				return Err("version components must not contain leading zeroes")
-			}
-		}
-		match requested.split_first("-") {
-			Ok({ after, .. }) => if !after.split_on(".").all(|part| !part.is_empty() and (!GitHub.is_digits(part) or part == "0" or !part.starts_with("0"))) {
-				return Err("invalid prerelease identifiers")
-			}
-			Err(_) => {}
-		}
-		next = base_version(requested).split_on(".").map_try(|part| U64.from_str(part).map_err(|_| "requested version component exceeds the supported integer range"))?
-		old = previous.split_on(".").map_try(|part| U64.from_str(part).map_err(|_| "latest-final version component exceeds the supported integer range"))?
-		match (next, old) {
-			([next_major, next_minor, _], [old_major, old_minor, _]) => Ok(next_major > old_major or (old_major == 0 and next_major == 0 and next_minor > old_minor))
-			_ => Err("requested and latest-final versions must have three components")
-		}
+		Ok(next.major() > old.major() or (old.major() == 0 and next.major() == 0 and next.minor() > old.minor()))
 	}
 
 	## Byte equality proves no API difference, but still requires a new version.
@@ -107,12 +93,9 @@ ReleasePackage := [].{
 	unchanged_suffices : Str, Str -> Try(Bool, Str)
 	unchanged_suffices = |requested, previous| {
 		_ = breaking_suffices(requested, previous)?
-		next = base_version(requested).split_on(".").map_try(|part| U64.from_str(part).map_err(|_| "invalid requested version"))?
-		old = previous.split_on(".").map_try(|part| U64.from_str(part).map_err(|_| "invalid latest-final version"))?
-		match (next, old) {
-			([a, b, c], [x, y, z]) => Ok(a > x or (a == x and (b > y or (b == y and c > z))))
-			_ => Err("requested and latest-final versions must have three components")
-		}
+		next = parse_release_version(requested).map_err(|_| "invalid requested version")?
+		old = parse_release_version(previous).map_err(|_| "invalid latest-final version")?
+		Ok(Semver.new(next.major(), next.minor(), next.patch()).order_relative_to(Semver.new(old.major(), old.minor(), old.patch())) == After)
 	}
 
 	## Where the authored notes of the release `version` live.
@@ -330,12 +313,20 @@ ReleasePackage := [].{
 			"\n",
 		)
 
-	## Order `x.y.z` versions from newest to oldest, comparing numbers.
+	## Order `x.y.z` versions from newest to oldest, comparing semantic versions.
 	newest_first : List(Str) -> List(Str)
-	newest_first = |versions|
-		List.sort_with(versions.map(|version| (numbers(version), version)), |(left, _), (right, _)| compare_numbers(right, left))
-			.map(|(_, version)| version)
+	newest_first = |versions| {
+		key = |version| Semver.parse(version) ?? Semver.new(0, 0, 0)
+		List.sort_with(versions, |left, right| key(right).order_relative_to(key(left)))
+	}
 }
+
+parse_release_version : Str -> Try(Semver, [InvalidVersion])
+parse_release_version = |value|
+	match Semver.parse(value) {
+		Ok(parsed) if parsed.build().is_empty() => Ok(parsed)
+		_ => Err(InvalidVersion)
+	}
 
 # A path component the archive helper and every filesystem accept: plain
 # characters, not `.` or `..`, not ending in a dot, not a Windows device name.
@@ -347,17 +338,6 @@ safe_components = |parts|
 			GitHub.is_plain(part, "-._") and part != "." and part != ".." and !part.ends_with(".") and !["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"].contains(upper)
 		},
 	)
-
-numbers = |version| Str.split_on(version, ".").map(|part| U64.from_str(part).ok_or(0))
-
-compare_numbers = |left, right|
-	match (left, right) {
-		([a, .. as left_rest], [b, .. as right_rest]) =>
-			if (a < b) Before else if (a > b) After else compare_numbers(left_rest, right_rest)
-		([], []) => Same
-		([], _) => Before
-		(_, []) => After
-	}
 
 pkg : ReleasePackage.Package
 pkg = { name: "roc-ansi", repository: "lukewilliamboswell/roc-ansi" }

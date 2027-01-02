@@ -1,3 +1,8 @@
+import parser.Yaml
+import weaver.Cli
+import weaver.Opt
+import weaver.Param
+
 ## What the "Repository settings" chapter of the manual asks of a repository,
 ## decided from GitHub's answers to read-only API requests.
 ##
@@ -60,22 +65,27 @@ Settings := [].{
 		\\Flags apply to every repository named. The exit code is 1 when any check
 		\\fails or a setting cannot be read.
 
-	## The repositories and options a command line names.
+	## The repositories and options a command line names, parsed with Weaver.
 	parse_args : List(Str) -> Try({ repositories : List(Str), options : Options }, [Help, Invalid(Str)])
-	parse_args = |args| {
-		flags = args.keep_if(|arg| arg.starts_with("-"))
-		repositories = args.keep_if(|arg| !arg.starts_with("-"))
-		if flags.contains("--help") or flags.contains("-h") {
-			Err(Help)
-		} else {
-			match (flags.keep_if(|flag| !["--platform", "--reviewer-required", "--no-site"].contains(flag)), repositories.keep_if(|name| !valid_repository(name))) {
-				([flag, ..], _) => Err(Invalid("unknown flag ${flag}"))
-				(_, [name, ..]) => Err(Invalid("${name} is not an <owner>/<name> repository"))
-				_ if repositories.is_empty() => Err(Invalid("name at least one repository"))
-				_ => Ok({ repositories, options: { linker_inputs: flags.contains("--platform"), reviewer_required: flags.contains("--reviewer-required"), site: !flags.contains("--no-site") } })
-			}
+	parse_args = |args|
+		match Cli.parse_or_display_message(settings_cli_parser, args, |arg| Utf8(arg)) {
+			Err(Help(_)) => Err(Help)
+			Err(Version(_)) => Err(Help)
+			Err(InvalidUsage(reason)) => Err(Invalid(reason))
+			Ok(parsed) =>
+				match parsed.repositories.keep_if(|name| !valid_repository(name)) {
+					[name, ..] => Err(Invalid("${name} is not an <owner>/<name> repository"))
+					[] if parsed.repositories.is_empty() => Err(Invalid("name at least one repository"))
+					[] => Ok({
+						repositories: parsed.repositories,
+						options: {
+							linker_inputs: parsed.linker_inputs,
+							reviewer_required: parsed.reviewer_required,
+							site: !parsed.no_site,
+						},
+					})
+				}
 		}
-	}
 
 	## The arguments of the one `gh` invocation this tool makes.
 	##
@@ -201,6 +211,48 @@ Settings := [].{
 
 # Shared actions are referenced under this prefix.
 shared_actions = "lukewilliamboswell/roc-automation/"
+
+SettingsCliArgs : {
+	linker_inputs : Bool,
+	reviewer_required : Bool,
+	no_site : Bool,
+	repositories : List(Str),
+}
+
+settings_cli_parser : Cli.CliParser(SettingsCliArgs)
+settings_cli_parser =
+	Cli.assert_valid(
+		Cli.finish(
+			{
+				linker_inputs: Opt.flag({
+					short: "",
+					long: "platform",
+					help: "The repository publishes linker inputs: note whether merge commits are allowed.",
+				}),
+				reviewer_required: Opt.flag({
+					short: "",
+					long: "reviewer-required",
+					help: "The project has more than one maintainer: the release environment must name a required reviewer.",
+				}),
+				no_site: Opt.flag({
+					short: "",
+					long: "no-site",
+					help: "The repository publishes no site: skip the Pages checks.",
+				}),
+				repositories: Param.str_list({
+					name: "repositories",
+					help: "One or more <owner>/<name> repositories to check.",
+				}),
+			}.Cli,
+			{
+				name: "check-settings",
+				version: "",
+				authors: [],
+				description: "Compare each repository's GitHub settings with the Repository settings chapter of the manual.",
+				text_style: Plain,
+			},
+		),
+	)
 
 # What each response is read as. A field GitHub may send as `null` is never
 # declared, because `Json.parse` does not read `null` as a missing field.
@@ -596,51 +648,35 @@ dependabot = |name, answer| {
 }
 
 # Whether the text of a dependabot.yml has an update entry for github-actions
-# with a weekly schedule. It reads the layout Dependabot documents, a block
-# list of entries, and no more of YAML than that.
+# with a weekly schedule, parsed with `roc-parser`'s `Yaml` module.
 weekly_actions : Str -> Bool
-weekly_actions = |text| {
-	lines = Str.split_on(text, "\n").map(|line| line.drop_suffix("\r")).keep_if(|line| line.trim() != "" and !line.trim().starts_with("#"))
-	starts = lines.keep_if(|line| line.trim().starts_with("- ")).map(indent)
-	entries(lines, smallest(starts), [], []).any(
-		|entry| entry.any(|line| yaml_value(line, "package-ecosystem") == Ok("github-actions")) and entry.any(|line| yaml_value(line, "interval") == Ok("weekly")),
-	)
-}
-
-# Split the lines into list entries, each starting at a `- ` with `depth` spaces before it.
-entries : List(Str), U64, List(Str), List(List(Str)) -> List(List(Str))
-entries = |lines, depth, current, done|
-	match lines {
-		[] => done.append(current)
-		[line, .. as rest] if line.trim().starts_with("- ") and indent(line) == depth => entries(rest, depth, [line.trim().drop_prefix("- ")], done.append(current))
-		[line, .. as rest] => entries(rest, depth, current.append(line.trim()), done)
+weekly_actions = |text|
+	match Yaml.parse_str(text, {}) {
+		Ok(Mapping(root)) =>
+			match find_yaml_field(root, "updates") {
+				Ok(Sequence(items)) =>
+					items.any(
+						|item|
+							match item {
+								Mapping(fields) => {
+									ecosystem = find_yaml_field(fields, "package-ecosystem") == Ok(Text("github-actions"))
+									weekly = match find_yaml_field(fields, "schedule") {
+										Ok(Mapping(schedule)) => find_yaml_field(schedule, "interval") == Ok(Text("weekly"))
+										_ => Bool.False
+									}
+									ecosystem and weekly
+								}
+								_ => Bool.False
+							},
+					)
+				_ => Bool.False
+			}
+		_ => Bool.False
 	}
 
-yaml_value : Str, Str -> Try(Str, [OtherKey])
-yaml_value = |line, key|
-	if line.starts_with("${key}:") {
-		uncommented = match Str.split_first(line.drop_prefix("${key}:"), " #") {
-			Ok({ before, .. }) => before
-			Err(_) => line.drop_prefix("${key}:")
-		}
-		Ok(Str.replace_each(Str.replace_each(uncommented, "\"", ""), "'", "").trim())
-	} else {
-		Err(OtherKey)
-	}
-
-indent : Str -> U64
-indent = |line| Str.to_utf8(line).len() - Str.to_utf8(line.trim_start()).len()
-
-smallest : List(U64) -> U64
-smallest = |numbers|
-	match numbers {
-		[] => 0
-		[only] => only
-		[first, .. as rest] => {
-			other = smallest(rest)
-			if (first < other) first else other
-		}
-	}
+find_yaml_field : List({ key : Str, value : Yaml }), Str -> Try(Yaml, [Missing])
+find_yaml_field = |entries, wanted|
+	entries.find_first(|entry| entry.key == wanted).map_ok(|entry| entry.value).map_err(|_| Missing)
 
 # == Reporting
 
@@ -767,7 +803,10 @@ expect Settings.parse_args(["o/r"]) == Ok({ repositories: ["o/r"], options: { li
 expect Settings.parse_args(["--platform", "o/r", "--no-site", "o/r.2", "--reviewer-required"]) == Ok({ repositories: ["o/r", "o/r.2"], options: { linker_inputs: Bool.True, reviewer_required: Bool.True, site: Bool.False } })
 expect Settings.parse_args(["o/r", "--help"]) == Err(Help)
 expect Settings.parse_args([]) == Err(Invalid("name at least one repository"))
-expect Settings.parse_args(["--fix", "o/r"]) == Err(Invalid("unknown flag --fix"))
+expect match Settings.parse_args(["--fix", "o/r"]) {
+	Err(Invalid(reason)) => reason.contains("--fix")
+	_ => Bool.False
+}
 expect Settings.parse_args(["o/r/rulesets"]) == Err(Invalid("o/r/rulesets is not an <owner>/<name> repository"))
 expect Settings.parse_args(["o/r?x=1"]).is_err() and Settings.parse_args(["roc-ansi"]).is_err()
 

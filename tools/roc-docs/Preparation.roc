@@ -2,7 +2,6 @@ import parser.AsciiDoc
 import parser.Xml
 import parser.Markdown
 import Html
-import Sha256
 import DiagramAdapter
 import MarkdownExport
 
@@ -735,7 +734,7 @@ html_blocks = |input, state, depth| {
 				prepared = blocks([block], $state, depth + 1)?
 				$state = prepared.state
 				if n.style == "mermaid" or lookup(attrs, "1") == "mermaid" {
-					digest = Sha256.hex("${n.source}\n".to_utf8())
+					digest = Crypto.SHA256.hash("${n.source}\n".to_utf8()).to_hex()
 					diagram = DiagramAdapter.find_digest($state.diagrams, digest).map_err(|_| "missing admitted diagram")?
 					$state = { ..$state, figure: $state.figure + (if (title == "") 0 else 1) }
 					caption = if (title == "") "" else "<figcaption>Figure ${$state.figure.to_str()}. ${title}</figcaption>"

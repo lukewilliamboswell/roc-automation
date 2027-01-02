@@ -1,3 +1,5 @@
+import header.Header
+
 ## The compiler a script is written for, read from text without running one.
 Pins := [].{
 
@@ -17,24 +19,23 @@ Pins := [].{
 
 	## Whether `source` is an application, which has an `app` header.
 	is_app : Str -> Bool
-	is_app = |source| header(Str.split_on(source, "\n")) != ""
+	is_app = |source|
+		match Header.parse(source) {
+			Ok(parsed) => parsed.kind() == App
+			Err(_) => Bool.False
+		}
 
 	## The release named by the `roc` field of an app header.
 	roc_pin : Str -> Try(Str, [NoPin])
-	roc_pin = |source| {
-		fields = match Str.split_first(header(Str.split_on(source, "\n")), "{") {
-			Ok({ after, .. }) => Str.split_on(after, ",")
-			Err(_) => []
-		}
-		match fields.keep_oks(|field| Str.split_first(field, ":")).keep_if(|field| field.before.trim() == "roc") {
-			[{ after, .. }] =>
-				match Str.split_on(after.trim(), "\"") {
-					["", tag, ""] => Ok(tag)
+	roc_pin = |source|
+		match Header.parse(source) {
+			Ok(parsed) if parsed.kind() == App =>
+				match parsed.entries().keep_if(|entry| entry.name == "roc") {
+					[only] => Ok(only.value)
 					_ => Err(NoPin)
 				}
 			_ => Err(NoPin)
 		}
-	}
 }
 
 Token : [Word(Str), Text(Str), Mark(U8)]
@@ -161,18 +162,6 @@ valid_tag = |tag| {
 				or b == '+',
 		)
 }
-
-# The app header, from `app` up to the brace that closes it. A module has none.
-header = |lines|
-	match lines {
-		[line, ..] if line.starts_with("app ") =>
-			match Str.split_first(Str.join_with(lines, "\n"), "}") {
-				Ok({ before, .. }) => before
-				Err(_) => ""
-			}
-		[_, .. as rest] => header(rest)
-		[] => ""
-	}
 
 script = "#!/usr/bin/env roc-stable\napp [main!] {\n\tcli: platform \"https://example.com/cli.tar.zst\",\n\troc: \"nightly-2026-10-09-258ab27\",\n}\n\nmain! = |_| { roc: \"not a header\" }\n"
 

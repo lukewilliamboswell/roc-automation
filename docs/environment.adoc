@@ -190,11 +190,11 @@ the latest versioned Roc release, then calls a task:
   xref:actions.adoc#install-the-roc-compiler[`actions/setup-roc`].
 . Run `blueprint run <task>`.
 
-Choose runners for which the selected release has reviewed binaries in
-`actions/setup-blueprint/releases.json`, and verify that the declared tools also
-support those systems. Cross-compiling a host in
-xref:platforms.adoc#the-builder-job[the builder job] does not prove that it
-runs on the target.
+Choose runners whose systems are listed in `Systems` and recorded in
+`Blueprint.lock` (or in `actions/setup-blueprint/releases.json` when no lock is
+read), and verify that the declared tools also support those systems.
+Cross-compiling a host in xref:platforms.adoc#the-builder-job[the builder job]
+does not prove that it runs on the target.
 
 The job needs no cache account and no token for this. A Nix cache is an
 optimization a repository may add; a cache that requires `id-token: write`

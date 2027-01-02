@@ -6,7 +6,6 @@ app [main!] {
 	pdf: "https://github.com/lukewilliamboswell/roc-pdf/releases/download/0.4.0/4birRt4WMdgUvECy9sThGynNBvXbPFxRuEh3toQebwyP.tar.zst",
 }
 import Preparation
-import Sha256
 import "tests/fixtures/heading-ids/index.adoc" as heading_source : Str
 import "tests/fixtures/heading-ids/chapter.adoc" as heading_chapter : Str
 import "tests/fixtures/heading-ids/expected.ids" as heading_expected : Str
@@ -76,10 +75,10 @@ diagram_prepared = Preparation.prepare(source("= Manual\n\n.A [useful] diagram\n
 diagram_text = diagram_prepared.map_ok(|r| r.manual)
 
 ## Figure captions escape punctuation while retaining the source-addressed image.
-expect diagram_text.map_ok(|s| s.contains("![A \\[useful\\] diagram](images/diagram-${Sha256.hex(diagram_body.to_utf8())}.svg)")) == Ok(True)
+expect diagram_text.map_ok(|s| s.contains("![A \\[useful\\] diagram](images/diagram-${Crypto.SHA256.hash(diagram_body.to_utf8()).to_hex()}.svg)")) == Ok(True)
 
 ## Website preparation retains the same caption and diagram identity.
-expect diagram_prepared.map_ok(|r| r.pages.any(|p| p.source.contains("![A \\[useful\\] diagram](images/diagram-${Sha256.hex(diagram_body.to_utf8())}.svg)"))) == Ok(True)
+expect diagram_prepared.map_ok(|r| r.pages.any(|p| p.source.contains("![A \\[useful\\] diagram](images/diagram-${Crypto.SHA256.hash(diagram_body.to_utf8()).to_hex()}.svg)"))) == Ok(True)
 
 ## Markdown preparation counts UTF-8 bytes including the manual copy.
 expect match Preparation.prepare([{ path: "index.md", source: "# é\n" }], { ..options, entrypoint: "index.md" }) {

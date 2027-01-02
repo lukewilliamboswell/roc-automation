@@ -45,9 +45,9 @@ class SetupBlueprintTests(unittest.TestCase):
     def test_url_names_only_the_release_asset(self):
         base = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download"
         for version, system, name in (
-            ("0.16.0", "x86_64-linux", "blueprint-x86_64-linux-0.16.0"),
-            ("0.16.0", "x86_64-windows", "blueprint-x86_64-windows-0.16.0.exe"),
-            ("0.17.0-rc.1", "aarch64-darwin", "blueprint-aarch64-darwin-0.17.0-rc.1"),
+            ("0.17.0", "x86_64-linux", "blueprint-x86_64-linux-0.17.0"),
+            ("0.17.0", "x86_64-windows", "blueprint-x86_64-windows-0.17.0.exe"),
+            ("0.18.0-rc.1", "aarch64-darwin", "blueprint-aarch64-darwin-0.18.0-rc.1"),
         ):
             with self.subTest(version=version, system=system):
                 self.assertEqual(setup.asset_url(version, system), f"{base}/{version}/{name}")
@@ -438,9 +438,11 @@ class ArtifactCacheTests(unittest.TestCase):
         _, docs = self.settings()
         _, checks = self.settings(INPUT_CACHE_WORKLOAD="fixed-check-tools")
         self.assertNotEqual(docs, checks)
+        # Workflows provisioning the same tool set share one cache entry.
+        self.assertEqual(docs, self.settings(GITHUB_WORKFLOW="Release")[1])
+        self.assertEqual(docs, self.settings(GITHUB_WORKFLOW="Documentation")[1])
         (self.root / "Blueprint.lock").write_text('{"version":2}')
         self.assertNotEqual(docs, self.settings()[1])
-        self.assertNotEqual(self.settings()[1], self.settings(GITHUB_WORKFLOW="Release")[1])
 
     def test_windows_store_is_under_localappdata_unless_xdg_names_one(self):
         local = self.root / "local"

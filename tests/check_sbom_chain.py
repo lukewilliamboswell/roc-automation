@@ -22,7 +22,7 @@ SIDECARS = ROOT / "actions/sbom-sidecars/sbom_sidecars.py"
 FETCH = ROOT / "actions/fetch-dependency-sboms/fetch_dependency_sboms.py"
 VERIFY = ROOT / "actions/sbom-sidecars/verify_transferred.py"
 WORKSPACE = Path(os.environ.get("SBOM_CHAIN_WORKSPACE", str(ROOT))).resolve()
-CORE_SBOM = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.16.0/roc-blueprint-core-NJWktqwG9Pgw7veFQxdwLfTSNdikCuE3DMVCLKGtjH1.tar.zst.spdx.json"
+CORE_SBOM = "https://github.com/lukewilliamboswell/roc-blueprint/releases/download/0.17.0/roc-blueprint-core-8tJqAEoYCePvYq6XnK4wXQAwoBKvFUkbVfx9no6KxTLQ.tar.zst.spdx.json"
 
 
 def run(script, env, expect=0):
@@ -102,7 +102,7 @@ def main():
     assert (fetched["fetched"], fetched["missing"], fetched["unbindable"], fetched["stale"]) == ("1", "0", "0", "0"), fetched
     record = json.loads((workspace / "sbom/chain-imports.json").read_text())
     entry = record["imported_documents"][0]
-    assert entry["url"] == CORE_SBOM and entry["subject"]["component"] == "blueprint-core" and entry["subject"]["version"] == "0.16.0"
+    assert entry["url"] == CORE_SBOM and entry["subject"]["component"] == "blueprint-core" and entry["subject"]["version"] == "0.17.0"
     assert hashlib.sha256(entry["document"].encode()).hexdigest() == entry["sha256"]
     assert record["unavailable_sboms_stub"] == [] and record["unbindable"] == []
 
@@ -135,7 +135,7 @@ def main():
     platform = re.search(r'platform "https://github\.com/lukewilliamboswell/roc-blueprint/releases/download/([^/]+)/', (workspace / "Blueprint.roc").read_text())
     assert platform, "fixture must name a released Blueprint platform"
     blueprint_version = platform[1]
-    assert blueprint_version == "0.16.0"
+    assert blueprint_version == "0.17.0"
     expected_compiler, expected_profile = "0.1.0", "blueprint-spdx-3.0-v2"
     assert values["compiler"] == expected_compiler and values["commit"] == commit
     digest = hashlib.sha256((workspace / archive).read_bytes()).hexdigest()

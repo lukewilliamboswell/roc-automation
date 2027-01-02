@@ -23,8 +23,8 @@ sidecars = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sidecars)
 sys.path.insert(0, str(ROOT / "actions/sbom-sidecars"))
 import verify_transferred
-VERSION = "0.16.0"
-FIXTURE_DIGEST = "79211dc8c91f72074fd97a0ee3181721b1694f6afcda69a646e3ef5b5abcdc54"
+VERSION = "0.17.0"
+FIXTURE_DIGEST = "1fc02645726758caff793105230a2c422db1686434566fdc71e68485af5bf716"
 CYCLONEDX_PROFILE = "standard-evidence-v2"
 
 

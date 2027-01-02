@@ -9,6 +9,7 @@ import example.Greeting
 # Print the package's greeting.
 #
 #     roc examples/hello.roc
+main! : List(_) => Try({}, _)
 main! = |_args| {
 	Stdout.line!(Greeting.greeting)?
 	Ok({})

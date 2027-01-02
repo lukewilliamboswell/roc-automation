@@ -1,16 +1,21 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	crc32: "https://github.com/niclas-ahden/roc-crc32/releases/download/2.0.1/GVgp4MNmCBjdtJg8j2gBdsrdsKKyx4huzRz7ZtbRaYvJ.tar.zst",
 	deflate: "https://github.com/lukewilliamboswell/roc-deflate/releases/download/0.4.0-rc4/FoGWbhCP9K1Qk7HA9wcSxHYTpiwTHmCpfNUZx7rAGSSk.tar.zst",
 	font: "https://github.com/lukewilliamboswell/roc-font/releases/download/0.2.2/ANMZU7M32nj7s2pKZnbjHpzsJjJSMFNoYMdEFa6KYo8Z.tar.zst",
 	mermaid: "https://github.com/lukewilliamboswell/roc-graph-layout/releases/download/0.4.0/mermaid-GGurUnvtW1WKWrLQd3LxYtugyMJqxktj8tqewZdByAzf.tar.zst",
 	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/7.0.0/AQYo9jyEyvvZDqbburZzjF2v1H2Ei1PSsipXYeQypWyh.tar.zst",
 	pdf: "https://github.com/lukewilliamboswell/roc-pdf/releases/download/0.4.0/4birRt4WMdgUvECy9sThGynNBvXbPFxRuEh3toQebwyP.tar.zst",
+	weaver: "https://github.com/lukewilliamboswell/weaver/releases/download/0.11.0/7CdYzjBAJmprmnK45oTpmH6BXt76ZASN2Ck5uZQEoWsK.tar.zst",
 }
 
 import cli.OsStr
 import cli.Path
 import cli.Stdout
 import cli.Stderr
+import weaver.Cli
+import weaver.Opt
+import weaver.Param
 import Renderer
 import WebAssets
 import BuildFiles
@@ -158,17 +163,57 @@ write! = |stage, options, rendered, assets| {
 	Ok({})
 }
 
+RenderCliArgs : {
+	input : Str,
+	output : Str,
+	title : Str,
+	author : Str,
+	version : Str,
+	language : Str,
+	pdf_filename : Str,
+	pdf_image_dpi : U64,
+	html_only : Bool,
+	pdf_only : Bool,
+}
+
+render_cli_parser : Cli.CliParser(RenderCliArgs)
+render_cli_parser =
+	Cli.assert_valid(
+		Cli.finish(
+			{
+				title: Opt.str({ short: "", long: "title", help: "Document title.", default: Value("Manual") }),
+				author: Opt.str({ short: "", long: "author", help: "Document author.", default: Value("") }),
+				version: Opt.str({ short: "", long: "docs-version", help: "Document version.", default: Value("unreleased") }),
+				language: Opt.str({ short: "", long: "language", help: "BCP-47 language tag.", default: Value("en") }),
+				pdf_filename: Opt.str({ short: "", long: "pdf-filename", help: "Output PDF filename.", default: Value("manual.pdf") }),
+				pdf_image_dpi: Opt.u64({ short: "", long: "pdf-image-dpi", help: "Target DPI for PDF images (72..300).", default: Value(144) }),
+				html_only: Opt.flag({ short: "", long: "html-only", help: "Render HTML only." }),
+				pdf_only: Opt.flag({ short: "", long: "pdf-only", help: "Render PDF only." }),
+				input: Param.str({ name: "input", help: "Input Markdown file.", default: NoDefault }),
+				output: Param.str({ name: "output", help: "New output directory.", default: NoDefault }),
+			}.Cli,
+			{
+				name: "roc-docs",
+				version: "",
+				authors: [],
+				description: "Render one Markdown file with explicit image assets.",
+				text_style: Plain,
+			},
+		),
+	)
+
 parse = |args| {
-	(input, output, remaining) = match args {
-		["render", source, destination, .. as rest] => (source, destination, rest)
+	render_args = match args {
+		["render", .. as rest] => rest
 		_ => return Err("usage: roc-docs render INPUT.md NEW_OUTPUT_DIRECTORY [options]; see --help")
 	}
-	var $metadata = { title: "Manual", author: "", version: "unreleased", language: "en", pdf_filename: "manual.pdf", repository_url: "" }
-	var $mode = Both
-	var $dpi = 144.U64
+	# Multi-arity --image (2 args) and --asset (5 args) tuples are extracted
+	# first; Weaver parses all positional arguments, flags, and options.
+	# Map render's --version metadata flag to --docs-version so Weaver's
+	# reserved --version flag is not overridden.
 	var $assets = []
-	var $rest = remaining
-	var $seen = []
+	var $weaver_args = []
+	var $rest = render_args
 	while !$rest.is_empty() {
 		match $rest {
 			["--image", href, png, .. as tail] => {
@@ -181,6 +226,7 @@ parse = |args| {
 				}
 				$rest = tail
 			}
+			["--image", ..] => return Err("incomplete --image option; see --help")
 			["--asset", href, png, rgb, width_text, height_text, .. as tail] => {
 				if !Renderer.safe_path(href) or href == "index.html" or href.ends_with(".pdf") or $assets.any(|asset| asset.href == href) {
 					return Err("invalid or duplicate asset path: ${href}")
@@ -196,55 +242,47 @@ parse = |args| {
 				}
 				$rest = tail
 			}
-			["--html-only", .. as tail] => {
-				if $mode != Both {
-					return Err("choose one output mode")
-				}
-				$mode = HtmlOnly
+			["--asset", ..] => return Err("incomplete --asset option; see --help")
+			["--version", .. as tail] => {
+				$weaver_args = $weaver_args.append("--docs-version")
 				$rest = tail
 			}
-			["--pdf-only", .. as tail] => {
-				if $mode != Both {
-					return Err("choose one output mode")
+			[item, .. as tail] => {
+				mapped = if item.starts_with("--version=") {
+					"--docs-version=${item.drop_prefix("--version=")}"
+				} else {
+					item
 				}
-				$mode = PdfOnly
+				$weaver_args = $weaver_args.append(mapped)
 				$rest = tail
 			}
-			[key, value, .. as tail] => {
-				if $seen.contains(key) {
-					return Err("duplicate option: ${key}")
-				}
-				$seen = $seen.append(key)
-				$metadata = match key {
-					"--pdf-image-dpi" => {
-						$dpi = U64.from_str(value).map_err(|_| "pdf-image-dpi must be an integer from 72 to 300")?
-						if $dpi < 72 or $dpi > 300 {
-							return Err("pdf-image-dpi must be from 72 to 300")
-						}
-						$metadata
-					}
-					"--title" => { ..$metadata, title: value }
-					"--author" => { ..$metadata, author: value }
-					"--version" => { ..$metadata, version: value }
-					"--language" => { ..$metadata, language: value }
-					"--pdf-filename" => { ..$metadata, pdf_filename: value }
-					_ => return Err("unknown option: ${key}")
-				}
-				$rest = tail
-			}
-			_ => return Err("incomplete option; see --help")
+			[] => {}
 		}
 	}
-	if $metadata.title.is_empty() or $metadata.language.is_empty() or !$metadata.language.to_utf8().all(|b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or (b >= '0' and b <= '9') or b == '-') {
+	parsed = match Cli.parse_or_display_message(render_cli_parser, $weaver_args, |arg| Utf8(arg)) {
+		Ok(value) => value
+		Err(Help(text)) => return Err(text)
+		Err(Version(text)) => return Err(text)
+		Err(InvalidUsage(text)) => return Err(text)
+	}
+	if parsed.html_only and parsed.pdf_only {
+		return Err("choose one output mode")
+	}
+	mode = if (parsed.html_only) HtmlOnly else if (parsed.pdf_only) PdfOnly else Both
+	if parsed.pdf_image_dpi < 72 or parsed.pdf_image_dpi > 300 {
+		return Err("pdf-image-dpi must be from 72 to 300")
+	}
+	metadata = { title: parsed.title, author: parsed.author, version: parsed.version, language: parsed.language, pdf_filename: parsed.pdf_filename, repository_url: "" }
+	if metadata.title.is_empty() or metadata.language.is_empty() or !metadata.language.to_utf8().all(|b| (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or (b >= '0' and b <= '9') or b == '-') {
 		return Err("title and language must be valid")
 	}
-	if !Renderer.safe_path($metadata.pdf_filename) or $metadata.pdf_filename.contains("/") or !$metadata.pdf_filename.ends_with(".pdf") {
+	if !Renderer.safe_path(metadata.pdf_filename) or metadata.pdf_filename.contains("/") or !metadata.pdf_filename.ends_with(".pdf") {
 		return Err("pdf-filename must be a .pdf basename")
 	}
-	if $assets.any(|asset| asset.href == $metadata.pdf_filename) {
+	if $assets.any(|asset| asset.href == metadata.pdf_filename) {
 		return Err("asset conflicts with PDF filename")
 	}
-	Ok({ input, output, metadata: $metadata, mode: $mode, pdf_image_dpi: $dpi, assets: $assets })
+	Ok({ input: parsed.input, output: parsed.output, metadata, mode, pdf_image_dpi: parsed.pdf_image_dpi, assets: $assets })
 }
 
 png_dimension = |bytes, offset| {

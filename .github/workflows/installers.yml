@@ -49,11 +49,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-24.04, nix: 'true' }
-          - { runner: ubuntu-24.04-arm, nix: 'true' }
-          - { runner: macos-15, nix: 'true' }
-          - { runner: macos-15-intel, nix: 'false' }
-          - { runner: windows-2025, nix: 'false' }
+          - { runner: ubuntu-24.04, nix: 'true', version: '' }
+          - { runner: ubuntu-24.04-arm, nix: 'true', version: '' }
+          - { runner: macos-15, nix: 'true', version: '' }
+          - { runner: macos-15-intel, nix: 'false', version: '' }
+          # Root Blueprint.roc uses Nix and therefore omits x86_64-windows from
+          # Systems; passing version tests releases.json admission on Windows.
+          - { runner: windows-2025, nix: 'false', version: '0.17.0' }
     runs-on: ${{ matrix.runner }}
     env:
       PYTHON_COMMAND: ${{ startsWith(matrix.runner, 'windows-') && 'python' || 'python3' }}
@@ -70,6 +72,7 @@ jobs:
         uses: ./actions/setup-blueprint
         with:
           install-nix: ${{ matrix.nix }}
+          version: ${{ matrix.version }}
       - name: Check the installed command
         env:
           BLUEPRINT: ${{ steps.blueprint.outputs.blueprint-path }}

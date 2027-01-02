@@ -3,4 +3,5 @@ app [main!] { cli: platform "https://github.com/roc-lang/basic-cli/releases/down
 import cli.Stdout
 
 ## A native executable; its SBOM is bound per target.
+main! : List(_) => Try({}, _)
 main! = |_args| Stdout.line!("Hello from a native binary with an SBOM")

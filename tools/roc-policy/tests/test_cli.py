@@ -994,6 +994,130 @@ class Schema2NewRuleCliTests(unittest.TestCase):
         self.assertIn(("base/unused_declaration", "warning"), by_id)
         self.assertIn(("base/require_top_level_annotation", "warning"), by_id)
 
+    def test_workflow_pin_rules_validate_against_blueprint_constants(self):
+        sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        zig_sha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        self.write(
+            ".github/workflows/ci.yml",
+            "\n".join([
+                "name: CI",
+                "on: [pull_request]",
+                "env:",
+                "  ROC_RELEASE_VERSION: 0.1.0",
+                "jobs:",
+                "  build:",
+                "    runs-on: ubuntu-24.04",
+                "    steps:",
+                f"      - uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@{sha}",
+                f"      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@{sha}",
+                "        with:",
+                "          version: ${{ env.ROC_RELEASE_VERSION }}",
+                f"      - uses: mlugg/setup-zig@{zig_sha}",
+                "        with:",
+                "          version: 0.16.0",
+                "      - run: |",
+                "          uses: lukewilliamboswell/roc-automation/actions/setup-blueprint@deadbeef",
+                "          ROC_RELEASE_VERSION: 9.9.9",
+                "  release:",
+                f"    uses: lukewilliamboswell/roc-automation/.github/workflows/release-package.yml@{sha}",
+                "    with:",
+                "      roc-version: 0.1.0",
+            ]) + "\n",
+        )
+        self.write(
+            ".github/workflows/nightly.yml",
+            "\n".join([
+                "name: Nightly",
+                "on: [workflow_dispatch]",
+                "env:",
+                "  ROC_RELEASE_VERSION: latest-nightly",
+                "jobs:",
+                "  probe:",
+                "    runs-on: ubuntu-24.04",
+                "    steps:",
+                f"      - uses: lukewilliamboswell/roc-automation/actions/setup-roc@{sha}",
+                "        with:",
+                "          version: ${{ env.ROC_RELEASE_VERSION }}",
+            ]) + "\n",
+        )
+        self.write(
+            "Blueprint.roc",
+            "\n".join([
+                'tooling = { compiler: "0.1.0", zig: "0.16.0", automation_sha: "' + sha + '" }',
+                "repository_policy = {",
+                "  schema_version: 2,",
+                '  roots: [".github/workflows"],',
+                "  rules: [",
+                '    { id: "wf/automation", kind: WorkflowActionPin, include: [".github/workflows/*.yml"], action: "lukewilliamboswell/roc-automation", value: tooling.automation_sha },',
+                '    { id: "wf/zig", kind: WorkflowInputPin, include: [".github/workflows/*.yml"], action: "mlugg/setup-zig", input: "version", value: tooling.zig },',
+                '    { id: "wf/roc", kind: WorkflowInputPin, include: [".github/workflows/*.yml"], action: "lukewilliamboswell/roc-automation/actions/setup-roc", input: "version", value: tooling.compiler },',
+                '    { id: "wf/env", kind: WorkflowEnvPin, include: [".github/workflows/*.yml"], name: "ROC_RELEASE_VERSION", value: tooling.compiler },',
+                "  ],",
+                "  overrides: [",
+                '    { rule: "wf/roc", include: [".github/workflows/nightly.yml"], reason: "nightly tracks floating compiler", changes: { level: Off } },',
+                '    { rule: "wf/env", include: [".github/workflows/nightly.yml"], reason: "nightly tracks floating compiler", changes: { level: Off } },',
+                "  ],",
+                "}",
+            ]) + "\n",
+        )
+        # All pins align when constants match workflows.
+        self.invoke()
+
+        # explain-config reports effective workflow rule options and override traces.
+        explained = json.loads(self.invoke("explain-config", extra=("--path", ".github/workflows/nightly.yml")).stdout)
+        by_id = {r["id"]: r for r in explained["rules"]}
+        self.assertEqual(by_id["wf/automation"]["options"]["action"], "lukewilliamboswell/roc-automation")
+        self.assertEqual(by_id["wf/zig"]["options"]["input"], "version")
+        self.assertEqual(by_id["wf/env"]["level"], "off")
+        self.assertFalse(by_id["wf/env"]["selected"])
+
+        # Drifting Blueprint.roc constants fails locally with exact locations.
+        bp = read_utf8(self.root / "Blueprint.roc")
+        write_lf(
+            self.root / "Blueprint.roc",
+            bp.replace('compiler: "0.1.0"', 'compiler: "0.2.0"').replace('zig: "0.16.0"', 'zig: "0.17.0"').replace(sha, "c" * 40),
+        )
+        report = json.loads(self.invoke(expected=1, extra=("--format", "json")).stdout)
+        self.assertTrue(report["complete"])
+        pairs = {(i["path"], i["rule_id"], i["rule"]) for i in report["issues"]}
+        self.assertEqual(
+            pairs,
+            {
+                (".github/workflows/ci.yml", "wf/automation", "workflow/action-pin"),
+                (".github/workflows/nightly.yml", "wf/automation", "workflow/action-pin"),
+                (".github/workflows/ci.yml", "wf/zig", "workflow/input-pin"),
+                (".github/workflows/ci.yml", "wf/roc", "workflow/input-pin"),
+                (".github/workflows/ci.yml", "wf/env", "workflow/env-pin"),
+            },
+        )
+
+    def test_workflow_pin_vacuous_match_and_incomplete_yaml_fail_closed(self):
+        self.write(
+            ".github/workflows/ci.yml",
+            "name: CI\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo ok\n",
+        )
+        self.write(
+            "Blueprint.roc",
+            'repository_policy = {schema_version: 2, roots: [".github/workflows"], rules: [{id: "wf/missing", kind: WorkflowActionPin, include: [".github/workflows/*.yml"], action: "mlugg/setup-zig", value: "abc"}]}\n',
+        )
+        # No workflow references mlugg/setup-zig: require_match fails closed (exit 2).
+        self.invoke(expected=2)
+
+        # Malformed YAML reports workflow/incomplete and exits 2.
+        self.write(".github/workflows/ci.yml", "env:\n\tROC_RELEASE_VERSION: 0.1.0\n")
+        report = json.loads(self.invoke(expected=2, extra=("--format", "json")).stdout)
+        self.assertFalse(report["complete"])
+        self.assertEqual([i["rule"] for i in report["issues"]], ["workflow/incomplete"])
+
+        # Prose spelling rules ignore .yml files when .github/workflows is in roots.
+        self.write("package/Doc.md", "Clean prose.\n")
+        self.write(".github/workflows/ci.yml", "name: CI\non: [push]\nenv:\n  ROC_RELEASE_VERSION: 0.1.0\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - name: abandonned typo in yaml\n        run: echo ok\n")
+        self.write(
+            "Blueprint.roc",
+            'repository_policy = {schema_version: 2, roots: ["package", ".github/workflows"], rules: [{id: "spell", kind: Spelling, include: ["**"], channels: [Prose]}, {id: "wf/env", kind: WorkflowEnvPin, include: [".github/workflows/*.yml"], name: "ROC_RELEASE_VERSION", value: "0.1.0"}]}\n',
+        )
+        self.invoke()
+
 
 if __name__ == "__main__":
     unittest.main()

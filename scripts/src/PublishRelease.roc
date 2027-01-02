@@ -1,4 +1,5 @@
 import GitHub
+import semver.Semver
 
 ## Stage a draft release, verify every uploaded asset against the tested file,
 ## then publish.
@@ -385,20 +386,13 @@ checked_inputs = |inputs| {
 	}
 }
 
-# Whether `version` has a prerelease suffix. A version is `x.y.z` or
-# `x.y.z-suffix`: three numbers without leading zeros, and a suffix of letters
-# and digits or hyphens in nonempty parts joined by single dots. Numeric
-# identifiers have no leading zero. Build metadata is unsupported in release URLs.
+# Whether `version` has a prerelease suffix. Build metadata is unsupported in release URLs.
 is_prerelease_version : Str -> Try(Bool, Str)
-is_prerelease_version = |version| {
-	(core, suffix) = match Str.split_first(version, "-") {
-		Ok(parts) => (parts.before, [parts.after])
-		Err(_) => (version, [])
+is_prerelease_version = |version|
+	match Semver.parse(version) {
+		Ok(parsed) if parsed.build().is_empty() => Ok(!parsed.pre_release().is_empty())
+		_ => Err("version must be a release version such as 0.12.0 or 0.12.0-rc1")
 	}
-	numbers = Str.split_on(core, ".")
-	well_formed = numbers.len() == 3 and numbers.all(|number| GitHub.is_digits(number) and (number == "0" or !number.starts_with("0"))) and suffix.all(|text| Str.split_on(text, ".").all(|part| GitHub.is_plain(part, "-") and (!GitHub.is_digits(part) or part == "0" or !part.starts_with("0"))))
-	if (well_formed) Ok(!suffix.is_empty()) else Err("version must be a release version such as 0.12.0 or 0.12.0-rc1")
-}
 
 checked_prerelease : Str, Str -> Try(Bool, Str)
 checked_prerelease = |value, version|
