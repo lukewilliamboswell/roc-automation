@@ -12,6 +12,9 @@ choose. When adopting a release, move everything to it and delete the code, test
 matrix entries and records that served the old one in the same PR. Never add shims,
 aliases or per-version branches. Combine related changes in one PR.
 
+Prefer mature pure Roc packages (and contributing upstream) over rolling private
+implementations; see docs/overview.adoc#prefer-pure-roc-packages.
+
 Keep the manual scoped to shared tooling, workflow boundaries and evidence;
 product-specific security design and project governance remain with maintainers.
 Explain concrete risks, principles, controls, verification and residual assumptions

@@ -142,6 +142,9 @@ python3 -m unittest discover -s tests -v
 
 Repository automation lives in Roc scripts under `scripts/`, following
 xref:repository.adoc#write-automation-as-roc-scripts[Write product-specific automation as Roc scripts].
+Before writing a new parser, codec or utility helper, check whether a mature
+pure Roc package already solves it (see
+xref:overview.adoc#prefer-pure-roc-packages[Prefer mature pure Roc packages]).
 With `blueprint` installed (see
 xref:environment.adoc#get-the-blueprint-binary[Get `blueprint`]), run:
 
