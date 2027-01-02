@@ -1,4 +1,7 @@
 import GitHub
+import weaver.Cli
+import weaver.Opt
+import weaver.Param
 
 ## Render authored AsciiDoc release notes to deterministic GitHub Markdown.
 ## This module has no effects: both `release-package build` and
@@ -40,18 +43,32 @@ ReleaseNotes := [].{
 	## Parse arguments for `release-package render-notes`:
 	##   SOURCE --output FILE --title TITLE [--bind NAME=VALUE]... [--xref-base URL]
 	parse_args : List(Str) -> Try(CliArgs, Str)
-	parse_args = |args| {
-		parsed = parse_arg_loop(args, { source: Err(Missing), output: Err(Missing), title: Err(Missing), bindings: [], xref_base: Err(Missing) })?
-		source = parsed.source.map_err(|_| "render-notes requires a SOURCE path")?
-		output = parsed.output.map_err(|_| "render-notes requires --output FILE")?
-		title = parsed.title.map_err(|_| "render-notes requires --title TITLE")?
-		_ = expected_heading(title).map_err(|err| describe_error(source, title, err))?
-		_ = validate_bindings(parsed.bindings).map_err(|err| describe_error(source, title, err))?
-		match parsed.xref_base {
+	parse_args = |args|
+		match Cli.parse_or_display_message(render_notes_cli_parser, args, |arg| Utf8(arg)) {
+			Ok(raw) => validate_cli_args(raw)
+			Err(Help(text)) => Err(text)
+			Err(Version(text)) => Err(text)
+			Err(InvalidUsage(text)) => Err(text)
+		}
+
+	## Validate parsed CLI fields from Weaver.
+	validate_cli_args : { source : Str, output : Str, title : Str, binds : List(Str), xref_base : Try(Str, [NoValue]) } -> Try(CliArgs, Str)
+	validate_cli_args = |raw| {
+		if !single_line_non_empty(raw.source) {
+			return Err("SOURCE must be a non-empty single-line path")
+		}
+		if !single_line_non_empty(raw.output) {
+			return Err("--output requires a non-empty single-line path")
+		}
+		bindings = raw.binds.map_try(parse_binding)?
+		xref_base = raw.xref_base.map_err(|_| Missing)
+		_ = expected_heading(raw.title).map_err(|err| describe_error(raw.source, raw.title, err))?
+		_ = validate_bindings(bindings).map_err(|err| describe_error(raw.source, raw.title, err))?
+		match xref_base {
 			Ok(base) if !valid_xref_base(base) => return Err("invalid --xref-base URL ${Str.inspect(base)}; expected an http(s) URL without whitespace, query or fragment")
 			_ => {}
 		}
-		Ok({ source, output, title, bindings: parsed.bindings, xref_base: parsed.xref_base })
+		Ok({ source: raw.source, output: raw.output, title: raw.title, bindings, xref_base })
 	}
 
 	## Whether `name` is a valid placeholder/binding name (without `{` and `}`).
@@ -150,56 +167,48 @@ ReleaseNotes := [].{
 	}
 }
 
-ArgAcc : {
-	source : Try(Str, [Missing]),
-	output : Try(Str, [Missing]),
-	title : Try(Str, [Missing]),
-	bindings : List(ReleaseNotes.Binding),
-	xref_base : Try(Str, [Missing]),
-}
-
-parse_arg_loop : List(Str), ArgAcc -> Try(ArgAcc, Str)
-parse_arg_loop = |args, acc|
-	match args {
-		[] => Ok(acc)
-		["--output", value, .. as rest] =>
-			if acc.output.is_ok() {
-				Err("duplicate --output flag")
-			} else if !single_line_non_empty(value) {
-				Err("--output requires a non-empty single-line path")
-			} else {
-				parse_arg_loop(rest, { ..acc, output: Ok(value) })
-			}
-		["--output"] => Err("--output requires a file path")
-		["--title", value, .. as rest] =>
-			if acc.title.is_ok() {
-				Err("duplicate --title flag")
-			} else {
-				parse_arg_loop(rest, { ..acc, title: Ok(value) })
-			}
-		["--title"] => Err("--title requires a value")
-		["--bind", spec, .. as rest] => {
-			binding = parse_binding(spec)?
-			parse_arg_loop(rest, { ..acc, bindings: acc.bindings.append(binding) })
-		}
-		["--bind"] => Err("--bind requires NAME=VALUE")
-		["--xref-base", value, .. as rest] =>
-			if acc.xref_base.is_ok() {
-				Err("duplicate --xref-base flag")
-			} else {
-				parse_arg_loop(rest, { ..acc, xref_base: Ok(value) })
-			}
-		["--xref-base"] => Err("--xref-base requires a URL")
-		[flag, ..] if flag.starts_with("-") => Err("unknown render-notes option ${flag}")
-		[value, .. as rest] =>
-			if acc.source.is_ok() {
-				Err("unexpected extra argument ${value}")
-			} else if !single_line_non_empty(value) {
-				Err("SOURCE must be a non-empty single-line path")
-			} else {
-				parse_arg_loop(rest, { ..acc, source: Ok(value) })
-			}
-	}
+render_notes_cli_parser : Cli.CliParser({ source : Str, output : Str, title : Str, binds : List(Str), xref_base : Try(Str, [NoValue]) })
+render_notes_cli_parser =
+	Cli.assert_valid(
+		Cli.finish(
+			{
+				output: Opt.str({
+					short: "",
+					long: "output",
+					help: "Output Markdown file path.",
+					default: NoDefault,
+				}),
+				title: Opt.str({
+					short: "",
+					long: "title",
+					help: "Expected AsciiDoc document title.",
+					default: NoDefault,
+				}),
+				binds: Opt.str_list({
+					short: "",
+					long: "bind",
+					help: "Placeholder binding as NAME=VALUE (repeatable).",
+				}),
+				xref_base: Opt.maybe_str({
+					short: "",
+					long: "xref-base",
+					help: "Base HTTP(S) URL for resolving xref: links.",
+				}),
+				source: Param.str({
+					name: "source",
+					help: "Authored AsciiDoc release notes file.",
+					default: NoDefault,
+				}),
+			}.Cli,
+			{
+				name: "render-notes",
+				version: "",
+				authors: [],
+				description: "Render authored AsciiDoc release notes to deterministic GitHub Markdown.",
+				text_style: Plain,
+			},
+		),
+	)
 
 parse_binding : Str -> Try(ReleaseNotes.Binding, Str)
 parse_binding = |spec|

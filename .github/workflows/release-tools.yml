@@ -395,7 +395,8 @@ jobs:
           SYSTEM: ${{ matrix.system }}
         run: |
           if tools/dist/release-package-"$SYSTEM" 2> error.txt; then exit 1; fi
-          grep -q 'usage: release-package build VERSION' error.txt
+          grep -q 'A subcommand must be called.' error.txt
+          grep -q 'release-package' error.txt
 
   # A platform repository tests its examples and archive on Intel macOS and
   # Windows with these exact files; Blueprint exposes the Windows one as

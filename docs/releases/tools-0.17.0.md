@@ -17,6 +17,7 @@ This release upgrades Blueprint support to 0.17.0, shares Blueprint artifact cac
   - Replaced hand-rolled semver parsing in `ReleasePackage.roc` and `PublishRelease.roc` with `Karakatiza666/roc-semver` 0.2.1.
   - Replaced hand-rolled app/package header parsing and splicing in `AppHeader.roc` and `Pins.roc` with `Karakatiza666/roc-app-header` 0.2.0.
   - Replaced hand-rolled YAML parsing in `Settings.roc` and `DownstreamStatus.roc` with `roc-parser` 10.0.0's `Yaml` module, and replaced OS-specific `date` subprocess calls in `scripts/downstream_status.roc` with `basic-cli`'s `Utc`.
+  - Replaced hand-rolled CLI option parsers in `roc-policy` (`Options.roc`), `roc-docs` (`BuildOptions.roc`, `main.roc`), and `scripts/` (`Settings.roc`, `ReleaseNotes.roc`, `CompilerContracts.roc`, `release_package.roc`) with `lukewilliamboswell/weaver` 0.11.0.
 - Added the `Prefer mature pure Roc packages` principle to `docs/overview.adoc`, `docs/contributing.adoc`, and `AGENTS.md`, and updated manual chapters (`docs/policy.adoc`, `docs/testing.adoc`, `docs/optional-workflows.adoc`, `docs/documentation.adoc`, `docs/actions.adoc`, `docs/pure-package.adoc`, `docs/environment.adoc`, `docs/maintenance.adoc`, `docs/maintain-roc-docs.adoc`), `README.md`, and starter examples to remove stale references and align Roc snippets with the style and writing guidelines.
 
 ## Upgrade

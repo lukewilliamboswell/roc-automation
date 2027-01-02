@@ -4,6 +4,7 @@ app [main!] {
 	header: "https://github.com/Karakatiza666/roc-app-header/releases/download/0.2.0/FzQMiNUEVVqPzCqcXZjQvnYUEFJUshLZK63tCPytRyNU.tar.zst",
 	roc: "0.1.0",
 	semver: "https://github.com/Karakatiza666/roc-semver/releases/download/0.2.1/6BPnjRNpioc4pS8vxuiYDV3kNi13wMC6emA4qiPHK75L.tar.zst",
+	weaver: "https://github.com/lukewilliamboswell/weaver/releases/download/0.11.0/7CdYzjBAJmprmnK45oTpmH6BXt76ZASN2Ck5uZQEoWsK.tar.zst",
 }
 
 import cli.Cmd
@@ -14,6 +15,10 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import weaver.Cli
+import weaver.Opt
+import weaver.Param
+import weaver.SubCmd
 import src/AppHeader
 import src/Compatibility
 import src/CompilerContracts
@@ -60,20 +65,35 @@ import src/ReleasePackage
 ## shared workflow revision. `RP_CASE_TIMEOUT_MS` bounds each example case
 ## to 1–300000 milliseconds and defaults to 10000.
 main! = |args| {
-	result = match args.map(OsStr.display) {
-		["build", version] => build!(version, NoPlatform)
-		["build", version, "--platform-bundle", directory] => build!(version, SinglePlatform(directory))
-		["build", version, "--platform-profiles", manifest] => build!(version, PrebuiltProfiles(manifest, CompleteRelease))
-		["build", version, "--platform-profiles", manifest, "--bundles-and-examples-only"] => build!(version, PrebuiltProfiles(manifest, BundlesAndExamples))
-		["check-version", version] => check_version!(version)
-		["check-version", version, "--platform-prefix", prefix] => check_platform_version!(version, prefix, "")
-		["check-version", version, "--platform-prefix", prefix, "--previous-url", url] => check_platform_version!(version, prefix, url)
-		["test-examples"] => test_examples!(Compare)
-		["test-examples", "--update"] => test_examples!(Update)
-		["test-archive"] => test_archive!()
-		["render-notes", .. as rest] => render_notes_cli!(rest)
-		["check-compiler-contracts", .. as rest] => check_compiler_contracts!(rest)
-		_ => Err("usage: release-package build VERSION [--platform-bundle DIR | --platform-profiles MANIFEST [--bundles-and-examples-only]] | check-version VERSION [--platform-prefix PREFIX [--previous-url URL]] | test-examples [--update] | test-archive | render-notes SOURCE --output FILE --title TITLE [--bind NAME=VALUE]... [--xref-base URL] | check-compiler-contracts SPEC --output DIR")
+	command = match Cli.parse_or_display_message(release_package_cli_parser, args, OsStr.to_raw) {
+		Ok(parsed) => parsed
+		Err(Help(message)) | Err(Version(message)) => return Stdout.line!(message)
+		Err(InvalidUsage(message)) => {
+			Stderr.line!(message)?
+			return Err(Exit(1))
+		}
+	}
+	result = match command {
+		BuildCmd({ version, platform_bundle, platform_profiles, bundles_and_examples_only }) =>
+			match (platform_bundle, platform_profiles, bundles_and_examples_only) {
+				(Ok(_), Ok(_), _) => Err("--platform-bundle and --platform-profiles cannot be combined")
+				(Ok(_), Err(NoValue), True) | (Err(NoValue), Err(NoValue), True) => Err("--bundles-and-examples-only requires --platform-profiles")
+				(Ok(directory), Err(NoValue), False) => build!(version, SinglePlatform(directory))
+				(Err(NoValue), Ok(manifest), True) => build!(version, PrebuiltProfiles(manifest, BundlesAndExamples))
+				(Err(NoValue), Ok(manifest), False) => build!(version, PrebuiltProfiles(manifest, CompleteRelease))
+				(Err(NoValue), Err(NoValue), False) => build!(version, NoPlatform)
+			}
+		CheckVersionCmd({ version, platform_prefix, previous_url }) =>
+			match (platform_prefix, previous_url) {
+				(Err(NoValue), Ok(_)) => Err("--previous-url requires --platform-prefix")
+				(Err(NoValue), Err(NoValue)) => check_version!(version)
+				(Ok(prefix), Err(NoValue)) => check_platform_version!(version, prefix, "")
+				(Ok(prefix), Ok(url)) => check_platform_version!(version, prefix, url)
+			}
+		TestExamplesCmd(update) => test_examples!(if (update) Update else Compare)
+		TestArchiveCmd => test_archive!()
+		RenderNotesCmd(raw) => render_notes_cli!(raw)
+		CheckContractsCmd(raw) => check_compiler_contracts!(raw)
 	}
 	match result {
 		Ok({}) => Ok({})
@@ -83,6 +103,70 @@ main! = |args| {
 		}
 	}
 }
+
+ReleasePackageCommand : [
+	BuildCmd({ version : Str, platform_bundle : Try(Str, [NoValue]), platform_profiles : Try(Str, [NoValue]), bundles_and_examples_only : Bool }),
+	CheckVersionCmd({ version : Str, platform_prefix : Try(Str, [NoValue]), previous_url : Try(Str, [NoValue]) }),
+	TestExamplesCmd(Bool),
+	TestArchiveCmd,
+	RenderNotesCmd({ source : Str, output : Str, title : Str, binds : List(Str), xref_base : Try(Str, [NoValue]) }),
+	CheckContractsCmd({ spec : Str, output : Str }),
+]
+
+release_package_cli_parser : Cli.CliParser(ReleasePackageCommand)
+release_package_cli_parser =
+	Cli.assert_valid(
+		Cli.finish(
+			SubCmd.required([
+				SubCmd.finish(
+					{
+						platform_bundle: Opt.maybe_str({ short: "", long: "platform-bundle", help: "Directory holding a prebuilt platform bundle." }),
+						platform_profiles: Opt.maybe_str({ short: "", long: "platform-profiles", help: "Platform profile manifest JSON path." }),
+						bundles_and_examples_only: Opt.flag({ short: "", long: "bundles-and-examples-only", help: "Assemble profiles and examples while the project builds its own docs and notes." }),
+						version: Param.str({ name: "version", help: "Semantic version to build.", default: NoDefault }),
+					}.Cli,
+					{ name: "build", description: "Build bundles, examples archive, API docs archive, and notes into dist/.", mapper: |parsed| BuildCmd(parsed) },
+				),
+				SubCmd.finish(
+					{
+						platform_prefix: Opt.maybe_str({ short: "", long: "platform-prefix", help: "Platform profile asset prefix to compare against." }),
+						previous_url: Opt.maybe_str({ short: "", long: "previous-url", help: "Explicit HTTPS URL of the previous platform bundle." }),
+						version: Param.str({ name: "version", help: "Semantic version to check.", default: NoDefault }),
+					}.Cli,
+					{ name: "check-version", description: "Run roc bump against the latest release's bundles.", mapper: |parsed| CheckVersionCmd(parsed) },
+				),
+				SubCmd.finish(
+					Opt.flag({ short: "", long: "update", help: "Record what the examples print into tests/spec.json." }),
+					{ name: "test-examples", description: "Test the working tree's examples against tests/spec.json.", mapper: |update| TestExamplesCmd(update) },
+				),
+				SubCmd.empty({ name: "test-archive", description: "Test the examples archive in dist/ against the bundles in dist/.", value: TestArchiveCmd }),
+				SubCmd.finish(
+					{
+						output: Opt.str({ short: "", long: "output", help: "Output Markdown file path.", default: NoDefault }),
+						title: Opt.str({ short: "", long: "title", help: "Expected AsciiDoc document title.", default: NoDefault }),
+						binds: Opt.str_list({ short: "", long: "bind", help: "Placeholder binding as NAME=VALUE (repeatable)." }),
+						xref_base: Opt.maybe_str({ short: "", long: "xref-base", help: "Base HTTP(S) URL for resolving xref: links." }),
+						source: Param.str({ name: "source", help: "Authored AsciiDoc release notes file.", default: NoDefault }),
+					}.Cli,
+					{ name: "render-notes", description: "Render authored AsciiDoc release notes to deterministic GitHub Markdown.", mapper: |parsed| RenderNotesCmd(parsed) },
+				),
+				SubCmd.finish(
+					{
+						output: Opt.str({ short: "", long: "output", help: "Relative output directory for preserved contract diagnostics.", default: NoDefault }),
+						spec: Param.str({ name: "spec", help: "Path to the compiler-contracts JSON specification.", default: NoDefault }),
+					}.Cli,
+					{ name: "check-compiler-contracts", description: "Verify positive controls and negative compiler rejection cases with preserved diagnostics.", mapper: |parsed| CheckContractsCmd(parsed) },
+				),
+			]),
+			{
+				name: "release-package",
+				version: "",
+				authors: [],
+				description: "Build and test what a Roc package or platform release publishes.",
+				text_style: Plain,
+			},
+		),
+	)
 
 # The paths every command agrees on. The repository's package lives at
 # package/main.roc, or its platform at platform/main.roc; another bundle it
@@ -1090,9 +1174,9 @@ test_archive! = || {
 ## Render authored AsciiDoc release notes directly to deterministic GitHub
 ## Markdown without building bundles, invoking the package compiler, or
 ## contacting GitHub. Shares the exact same `ReleaseNotes` engine as `build`.
-render_notes_cli! : List(Str) => Try({}, Str)
-render_notes_cli! = |args| {
-	parsed = ReleaseNotes.parse_args(args)?
+render_notes_cli! : { source : Str, output : Str, title : Str, binds : List(Str), xref_base : Try(Str, [NoValue]) } => Try({}, Str)
+render_notes_cli! = |raw| {
+	parsed = ReleaseNotes.validate_cli_args(raw)?
 	source_path = Path.utf8(parsed.source)
 	match Path.type!(source_path) {
 		Ok(IsFile) => {}
@@ -1118,9 +1202,9 @@ render_notes_cli! = |args| {
 ## Verify compiler rejection contracts with paired or shared positive controls.
 ## Evaluates the full inventory without stopping on the first failure and
 ## preserves sources, raw streams, classifications and `report.json` in DIR.
-check_compiler_contracts! : List(Str) => Try({}, Str)
-check_compiler_contracts! = |args| {
-	parsed = CompilerContracts.parse_args(args)?
+check_compiler_contracts! : { spec : Str, output : Str } => Try({}, Str)
+check_compiler_contracts! = |raw| {
+	parsed = CompilerContracts.validate_cli_args(raw)?
 	compiler = optional!("RP_COMPILER", "roc")?
 	case_timeout_ms = match U64.from_str(optional!("RP_CASE_TIMEOUT_MS", "10000")?) {
 		Ok(value) if value > 0 and value <= 300_000 => value

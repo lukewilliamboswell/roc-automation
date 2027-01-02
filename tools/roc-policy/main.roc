@@ -1,6 +1,7 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
 	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/10.0.0/9aBn5scsUBbtojAT2c8n6wmHDuJCBMscWSL1JnbKfy4P.tar.zst",
+	weaver: "https://github.com/lukewilliamboswell/weaver/releases/download/0.11.0/7CdYzjBAJmprmnK45oTpmH6BXt76ZASN2Ck5uZQEoWsK.tar.zst",
 }
 
 import cli.Cmd
@@ -34,18 +35,12 @@ main! = |args| {
 }
 
 execute! = |args| {
-	if args == ["list-profiles"] {
-		return Stdout.line!(Json.to_str(EmbeddedProfiles.list))
-	}
-	if args == ["--licenses"] {
-		return Stdout.line!("typos correction dictionary (MIT):\n${TypoData.license}")
-	}
-	if args == ["--help"] {
-		return Stdout.line!(Options.usage)
-	}
-	options = match Options.parse(args) {
-		Ok(found) => found
-		Err(message) => return fail!("${message}\n${Options.usage}")
+	options = match Options.parse_cli(args) {
+		Ok(ListProfiles) => return Stdout.line!(Json.to_str(EmbeddedProfiles.list))
+		Ok(Licenses) => return Stdout.line!("typos correction dictionary (MIT):\n${TypoData.license}")
+		Ok(Run(found)) => found
+		Err(Help(message)) => return Stdout.line!(message)
+		Err(Invalid(message)) => return fail!(message)
 	}
 	root = portable_path!(Path.canonicalize!(Path.utf8(options.root))?)?
 	if options.command == "check-pins" {
