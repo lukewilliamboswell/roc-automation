@@ -419,12 +419,13 @@ requires `action`, `input` and `value`, checks matching `with.<input>` values
 blocks), and flags missing inputs unless `require_present: False`
 (`workflow/input-pin`). `WorkflowEnvPin` requires `name` and `value` and checks
 matching keys in workflow, job and step `env:` blocks (`workflow/env-pin`).
-Block scalars such as `run: |` are skipped cleanly, while tabs, unterminated
-quotes, YAML anchors/aliases/merge keys and unsupported flow collections inside
-workflow structure fail closed with `workflow/incomplete` (exit 2). Each rule
-counts as matched only when at least one selected workflow declares a matching
-`uses:` or `env:` entry, so `require_match: True` (the default) catches stale
-or misspelled pins.
+Block scalars such as `run: |` and single-line flow collections are parsed by
+`roc-parser`'s `Yaml` module, while invalid or unsupported YAML (tabs,
+unterminated quotes, duplicate keys, anchors, aliases, tags, directives and
+multi-document streams) fails closed with `workflow/incomplete` (exit 2). Each
+rule counts as matched only when at least one selected workflow declares a
+matching `uses:` or `env:` entry, so `require_match: True` (the default) catches
+stale or misspelled pins.
 
 == Test accounting
 

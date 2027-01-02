@@ -1,6 +1,7 @@
 import PolicyPlan
+import parser.Yaml
 
-## Structured GitHub Actions workflow parser and pin checker.
+## GitHub Actions workflow pin checker backed by `roc-parser`'s `Yaml` module.
 WorkflowPins :: [].{
 	Issue : { rule : Str, message : Str, start : U64, end : U64 }
 	Entry : { key : Str, value : Str, start : U64, end : U64 }
@@ -10,331 +11,108 @@ WorkflowPins :: [].{
 	Workflow : { env_entries : List(Entry), jobs : List(Job) }
 	CheckResult : { matched : Bool, issues : List(Issue) }
 
-	## Parse one GitHub Actions workflow YAML file into structured jobs, steps,
-	## `uses:` references, `with:` inputs and `env:` entries. Malformed or
-	## unsupported YAML returns a `workflow/incomplete` error.
+	## Parse one GitHub Actions workflow YAML file using `roc-parser`'s `Yaml`
+	## parser and lossless tokenizer. Invalid or unsupported YAML fails closed
+	## with `workflow/incomplete`.
 	parse : List(U8) -> Try(Workflow, Issue)
 	parse = |source| {
 		text = match Str.from_utf8(source) {
 			Ok(decoded) => decoded
 			Err(_) => return Err({ rule: "workflow/incomplete", message: "workflow file is not valid UTF-8", start: 0, end: source.len() })
 		}
-		lines = split_lines(source, text)
-		var $env_entries = []
-		var $jobs = []
-		var $top = TopRoot
-		var $job_indent = 0.U64
-		var $has_job_indent = False
-		var $job_section = JobTop
-		var $step_dash_indent = 0.U64
-		var $step_section = StepTop
-		var $block_scalar = NoBlock
-		var $saw_content = False
-		var $saw_doc_end = False
-
-		for line in lines {
-			bytes = line.text.to_utf8()
-			if bytes.all(|b| b == ' ' or b == '\t') {
-				# Blank lines never terminate a block scalar or mapping.
-				{}
-			} else {
-				(indent, has_tab) = count_indent(bytes)
-				still_in_block = match $block_scalar {
-					InBlock(parent_indent) => indent > parent_indent
-					NoBlock => False
-				}
-				if still_in_block {
-					{}
-				} else {
-					$block_scalar = NoBlock
-					if has_tab {
-						return Err(incomplete(line.start, line.end, "tabs are not allowed for YAML indentation"))
-					}
-					trimmed_bytes = bytes.drop_first(indent)
-					first_byte = trimmed_bytes.first() ?? 0
-					if first_byte == '#' {
-						{}
-					} else {
-						trimmed = Str.from_utf8_lossy(trimmed_bytes)
-						trimmed_end = trim_right(trimmed)
-						if indent == 0 and (trimmed_end == "---" or trimmed_end.starts_with("--- ")) {
-							if $saw_content or $saw_doc_end {
-								return Err(incomplete(line.start, line.end, "multi-document YAML workflows are not supported"))
-							}
-						} else if indent == 0 and trimmed_end == "..." {
-							$saw_doc_end = True
-						} else {
-							if $saw_doc_end {
-								return Err(incomplete(line.start, line.end, "content after YAML document end marker is not supported"))
-							}
-							$saw_content = True
-							content_start = line.start + indent
-
-							# Exit top-level sections when indentation returns to 0.
-							if indent == 0 {
-								$top = TopRoot
-								$job_section = JobTop
-								$step_section = StepTop
-							} else {
-								match $top {
-									TopEnv(env_indent) => {
-										if indent <= env_indent {
-											$top = TopRoot
-										}
-									}
-									TopIgnore(ignore_indent) => {
-										if indent <= ignore_indent {
-											$top = TopRoot
-										}
-									}
-									TopJobs => {
-										if $has_job_indent and indent <= $job_indent {
-											$job_section = JobTop
-											$step_section = StepTop
-										} else {
-											match $job_section {
-												JobWith(w_indent) => {
-													if indent <= w_indent {
-														$job_section = JobTop
-													}
-												}
-												JobEnv(e_indent) => {
-													if indent <= e_indent {
-														$job_section = JobTop
-													}
-												}
-												JobIgnore(i_indent) => {
-													if indent <= i_indent {
-														$job_section = JobTop
-													}
-												}
-												JobSteps(s_indent) => {
-													is_dash = first_byte == '-' and (trimmed_bytes.len() == 1 or (trimmed_bytes.get(1) ?? 0) == ' ')
-													if indent < s_indent or (indent == s_indent and !is_dash) {
-														$job_section = JobTop
-														$step_section = StepTop
-													} else {
-														match $step_section {
-															StepWith(sw_indent) => {
-																if indent <= sw_indent or (is_dash and indent == $step_dash_indent) {
-																	$step_section = StepTop
-																}
-															}
-															StepEnv(se_indent) => {
-																if indent <= se_indent or (is_dash and indent == $step_dash_indent) {
-																	$step_section = StepTop
-																}
-															}
-															StepIgnore(si_indent) => {
-																if indent <= si_indent or (is_dash and indent == $step_dash_indent) {
-																	$step_section = StepTop
-																}
-															}
-															StepTop => {}
-														}
-													}
-												}
-												JobTop => {}
-											}
-										}
-									}
-									TopRoot => {}
-								}
-							}
-
-							# Dispatch based on current section.
-							match $top {
-								TopIgnore(_) => {}
-								TopEnv(_) => {
-									entry = parse_mapping_entry(trimmed, content_start, line.end)?
-									if entry.is_block {
-										$block_scalar = InBlock(indent)
-									}
-									$env_entries = $env_entries.append({ key: entry.key, value: entry.value, start: entry.start, end: entry.end })
-								}
-								TopRoot => {
-									if indent != 0 {
-										return Err(incomplete(line.start, line.end, "unexpected indentation at workflow root"))
-									}
-									parsed_line = parse_key_value_line(trimmed, content_start, line.end)?
-									match parsed_line.key {
-										"env" => {
-											if parsed_line.has_value {
-												if parsed_line.raw_value == "{}" {
-													$top = TopRoot
-												} else {
-													return Err(incomplete(parsed_line.val_start, parsed_line.val_end, "inline or flow env mapping is not supported"))
-												}
-											} else {
-												$top = TopEnv(indent)
-											}
-										}
-										"jobs" => {
-											if parsed_line.has_value {
-												if parsed_line.raw_value == "{}" {
-													$top = TopRoot
-												} else {
-													return Err(incomplete(parsed_line.val_start, parsed_line.val_end, "inline or flow jobs mapping is not supported"))
-												}
-											} else {
-												$top = TopJobs
-											}
-										}
-										_ => {
-											if parsed_line.is_block {
-												$block_scalar = InBlock(indent)
-											} else if !parsed_line.has_value {
-												$top = TopIgnore(indent)
-											}
-										}
-									}
-								}
-								TopJobs => {
-									if !$has_job_indent {
-										$job_indent = indent
-										$has_job_indent = True
-									}
-									if indent == $job_indent {
-										job_line = parse_key_value_line(trimmed, content_start, line.end)?
-										if job_line.key == "<<" {
-											return Err(incomplete(line.start, line.end, "YAML merge keys are not supported in jobs"))
-										}
-										if job_line.has_value and job_line.raw_value != "{}" {
-											return Err(incomplete(job_line.val_start, job_line.val_end, "inline job definitions are not supported"))
-										}
-										$jobs = $jobs.append({ name: job_line.key, uses: NoUses, with_entries: [], env_entries: [], steps: [] })
-										$job_section = JobTop
-										$step_section = StepTop
-									} else if indent < $job_indent {
-										return Err(incomplete(line.start, line.end, "inconsistent indentation under jobs"))
-									} else {
-										match $job_section {
-											JobIgnore(_) => {}
-											JobWith(_) => {
-												entry = parse_mapping_entry(trimmed, content_start, line.end)?
-												if entry.is_block {
-													$block_scalar = InBlock(indent)
-												}
-												$jobs = update_last_job($jobs, |job| { ..job, with_entries: job.with_entries.append({ key: entry.key, value: entry.value, start: entry.start, end: entry.end }) })
-											}
-											JobEnv(_) => {
-												entry = parse_mapping_entry(trimmed, content_start, line.end)?
-												if entry.is_block {
-													$block_scalar = InBlock(indent)
-												}
-												$jobs = update_last_job($jobs, |job| { ..job, env_entries: job.env_entries.append({ key: entry.key, value: entry.value, start: entry.start, end: entry.end }) })
-											}
-											JobTop => {
-												field = parse_key_value_line(trimmed, content_start, line.end)?
-												if field.key == "<<" {
-													return Err(incomplete(line.start, line.end, "YAML merge keys are not supported in jobs"))
-												}
-												match field.key {
-													"uses" => {
-														if !field.has_value or field.is_block {
-															return Err(incomplete(line.start, line.end, "job uses must be a single-line scalar"))
-														}
-														val = parse_scalar(field.raw_value, field.val_start, field.val_end)?
-														uses_ref = parse_uses_ref(val.text, val.start, val.end)
-														$jobs = update_last_job($jobs, |job| { ..job, uses: Uses(uses_ref) })
-													}
-													"with" => {
-														if field.has_value {
-															if field.raw_value != "{}" {
-																return Err(incomplete(field.val_start, field.val_end, "inline or flow with mapping is not supported"))
-															}
-														} else {
-															$job_section = JobWith(indent)
-														}
-													}
-													"env" => {
-														if field.has_value {
-															if field.raw_value != "{}" {
-																return Err(incomplete(field.val_start, field.val_end, "inline or flow env mapping is not supported"))
-															}
-														} else {
-															$job_section = JobEnv(indent)
-														}
-													}
-													"steps" => {
-														if field.has_value {
-															if field.raw_value != "[]" {
-																return Err(incomplete(field.val_start, field.val_end, "inline or flow steps sequence is not supported"))
-															}
-														} else {
-															$job_section = JobSteps(indent)
-															$step_section = StepTop
-														}
-													}
-													_ => {
-														if field.is_block {
-															$block_scalar = InBlock(indent)
-														} else if !field.has_value {
-															$job_section = JobIgnore(indent)
-														}
-													}
-												}
-											}
-											JobSteps(_) => {
-												is_dash = first_byte == '-' and (trimmed_bytes.len() == 1 or (trimmed_bytes.get(1) ?? 0) == ' ')
-												if is_dash and ($step_section == StepTop or indent == $step_dash_indent) {
-													$step_dash_indent = indent
-													$step_section = StepTop
-													$jobs = update_last_job($jobs, |job| { ..job, steps: job.steps.append({ uses: NoUses, with_entries: [], env_entries: [] }) })
-													after_dash = trimmed_bytes.drop_first(1)
-													(extra_spaces, dash_has_tab) = count_indent(after_dash)
-													if dash_has_tab {
-														return Err(incomplete(line.start, line.end, "tabs are not allowed for YAML indentation"))
-													}
-													rest_bytes = after_dash.drop_first(extra_spaces)
-													if !rest_bytes.is_empty() and (rest_bytes.first() ?? 0) != '#' {
-														rest_start = content_start + 1 + extra_spaces
-														step_key_indent = indent + 1 + extra_spaces
-														rest_text = Str.from_utf8_lossy(rest_bytes)
-														step_field = parse_key_value_line(rest_text, rest_start, line.end)?
-														result = apply_step_field($jobs, step_field, step_key_indent)?
-														$jobs = result.jobs
-														$step_section = result.step_section
-														$block_scalar = result.block_scalar
-													}
-												} else {
-													match $step_section {
-														StepIgnore(_) => {}
-														StepWith(_) => {
-															entry = parse_mapping_entry(trimmed, content_start, line.end)?
-															if entry.is_block {
-																$block_scalar = InBlock(indent)
-															}
-															$jobs = update_last_step($jobs, |step| { ..step, with_entries: step.with_entries.append({ key: entry.key, value: entry.value, start: entry.start, end: entry.end }) })
-														}
-														StepEnv(_) => {
-															entry = parse_mapping_entry(trimmed, content_start, line.end)?
-															if entry.is_block {
-																$block_scalar = InBlock(indent)
-															}
-															$jobs = update_last_step($jobs, |step| { ..step, env_entries: step.env_entries.append({ key: entry.key, value: entry.value, start: entry.start, end: entry.end }) })
-														}
-														StepTop => {
-															step_field = parse_key_value_line(trimmed, content_start, line.end)?
-															result = apply_step_field($jobs, step_field, indent)?
-															$jobs = result.jobs
-															$step_section = result.step_section
-															$block_scalar = result.block_scalar
-														}
-													}
-												}
-											}
-										}
-									}
-								}
-							}
-						}
-					}
-				}
+		tree = match Yaml.parse_str(text, {}) {
+			Ok(value) => value
+			Err(InvalidYaml(error)) => {
+				at = error_offset(source, error.location)
+				return Err({ rule: "workflow/incomplete", message: "invalid or unsupported workflow YAML: ${Str.inspect(error.problem)}", start: at, end: at })
 			}
 		}
+		spans = extract_value_spans(source, Yaml.tokenize_bytes(source))
+		var $used_spans = []
 
-		Ok({ env_entries: $env_entries, jobs: $jobs })
+		root_entries = match tree {
+			Null => []
+			Mapping(entries) => entries
+			_ => return Err({ rule: "workflow/incomplete", message: "workflow root must be a YAML mapping", start: 0, end: 0 })
+		}
+
+		(env_entries, used_after_env) = match find_field(root_entries, "env") {
+			Missing => ([], $used_spans)
+			Found(node) => parse_scalar_map(source, node, "env", spans, $used_spans)?
+		}
+		$used_spans = used_after_env
+
+		var $jobs = []
+		match find_field(root_entries, "jobs") {
+			Missing => {}
+			Found(Null) => {}
+			Found(Mapping(job_entries)) => {
+				for job_entry in job_entries {
+					job_fields = match job_entry.value {
+						Null => []
+						Mapping(fields) => fields
+						_ => return Err({ rule: "workflow/incomplete", message: "job ${job_entry.key} must be a YAML mapping", start: 0, end: 0 })
+					}
+					(job_uses, used1) = parse_uses_field(source, job_fields, spans, $used_spans)?
+					$used_spans = used1
+
+					(job_with, used2) = match find_field(job_fields, "with") {
+						Missing => ([], $used_spans)
+						Found(node) => parse_scalar_map(source, node, "with", spans, $used_spans)?
+					}
+					$used_spans = used2
+
+					(job_env, used3) = match find_field(job_fields, "env") {
+						Missing => ([], $used_spans)
+						Found(node) => parse_scalar_map(source, node, "env", spans, $used_spans)?
+					}
+					$used_spans = used3
+
+					var $steps = []
+					match find_field(job_fields, "steps") {
+						Missing => {}
+						Found(Null) => {}
+						Found(Sequence(step_nodes)) => {
+							for step_node in step_nodes {
+								step_fields = match step_node {
+									Null => []
+									Mapping(fields) => fields
+									_ => return Err({ rule: "workflow/incomplete", message: "workflow step must be a YAML mapping", start: 0, end: 0 })
+								}
+								(step_uses, s_used1) = parse_uses_field(source, step_fields, spans, $used_spans)?
+								$used_spans = s_used1
+
+								(step_with, s_used2) = match find_field(step_fields, "with") {
+									Missing => ([], $used_spans)
+									Found(node) => parse_scalar_map(source, node, "with", spans, $used_spans)?
+								}
+								$used_spans = s_used2
+
+								(step_env, s_used3) = match find_field(step_fields, "env") {
+									Missing => ([], $used_spans)
+									Found(node) => parse_scalar_map(source, node, "env", spans, $used_spans)?
+								}
+								$used_spans = s_used3
+
+								$steps = $steps.append({ uses: step_uses, with_entries: step_with, env_entries: step_env })
+							}
+						}
+						Found(_) => return Err({ rule: "workflow/incomplete", message: "job ${job_entry.key} steps must be a YAML sequence", start: 0, end: 0 })
+					}
+
+					$jobs = $jobs.append({
+						name: job_entry.key,
+						uses: job_uses,
+						with_entries: job_with,
+						env_entries: job_env,
+						steps: $steps,
+					})
+				}
+			}
+			Found(_) => return Err({ rule: "workflow/incomplete", message: "workflow jobs must be a YAML mapping", start: 0, end: 0 })
+		}
+
+		Ok({ env_entries, jobs: $jobs })
 	}
 
 	## Check one workflow pin rule against a parsed workflow file.
@@ -358,8 +136,65 @@ WorkflowPins :: [].{
 	}
 }
 
-incomplete : U64, U64, Str -> WorkflowPins.Issue
-incomplete = |start, end, message| { rule: "workflow/incomplete", message, start, end }
+ValueSpan : { key : Str, value : Str, raw : Str, start : U64, end : U64 }
+
+find_field : List({ key : Str, value : Yaml }), Str -> [Found(Yaml), Missing]
+find_field = |entries, key| {
+	for entry in entries {
+		if entry.key == key {
+			return Found(entry.value)
+		}
+	}
+	Missing
+}
+
+parse_uses_field : List(U8), List({ key : Str, value : Yaml }), List(ValueSpan), List(U64) -> Try(([Uses(WorkflowPins.UsesRef), NoUses], List(U64)), WorkflowPins.Issue)
+parse_uses_field = |source, fields, spans, used| match find_field(fields, "uses") {
+	Missing => Ok((NoUses, used))
+	Found(Text(raw)) => {
+		(span, next_used) = claim_span("uses", raw, spans, used)
+		Ok((Uses(parse_uses_ref(raw, span.start, span.end)), next_used))
+	}
+	Found(other) => {
+		_ = source
+		Err({ rule: "workflow/incomplete", message: "workflow uses must be a string, found ${Yaml.to_inspect(other)}", start: 0, end: 0 })
+	}
+}
+
+parse_scalar_map : List(U8), Yaml, Str, List(ValueSpan), List(U64) -> Try((List(WorkflowPins.Entry), List(U64)), WorkflowPins.Issue)
+parse_scalar_map = |source, node, label, spans, used| match node {
+	Null => Ok(([], used))
+	Mapping(entries) => {
+		var $out = []
+		var $next_used = used
+		for entry in entries {
+			match entry.value {
+				Text(text) => {
+					(span, claimed) = claim_span(entry.key, text, spans, $next_used)
+					$next_used = claimed
+					$out = $out.append({ key: entry.key, value: text, start: span.start, end: span.end })
+				}
+				Null => {
+					(span, claimed) = claim_span(entry.key, "", spans, $next_used)
+					$next_used = claimed
+					$out = $out.append({ key: entry.key, value: "", start: span.start, end: span.end })
+				}
+				Bool(_) | Int(_) | Float(_) => {
+					# Retain the authored source text for numeric and boolean scalars
+					# (e.g. `1.10` stays `"1.10"`, `false` stays `"false"`).
+					(span, raw_text, claimed) = claim_raw_span(source, entry.key, spans, $next_used)
+					$next_used = claimed
+					$out = $out.append({ key: entry.key, value: raw_text, start: span.start, end: span.end })
+				}
+				other => {
+					return Err({ rule: "workflow/incomplete", message: "workflow ${label}.${entry.key} must be a scalar, found ${Yaml.to_inspect(other)}", start: 0, end: 0 })
+				}
+			}
+		}
+		Ok(($out, $next_used))
+	}
+	_ => Err({ rule: "workflow/incomplete", message: "workflow ${label} must be a YAML mapping", start: 0, end: 0 })
+}
 
 check_action_pin : WorkflowPins.Workflow, Str, Str -> WorkflowPins.CheckResult
 check_action_pin = |workflow, expected_action, expected_ref| {
@@ -566,292 +401,115 @@ lookup_env = |entries, key| {
 	$result
 }
 
-apply_step_field : List(WorkflowPins.Job), KeyValueLine, U64 -> Try({ jobs : List(WorkflowPins.Job), step_section : [StepTop, StepWith(U64), StepEnv(U64), StepIgnore(U64)], block_scalar : [NoBlock, InBlock(U64)] }, WorkflowPins.Issue)
-apply_step_field = |jobs, field, key_indent| {
-	if field.key == "<<" {
-		return Err(incomplete(field.val_start, field.val_end, "YAML merge keys are not supported in workflow steps"))
-	}
-	match field.key {
-		"uses" => {
-			if !field.has_value or field.is_block {
-				return Err(incomplete(field.val_start, field.val_end, "step uses must be a single-line scalar"))
-			}
-			val = parse_scalar(field.raw_value, field.val_start, field.val_end)?
-			uses_ref = parse_uses_ref(val.text, val.start, val.end)
-			Ok({ jobs: update_last_step(jobs, |step| { ..step, uses: Uses(uses_ref) }), step_section: StepTop, block_scalar: NoBlock })
-		}
-		"with" => {
-			if field.has_value {
-				if field.raw_value == "{}" {
-					Ok({ jobs, step_section: StepTop, block_scalar: NoBlock })
-				} else {
-					Err(incomplete(field.val_start, field.val_end, "inline or flow with mapping is not supported"))
-				}
-			} else {
-				Ok({ jobs, step_section: StepWith(key_indent), block_scalar: NoBlock })
-			}
-		}
-		"env" => {
-			if field.has_value {
-				if field.raw_value == "{}" {
-					Ok({ jobs, step_section: StepTop, block_scalar: NoBlock })
-				} else {
-					Err(incomplete(field.val_start, field.val_end, "inline or flow env mapping is not supported"))
-				}
-			} else {
-				Ok({ jobs, step_section: StepEnv(key_indent), block_scalar: NoBlock })
-			}
-		}
-		_ => {
-			if field.is_block {
-				Ok({ jobs, step_section: StepTop, block_scalar: InBlock(key_indent) })
-			} else if !field.has_value {
-				Ok({ jobs, step_section: StepIgnore(key_indent), block_scalar: NoBlock })
-			} else {
-				Ok({ jobs, step_section: StepTop, block_scalar: NoBlock })
-			}
-		}
-	}
-}
-
-update_last_job : List(WorkflowPins.Job), (WorkflowPins.Job -> WorkflowPins.Job) -> List(WorkflowPins.Job)
-update_last_job = |jobs, update| {
-	match jobs.last() {
-		Ok(last) => jobs.drop_last(1).append(update(last))
-		Err(_) => jobs
-	}
-}
-
-update_last_step : List(WorkflowPins.Job), (WorkflowPins.Step -> WorkflowPins.Step) -> List(WorkflowPins.Job)
-update_last_step = |jobs, update| {
-	update_last_job(
-		jobs,
-		|job| match job.steps.last() {
-			Ok(last_step) => { ..job, steps: job.steps.drop_last(1).append(update(last_step)) }
-			Err(_) => job
-		},
-	)
-}
-
-Line : { start : U64, end : U64, text : Str }
-
-split_lines : List(U8), Str -> List(Line)
-split_lines = |bytes, _text| {
-	var $lines = []
-	var $start = 0.U64
+extract_value_spans : List(U8), Yaml.Tokenized -> List(ValueSpan)
+extract_value_spans = |source, tokenized| {
+	tokens = tokenized.tokens
+	var $out = []
 	var $i = 0.U64
-	while $i < bytes.len() {
-		if (bytes.get($i) ?? 0) == '\n' {
-			line_end = if ($i > $start and (bytes.get($i - 1) ?? 0) == '\r') $i - 1 else $i
-			line_text = Str.from_utf8_lossy(bytes.sublist({ start: $start, len: line_end - $start }))
-			$lines = $lines.append({ start: $start, end: line_end, text: line_text })
-			$start = $i + 1
+	while $i < tokens.len() {
+		match tokens.get($i) {
+			Ok(tok) if tok.role == Key => {
+				key_text = decode_token_scalar(source, tok)
+				var $j = $i + 1
+				while $j < tokens.len() and is_trivia(tokens.get($j)) {
+					$j = $j + 1
+				}
+				if is_mapping_value(tokens.get($j)) {
+					$j = $j + 1
+					while $j < tokens.len() and is_trivia(tokens.get($j)) {
+						$j = $j + 1
+					}
+					match tokens.get($j) {
+						Ok(val_tok) if val_tok.role == Value => {
+							raw_text = slice_utf8(source, val_tok.start, val_tok.end)
+							val_text = decode_token_scalar(source, val_tok)
+							$out = $out.append({ key: key_text, value: val_text, raw: raw_text, start: val_tok.start, end: val_tok.end })
+						}
+						_ => {
+							$out = $out.append({ key: key_text, value: "", raw: "", start: tok.start, end: tok.end })
+						}
+					}
+				}
+			}
+			_ => {}
 		}
 		$i = $i + 1
 	}
-	if $start < bytes.len() {
-		line_end = if (bytes.len() > $start and (bytes.get(bytes.len() - 1) ?? 0) == '\r') bytes.len() - 1 else bytes.len()
-		line_text = Str.from_utf8_lossy(bytes.sublist({ start: $start, len: line_end - $start }))
-		$lines = $lines.append({ start: $start, end: line_end, text: line_text })
-	}
-	$lines
+	$out
 }
 
-count_indent : List(U8) -> (U64, Bool)
-count_indent = |bytes| {
-	var $i = 0.U64
-	var $has_tab = False
-	while $i < bytes.len() {
-		b = bytes.get($i) ?? 0
-		if b == ' ' {
-			$i = $i + 1
-		} else if b == '\t' {
-			$has_tab = True
-			$i = $i + 1
-		} else {
-			return ($i, $has_tab)
+is_trivia : Try(Yaml.Token, _) -> Bool
+is_trivia = |maybe_tok| match maybe_tok {
+	Ok(tok) => tok.kind == Whitespace or tok.kind == Comment
+	Err(_) => False
+}
+
+is_mapping_value : Try(Yaml.Token, _) -> Bool
+is_mapping_value = |maybe_tok| match maybe_tok {
+	Ok(tok) => tok.kind == MappingValue
+	Err(_) => False
+}
+
+slice_utf8 : List(U8), U64, U64 -> Str
+slice_utf8 = |source, start, end| Str.from_utf8_lossy(source.sublist({ start, len: end - start }))
+
+decode_token_scalar : List(U8), Yaml.Token -> Str
+decode_token_scalar = |source, tok| {
+	raw = slice_utf8(source, tok.start, tok.end)
+	if tok.kind == SingleQuotedScalar or tok.kind == DoubleQuotedScalar {
+		match Yaml.parse_str(raw, {}) {
+			Ok(Text(decoded)) => decoded
+			_ => raw
 		}
-	}
-	($i, $has_tab)
-}
-
-KeyValueLine : { key : Str, has_value : Bool, raw_value : Str, val_start : U64, val_end : U64, is_block : Bool }
-
-parse_key_value_line : Str, U64, U64 -> Try(KeyValueLine, WorkflowPins.Issue)
-parse_key_value_line = |text, line_start, line_end| {
-	bytes = text.to_utf8()
-	colon = match find_mapping_colon(bytes) {
-		Found(idx) => idx
-		NotFound => return Err(incomplete(line_start, line_end, "expected YAML key: value mapping"))
-	}
-	raw_key = trim_right(Str.from_utf8_lossy(bytes.sublist({ start: 0, len: colon })))
-	key_scalar = parse_key(raw_key, line_start, line_start + colon)?
-	after_colon_bytes = bytes.drop_first(colon + 1)
-	(leading_ws, _) = count_indent(after_colon_bytes)
-	rest_bytes = after_colon_bytes.drop_first(leading_ws)
-	val_start = line_start + colon + 1 + leading_ws
-	if rest_bytes.is_empty() or (rest_bytes.first() ?? 0) == '#' {
-		Ok({ key: key_scalar, has_value: False, raw_value: "", val_start, val_end: val_start, is_block: False })
 	} else {
-		raw_rest = Str.from_utf8_lossy(rest_bytes)
-		first_val = rest_bytes.first() ?? 0
-		if first_val == '&' or first_val == '*' {
-			return Err(incomplete(val_start, line_end, "YAML anchors and aliases are not supported"))
-		}
-		is_block = is_block_scalar_header(raw_rest)
-		if is_block {
-			Ok({ key: key_scalar, has_value: True, raw_value: raw_rest, val_start, val_end: line_end, is_block: True })
-		} else {
-			uncommented = if (first_val == '\'' or first_val == '"') trim_right(raw_rest) else trim_right(strip_unquoted_comment(raw_rest))
-			val_end = val_start + uncommented.to_utf8().len()
-			Ok({ key: key_scalar, has_value: True, raw_value: uncommented, val_start, val_end, is_block: False })
-		}
+		raw
 	}
 }
 
-parse_mapping_entry : Str, U64, U64 -> Try({ key : Str, value : Str, start : U64, end : U64, is_block : Bool }, WorkflowPins.Issue)
-parse_mapping_entry = |text, line_start, line_end| {
-	field = parse_key_value_line(text, line_start, line_end)?
-	if field.key == "<<" {
-		return Err(incomplete(line_start, line_end, "YAML merge keys are not supported in workflow mappings"))
-	}
-	if field.is_block {
-		Ok({ key: field.key, value: "", start: field.val_start, end: field.val_end, is_block: True })
-	} else if !field.has_value {
-		Ok({ key: field.key, value: "", start: field.val_start, end: field.val_end, is_block: False })
-	} else {
-		first = field.raw_value.to_utf8().first() ?? 0
-		if first == '{' or first == '[' {
-			return Err(incomplete(field.val_start, field.val_end, "flow collections are not supported in workflow mapping values"))
-		}
-		scalar = parse_scalar(field.raw_value, field.val_start, field.val_end)?
-		Ok({ key: field.key, value: scalar.text, start: scalar.start, end: scalar.end, is_block: False })
-	}
-}
-
-find_mapping_colon : List(U8) -> [Found(U64), NotFound]
-find_mapping_colon = |bytes| {
+claim_span : Str, Str, List(ValueSpan), List(U64) -> ({ start : U64, end : U64 }, List(U64))
+claim_span = |key, value, spans, used| {
 	var $i = 0.U64
-	var $quote = NoQuote
-	while $i < bytes.len() {
-		b = bytes.get($i) ?? 0
-		match $quote {
-			NoQuote => {
-				if b == '\'' {
-					$quote = SingleQuote
-				} else if b == '"' {
-					$quote = DoubleQuote
-				} else if b == ':' {
-					if $i + 1 == bytes.len() {
-						return Found($i)
-					}
-					next = bytes.get($i + 1) ?? 0
-					if next == ' ' or next == '\t' {
-						return Found($i)
-					}
-				} else if b == '#' and $i > 0 and ((bytes.get($i - 1) ?? 0) == ' ' or (bytes.get($i - 1) ?? 0) == '\t') {
-					return NotFound
+	while $i < spans.len() {
+		if !used.contains($i) {
+			match spans.get($i) {
+				Ok(item) if item.key == key and item.value == value => {
+					return ({ start: item.start, end: item.end }, used.append($i))
 				}
-			}
-			SingleQuote => {
-				if b == '\'' {
-					if $i + 1 < bytes.len() and (bytes.get($i + 1) ?? 0) == '\'' {
-						$i = $i + 1
-					} else {
-						$quote = NoQuote
-					}
-				}
-			}
-			DoubleQuote => {
-				if b == '\\' and $i + 1 < bytes.len() {
-					$i = $i + 1
-				} else if b == '"' {
-					$quote = NoQuote
-				}
+				_ => {}
 			}
 		}
 		$i = $i + 1
 	}
-	NotFound
-}
-
-parse_key : Str, U64, U64 -> Try(Str, WorkflowPins.Issue)
-parse_key = |raw, start, end| {
-	if raw.is_empty() {
-		return Err(incomplete(start, end, "empty YAML mapping key"))
-	}
-	first = raw.to_utf8().first() ?? 0
-	if first == '\'' or first == '"' {
-		scalar = parse_scalar(raw, start, end)?
-		Ok(scalar.text)
-	} else {
-		Ok(raw)
-	}
-}
-
-parse_scalar : Str, U64, U64 -> Try({ text : Str, start : U64, end : U64 }, WorkflowPins.Issue)
-parse_scalar = |raw, start, end| {
-	bytes = raw.to_utf8()
-	first = bytes.first() ?? 0
-	if first == '\'' {
-		var $out = []
-		var $i = 1.U64
-		while $i < bytes.len() {
-			b = bytes.get($i) ?? 0
-			if b == '\'' {
-				if $i + 1 < bytes.len() and (bytes.get($i + 1) ?? 0) == '\'' {
-					$out = $out.append('\'')
-					$i = $i + 2
-				} else {
-					after = bytes.drop_first($i + 1)
-					if !is_trailing_ws_or_comment(after) {
-						return Err(incomplete(start + $i + 1, end, "unexpected characters after single-quoted YAML string"))
-					}
-					return Ok({ text: Str.from_utf8_lossy($out), start, end: start + $i + 1 })
+	var $j = 0.U64
+	while $j < spans.len() {
+		if !used.contains($j) {
+			match spans.get($j) {
+				Ok(item) if item.key == key => {
+					return ({ start: item.start, end: item.end }, used.append($j))
 				}
-			} else {
-				$out = $out.append(b)
-				$i = $i + 1
+				_ => {}
 			}
 		}
-		Err(incomplete(start, end, "unterminated single-quoted YAML string"))
-	} else if first == '"' {
-		var $out = []
-		var $i = 1.U64
-		while $i < bytes.len() {
-			b = bytes.get($i) ?? 0
-			if b == '\\' {
-				$i = $i + 1
-				if $i >= bytes.len() {
-					return Err(incomplete(start, end, "unterminated escape in double-quoted YAML string"))
+		$j = $j + 1
+	}
+	({ start: 0, end: 0 }, used)
+}
+
+claim_raw_span : List(U8), Str, List(ValueSpan), List(U64) -> ({ start : U64, end : U64 }, Str, List(U64))
+claim_raw_span = |_source, key, spans, used| {
+	var $i = 0.U64
+	while $i < spans.len() {
+		if !used.contains($i) {
+			match spans.get($i) {
+				Ok(item) if item.key == key => {
+					return ({ start: item.start, end: item.end }, item.raw, used.append($i))
 				}
-				escaped = match bytes.get($i) ?? 0 {
-					'\\' => '\\'
-					'"' => '"'
-					'/' => '/'
-					'n' => '\n'
-					'r' => '\r'
-					't' => '\t'
-					other => return Err(incomplete(start + $i, start + $i + 1, "unsupported escape sequence \\${Str.from_utf8_lossy([other])} in YAML string"))
-				}
-				$out = $out.append(escaped)
-				$i = $i + 1
-			} else if b == '"' {
-				after = bytes.drop_first($i + 1)
-				if !is_trailing_ws_or_comment(after) {
-					return Err(incomplete(start + $i + 1, end, "unexpected characters after double-quoted YAML string"))
-				}
-				return Ok({ text: Str.from_utf8_lossy($out), start, end: start + $i + 1 })
-			} else {
-				$out = $out.append(b)
-				$i = $i + 1
+				_ => {}
 			}
 		}
-		Err(incomplete(start, end, "unterminated double-quoted YAML string"))
-	} else {
-		cleaned = trim_right(strip_unquoted_comment(raw))
-		Ok({ text: cleaned, start, end: start + cleaned.to_utf8().len() })
+		$i = $i + 1
 	}
+	({ start: 0, end: 0 }, "", used)
 }
 
 parse_uses_ref : Str, U64, U64 -> WorkflowPins.UsesRef
@@ -869,75 +527,26 @@ parse_uses_ref = |raw, start, end| {
 	{ raw, action: raw, ref: "", start, end }
 }
 
-is_block_scalar_header : Str -> Bool
-is_block_scalar_header = |raw| {
-	cleaned = trim_right(strip_unquoted_comment(raw))
-	bytes = cleaned.to_utf8()
-	first = bytes.first() ?? 0
-	if first != '|' and first != '>' {
-		return False
-	}
-	rest = bytes.drop_first(1)
-	if rest.is_empty() {
-		return True
-	}
-	if rest.len() == 1 {
-		b = rest.first() ?? 0
-		return b == '-' or b == '+' or (b >= '1' and b <= '9')
-	}
-	if rest.len() == 2 {
-		a = rest.get(0) ?? 0
-		b = rest.get(1) ?? 0
-		a_chomp = a == '-' or a == '+'
-		b_chomp = b == '-' or b == '+'
-		a_digit = a >= '1' and a <= '9'
-		b_digit = b >= '1' and b <= '9'
-		return (a_chomp and b_digit) or (a_digit and b_chomp)
-	}
-	False
+error_offset : List(U8), _ -> U64
+error_offset = |source, location| match location {
+	Text(position) => position.offset
+	ByteOffset(offset) => offset
+	InputOffset(offset) => offset
+	LineColumn(position) => line_col_to_offset(source, position.line, position.column)
+	_ => 0
 }
 
-is_trailing_ws_or_comment : List(U8) -> Bool
-is_trailing_ws_or_comment = |bytes| {
+line_col_to_offset : List(U8), U64, U64 -> U64
+line_col_to_offset = |source, target_line, target_col| {
+	var $line = 1.U64
 	var $i = 0.U64
-	while $i < bytes.len() {
-		b = bytes.get($i) ?? 0
-		if b == ' ' or b == '\t' {
-			$i = $i + 1
-		} else if b == '#' {
-			return $i > 0
-		} else {
-			return False
-		}
-	}
-	True
-}
-
-strip_unquoted_comment : Str -> Str
-strip_unquoted_comment = |raw| {
-	bytes = raw.to_utf8()
-	var $i = 0.U64
-	while $i < bytes.len() {
-		b = bytes.get($i) ?? 0
-		if b == '#' and ($i == 0 or (bytes.get($i - 1) ?? 0) == ' ' or (bytes.get($i - 1) ?? 0) == '\t') {
-			return Str.from_utf8_lossy(bytes.sublist({ start: 0, len: $i }))
+	while $i < source.len() and $line < target_line {
+		if (source.get($i) ?? 0) == '\n' {
+			$line = $line + 1
 		}
 		$i = $i + 1
 	}
-	raw
-}
-
-trim_right : Str -> Str
-trim_right = |s| {
-	bytes = s.to_utf8()
-	var $len = bytes.len()
-	while $len > 0 {
-		b = bytes.get($len - 1) ?? 0
-		if b == ' ' or b == '\t' {
-			$len = $len - 1
-		} else {
-			return Str.from_utf8_lossy(bytes.sublist({ start: 0, len: $len }))
-		}
-	}
-	""
+	col_offset = if (target_col > 0) target_col - 1 else 0
+	offset = $i + col_offset
+	if (offset <= source.len()) offset else source.len()
 }

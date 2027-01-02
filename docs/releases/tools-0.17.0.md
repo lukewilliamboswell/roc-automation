@@ -10,7 +10,7 @@ This release upgrades Blueprint support to 0.17.0, shares Blueprint artifact cac
   - `WorkflowActionPin` (`workflow/action-pin`): checks step and reusable-workflow `uses:` refs against a declared commit SHA or tag from `Blueprint.roc`.
   - `WorkflowInputPin` (`workflow/input-pin`): checks `with.<input>` values for a named action or workflow, resolving literal `${{ env.KEY }}` references in scope and flagging missing inputs unless `require_present: False`.
   - `WorkflowEnvPin` (`workflow/env-pin`): checks workflow, job, and step `env:` keys against `Blueprint.roc` constants.
-  - Unsupported YAML features (tabs, unterminated quotes, anchors, aliases, merge keys, and flow collections in workflow mappings) fail closed with `workflow/incomplete` (exit 2).
+  - Parsed with `roc-parser` 10.0.0's `Yaml` module; invalid or unsupported YAML (tabs, unterminated quotes, duplicate keys, anchors, aliases, tags, directives, and multi-document streams) fails closed with `workflow/incomplete` (exit 2).
 - Updated manual chapters (`docs/policy.adoc`, `docs/testing.adoc`, `docs/optional-workflows.adoc`, `docs/documentation.adoc`, `docs/actions.adoc`, `docs/pure-package.adoc`, `docs/environment.adoc`, `docs/maintenance.adoc`), `README.md`, and starter examples to remove stale references and align Roc snippets with the style and writing guidelines.
 
 ## Upgrade

@@ -1,6 +1,6 @@
 app [main!] {
 	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
-	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/7.0.0/AQYo9jyEyvvZDqbburZzjF2v1H2Ei1PSsipXYeQypWyh.tar.zst",
+	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/10.0.0/9aBn5scsUBbtojAT2c8n6wmHDuJCBMscWSL1JnbKfy4P.tar.zst",
 }
 
 import src/PolicyPlan
@@ -193,15 +193,31 @@ expect {
 	slice == "0.0.9"
 }
 
+## Single-line flow mappings and numeric-looking versions like 1.10 are decoded cleanly by roc-parser Yaml.
+expect {
+	yaml =
+		\\env: { ROC_RELEASE_VERSION: 1.10 }
+		\\jobs:
+		\\  build:
+		\\    steps:
+		\\      - uses: mlugg/setup-zig@bbbb
+		\\        with: { version: 1.10 }
+		\\
+	env_res = check_wf(yaml, { ..base_rule(WorkflowEnvPin), name: "ROC_RELEASE_VERSION", value: "1.10" })?
+	inp_res = check_wf(yaml, { ..base_rule(WorkflowInputPin), action: "mlugg/setup-zig", input: "version", value: "1.10" })?
+	env_res.matched and env_res.issues.is_empty() and inp_res.matched and inp_res.issues.is_empty()
+}
+
 ## Malformed and unsupported YAML structures fail closed with workflow/incomplete.
 expect {
 	cases = [
 		"env:\n\tROC: 0.1.0\n",
 		"env:\n  ROC: \"unterminated\n",
 		"env:\n  ROC: 'unterminated\n",
-		"env: { ROC: 0.1.0 }\n",
+		"env:\n  ROC: 0.1.0\n  ROC: 0.2.0\n",
 		"env:\n  <<: *base\n",
 		"jobs:\n  a: &job\n    steps: []\n",
+		"---\nname: a\n---\nname: b\n",
 	]
 	cases.all(
 		|yaml| match WorkflowPins.parse(yaml.to_utf8()) {
